@@ -43,6 +43,25 @@ docker run --rm -v "$PWD":/src:ro -v hs-work:/work alpine:3.22 sh -c '
   python3 /src/slim/smoke_test.py /work/dist/*.tar.zst'
 ```
 
+## Windows 7 guest acceptance
+
+Provision a dedicated Linux x64 runner with KVM, QEMU, xorriso, Python 3.11 or
+newer, clang, llvm-dlltool, and lld-link. Restrict its runner group to
+`talos-hq/hermes-slim/.github/workflows/slim-win7-guest.yml@refs/heads/main`
+before enrollment. Set `WIN7_GUEST_RUNNER_GROUP` and `WIN7_GUEST_RUNNER_LABEL`
+to the dedicated `hermes-win7` group and label.
+
+Set `WIN7_GUEST_IMAGE` to the approved standalone qcow2 path and
+`WIN7_GUEST_IMAGE_SHA256` to its digest. The image must boot with BIOS and IDE
+and provide Windows 7 SP1 x64, 64-bit PowerShell 5.1, a QEMU guest agent on
+the standard virtio port, and the signing roots and antivirus configuration
+required for the offline test. The host boots a disposable disk overlay.
+
+Dispatch **Slim Windows 7 guest acceptance** on main. Run `loader-fixture`
+to collect the expected missing-entry-point status. Run `candidate` with
+the successful signing run ID to exercise the signed installer and CLI.
+Both modes retain the guest logs and hash-bound receipt.
+
 ## Not covered yet
 - The `--service` path (launchd/systemd/scheduled task) is not exercised in CI. Hosted runners
   have no login session for systemd user units, and installing services on them is noisy.
