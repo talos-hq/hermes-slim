@@ -12,6 +12,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      win7_python_only:
+        description: "Build the unsigned Windows 7 CPython candidate for inspection"
+        type: boolean
+        default: false
+      win7_python_sign:
+        description: "Sign the runtime when win7_python_only is set (default branch only)"
+        type: boolean
+        default: false
       arm_image:
         description: "Runner image for the darwin-arm64 leg (default: slim/ci_legs.py DEFAULT_ARM_IMAGE)"
         required: false
@@ -23,11 +31,125 @@ permissions:
   id-token: write
 
 concurrency:
-  group: slim-bundle-${{ github.ref }}
+  group: slim-bundle-${{ inputs.win7_python_only && 'win7-python-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  win7-python:
+    if: inputs.win7_python_only
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Build CPython x64 with pinned compatibility patches
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-python'
+          $source = python slim/build_win7_python.py $work | Select-Object -Last 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $out = Join-Path $work 'out'
+          & (Join-Path $source 'Tools/nuget/build.bat') -x64 --out $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = Join-Path $out 'python.3.14.9.nupkg'
+          $hash = Get-FileHash -LiteralPath $package -Algorithm SHA256
+          "$($hash.Hash)  python.3.14.9.nupkg" | Set-Content "$package.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: python-3.14.9-win7-x64-unsigned
+          path: ${{ runner.temp }}/win7-python/out/python.3.14.9.nupkg*
+          if-no-files-found: error
+
+  win7-python-sign:
+    needs: win7-python
+    if: inputs.win7_python_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: python-3.14.9-win7-x64-unsigned
+          path: ${{ runner.temp }}/win7-sign
+      - name: Verify and stage the runtime to sign
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-sign'
+          $package = Join-Path $work 'python.3.14.9.nupkg'
+          $expected = (Get-Content "$package.sha256" -Raw).Split(' ')[0]
+          if ((Get-FileHash -LiteralPath $package).Hash -ne $expected) { throw "Runtime hash mismatch" }
+          $tree = Join-Path $work 'package'
+          [IO.Compression.ZipFile]::ExtractToDirectory($package, $tree)
+          if (-not (Test-Path (Join-Path $tree 'tools/python314.dll'))) { throw "Runtime DLL is missing" }
+          $catalog = Join-Path $work 'unsigned.txt'
+          Get-ChildItem -Path (Join-Path $tree 'tools') -Recurse -File -Include *.exe,*.dll,*.pyd |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' } |
+            ForEach-Object FullName | Set-Content -LiteralPath $catalog -Encoding utf8
+          if (-not (Get-Item -LiteralPath $catalog).Length) { throw "No runtime binaries to sign" }
+      - name: Azure login (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign runtime binaries
+        uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        with:
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-catalog: ${{ runner.temp }}/win7-sign/unsigned.txt
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Verify and package the signed runtime
+        shell: pwsh
+        env:
+          EXPECTED_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-sign'
+          $tree = Join-Path $work 'package'
+          $newlySigned = Get-Content -LiteralPath (Join-Path $work 'unsigned.txt')
+          $signatures = Get-ChildItem -Path (Join-Path $tree 'tools') -Recurse -File -Include *.exe,*.dll,*.pyd |
+            Get-AuthenticodeSignature
+          $signatures | Select-Object Status, Path, @{N='Publisher';E={$_.SignerCertificate.Subject}} |
+            Format-List
+          if (-not $env:EXPECTED_PUBLISHER) { throw "Expected Azure publisher is not configured" }
+          $invalid = $signatures | Where-Object {
+            $_.Status -ne 'Valid' -or ($_.Path -in $newlySigned -and
+              (-not $_.TimeStamperCertificate -or $_.SignerCertificate.Subject -ne $env:EXPECTED_PUBLISHER))
+          }
+          if ($invalid) { throw "Runtime signatures or timestamps did not verify" }
+          $out = (New-Item -ItemType Directory -Path (Join-Path $work 'out')).FullName
+          $package = Join-Path $out 'python.3.14.9.nupkg'
+          [IO.Compression.ZipFile]::CreateFromDirectory($tree, $package)
+          $hash = Get-FileHash -LiteralPath $package -Algorithm SHA256
+          "$($hash.Hash)  python.3.14.9.nupkg" | Set-Content "$package.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: python-3.14.9-win7-x64-signed
+          path: ${{ runner.temp }}/win7-sign/out/python.3.14.9.nupkg*
+          if-no-files-found: error
+
   unit:
+    if: "!inputs.win7_python_only"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +173,7 @@ jobs:
   # is computed here. Unlabelled PRs skip darwin-arm64 with a notice (GitHub's arm64 pool cancels
   # jobs without assigning a runner); `bundle-report` names those cancels instead of hiding them.
   legs:
+    if: "!inputs.win7_python_only"
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.gen.outputs.include }}
