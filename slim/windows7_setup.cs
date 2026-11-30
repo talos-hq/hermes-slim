@@ -48,6 +48,8 @@ internal static class Windows7Setup
             Arguments = "-NoLogo -NoProfile -ExecutionPolicy Bypass -File " + QuotePath(script)
                 + " -Archive " + QuotePath(archive) + " -ArchiveSha256 " + pin[0] + installOptions
         };
+        // A PowerShell 7 parent can export a module path without Windows PowerShell modules.
+        start.EnvironmentVariables.Remove("PSModulePath");
         using (Process process = Process.Start(start))
         {
             process.WaitForExit();
