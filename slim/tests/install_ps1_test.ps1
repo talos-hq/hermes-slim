@@ -60,6 +60,14 @@ function Expect-Installed([string]$Dir) {
 try {
     $chunk = [long][Math]::Ceiling($size / 4)
 
+    $dir = Join-Path $work "pinned"
+    Expect ((Install $dir @("-Archive", $zip, "-ArchiveSha256", $digest)) -eq 0) "archive matching the embedded digest installs"
+    Expect-Installed $dir
+    $dir = Join-Path $work "wrong-pin"
+    Expect ((Install $dir @("-Archive", $zip, "-ArchiveSha256", ("0" * 64))) -ne 0) "a valid sidecar cannot override a mismatched explicit digest"
+    Expect ($script:lastLog -match "sha256 mismatch") "mismatched digest is reported"
+    Expect (-not (Test-Path (Join-Path $dir "current"))) "mismatched digest installs nothing"
+
     $url = Start-Server
     $dir = Join-Path $work "parallel"
     Expect ((Install $dir @("-Archive", $url, "-Jobs", "4")) -eq 0) "parallel install exits 0"
