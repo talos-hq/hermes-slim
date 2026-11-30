@@ -35,6 +35,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cross
+import win7_candidate
 TARGETS = ("darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64", "linux-x64-musl", "linux-x64", "linux-arm64")
 # Oldest glibc a glibc bundle runs on: 2.28 is Debian 10, Ubuntu 20.04, RHEL 8 (the
 # manylinux_2_28 platforms in cross.UV_PLATFORM). python-build-standalone itself needs only
@@ -337,11 +338,12 @@ def host_runner(wheels: Path | None, host_work: Path) -> Path:
     return python
 
 
-def stage(target: str, wheels: Path | None, work: Path, host_work: Path) -> Path:
+def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_inputs: Path | None = None) -> Path:
     """Assemble work/hermes-slim; package() turns it into the archive."""
     windows = target.startswith("win32")
     cross_build = target != host_target()
     version = python_version(target)
+    candidate, digests = win7_candidate.load_inputs(win7_inputs, version, REPO / "uv.lock") if win7_inputs else ({}, {})
     runner = host_runner(wheels, host_work) if cross_build else None
     bundle = work / "hermes-slim"
     if bundle.exists():
@@ -356,7 +358,7 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path) -> Path
         # The interpreter lives under tools/; its bundled pip (with unsigned launcher stubs) is not needed.
         nuget = work / "nuget"
         shutil.rmtree(nuget, ignore_errors=True)
-        with zipfile.ZipFile(fetch(py_pin["url"], py_pin["sha256"], downloads)) as z:
+        with zipfile.ZipFile(candidate.get("runtime") or fetch(py_pin["url"], py_pin["sha256"], downloads)) as z:
             z.extractall(nuget)
         shutil.move(nuget / "tools", bundle / "python")
         for p in (bundle / "python" / "Lib" / "site-packages").glob("pip*"):
@@ -382,6 +384,8 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path) -> Path
     for extra in EXTRAS:
         export += ["--extra", extra]
     run(export, cwd=REPO, env=env)
+    if candidate:
+        win7_candidate.select_pydantic_wheel(reqs, candidate["pydantic_core"])
 
     if cross_build:
         # Resolve the markers here: uv's Windows platform calls the machine x86_64, not AMD64.
@@ -440,6 +444,8 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path) -> Path
         precompile_cross(bundle, target, runner, host_work, work)
     else:
         precompile(bundle, python, windows, work)
+    if candidate:
+        (bundle / win7_candidate.RECEIPT).write_text(json.dumps(digests, indent=2), encoding="utf-8")
     if windows:
         write_unsigned_list(bundle, work)
     return bundle
@@ -469,6 +475,9 @@ def write_unsigned_list(bundle: Path, work: Path) -> None:
 def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
     windows = target.startswith("win32")
     bundle = work / "hermes-slim"
+    candidate = (bundle / win7_candidate.RECEIPT).is_file()
+    if candidate and target != "win32-x64":
+        raise ValueError("Windows 7 candidates can only be packaged for win32-x64")
     python = bundle / "python" / ("python.exe" if windows else "bin/python3")
     if target != host_target():
         python = host_work / "hermes-slim" / "python" / "bin" / "python3"
@@ -479,6 +488,8 @@ def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
     (bundle / "BUNDLE.json").write_text(json.dumps(
         {"target": target, "commit": rev, "version": version, "extras": EXTRAS}, indent=2))
     name = f"hermes-slim-{rev}-{target}"
+    if candidate:
+        name += "-win7-candidate"
     if target == "win32-x64":
         # Transition (#141): installers older than the .tar.zst switch look only for an x64
         # zip. Drop this once a release has shipped both.
@@ -487,6 +498,8 @@ def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
             for p in bundle.rglob("*"):
                 z.write(p, p.relative_to(work))
         write_sha256(legacy)
+        if candidate:
+            return legacy
     # zstd -9: about as small as xz for this tree and several times faster to unpack. Written
     # as independent 8 MiB frames plus a seek table (slim/zstd_frames.py), so the release's
     # hermes-slim-unpack decodes it on every core; any other zstd still reads it as one
@@ -513,6 +526,7 @@ def main() -> None:
     ap.add_argument("--target", default=host_target(), choices=TARGETS)
     ap.add_argument("--out", type=Path, default=REPO / "dist")
     ap.add_argument("--wheels", type=Path, help="directory of extra wheels (hermes-slim/wheels release assets)")
+    ap.add_argument("--win7-inputs", type=Path, help="verified runtime and wheel manifest for native x64 Windows candidate")
     ap.add_argument("--work", type=Path, help="scratch directory (default: a temp dir)")
     ap.add_argument("--host-work", type=Path,
                     help="cross builds: where this host's own bundle is staged and reused (default: WORK/host)")
@@ -521,6 +535,8 @@ def main() -> None:
                       help="assemble WORK/hermes-slim and stop (Windows CI signs it next)")
     step.add_argument("--package-only", action="store_true", help="archive an already staged WORK/hermes-slim")
     args = ap.parse_args()
+    if args.win7_inputs and (args.target != "win32-x64" or host_target() != "win32-x64" or args.package_only):
+        ap.error("--win7-inputs requires staging on a native x64 Windows host")
     # slim/warm/<target>.txt lists what a target imports beyond a linux-x64 first launch.
     if args.target != host_target() and host_target() != "linux-x64":
         raise SystemExit(f"cross builds run on linux-x64: host is {host_target()}, asked for {args.target}")
@@ -528,7 +544,7 @@ def main() -> None:
     work.mkdir(parents=True, exist_ok=True)
     host_work = (args.host_work or work / "host").resolve()
     if not args.package_only:
-        stage(args.target, args.wheels, work, host_work)
+        stage(args.target, args.wheels, work, host_work, args.win7_inputs)
     if not args.stage_only:
         package(args.target, args.out.resolve(), work, host_work)
 

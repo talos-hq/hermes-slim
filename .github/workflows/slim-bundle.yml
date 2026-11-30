@@ -20,6 +20,22 @@ on:
         description: "Sign the runtime when win7_python_only is set (default branch only)"
         type: boolean
         default: false
+      win7_pydantic:
+        description: "Also build the experimental Windows 7 Pydantic Core wheel"
+        type: boolean
+        default: false
+      win7_runtime_run:
+        description: "Actions run ID providing the signed CPython runtime for a guest candidate"
+        type: string
+        default: ""
+      win7_wheel_run:
+        description: "Actions run ID providing the rebuilt Pydantic Core wheel for a guest candidate"
+        type: string
+        default: ""
+      win7_candidate_sign:
+        description: "Build and sign a complete Windows 7 candidate from same-run artifacts on the default branch"
+        type: boolean
+        default: false
       arm_image:
         description: "Runner image for the darwin-arm64 leg (default: slim/ci_legs.py DEFAULT_ARM_IMAGE)"
         required: false
@@ -31,12 +47,34 @@ permissions:
   id-token: write
 
 concurrency:
-  group: slim-bundle-${{ inputs.win7_python_only && 'win7-python-' || '' }}${{ github.ref }}
+  group: slim-bundle-${{ (inputs.win7_runtime_run || inputs.win7_candidate_sign) && 'win7-candidate-' || inputs.win7_python_only && 'win7-python-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  win7-validate-dispatch:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      (inputs.win7_python_only || inputs.win7_python_sign || inputs.win7_pydantic ||
+       inputs.win7_candidate_sign || inputs.win7_runtime_run || inputs.win7_wheel_run)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Reject inconsistent Windows 7 inputs
+        if: >-
+          (inputs.win7_runtime_run && !inputs.win7_wheel_run) ||
+          (inputs.win7_wheel_run && !inputs.win7_runtime_run) ||
+          ((inputs.win7_pydantic || inputs.win7_python_sign) && !inputs.win7_python_only && !inputs.win7_candidate_sign) ||
+          ((inputs.win7_python_sign || inputs.win7_candidate_sign) &&
+           github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
+          (inputs.win7_candidate_sign && (inputs.win7_runtime_run || inputs.win7_wheel_run))
+        run: |
+          echo "::error::Supply both source run IDs for an unsigned candidate, use win7_python_only for runtime and wheel builds, or dispatch signing on the default branch using same-run inputs."
+          exit 1
+
   win7-python:
-    if: inputs.win7_python_only
+    needs: win7-validate-dispatch
+    if: inputs.win7_python_only || (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     permissions:
@@ -68,7 +106,7 @@ jobs:
 
   win7-python-sign:
     needs: win7-python
-    if: inputs.win7_python_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    if: (inputs.win7_python_sign || inputs.win7_candidate_sign) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: windows-2025-vs2026
     timeout-minutes: 25
     permissions:
@@ -150,8 +188,224 @@ jobs:
           path: ${{ runner.temp }}/win7-sign/out/python.3.14.9.nupkg*
           if-no-files-found: error
 
+  win7-pydantic:
+    needs: win7-python
+    if: inputs.win7_pydantic || (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - uses: forge-ci/setup-soldr@271d19234f51ed1a908ee6ecdd721a75dff1dbb6 # v0
+        with:
+          toolchain: nightly-2026-08-15
+        env:
+          SOLDR_GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: python-3.14.9-win7-x64-unsigned
+          path: ${{ runner.temp }}/win7-runtime
+      - name: Compile the Windows 7 wheel
+        shell: pwsh
+        run: |
+          rustup component add rust-src --toolchain nightly-2026-08-15
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python slim/build_win7_pydantic.py "$env:RUNNER_TEMP/win7-wheel" `
+            "$env:RUNNER_TEMP/win7-runtime/python.3.14.9.nupkg" "$env:RUNNER_TEMP/win7-wheel-out"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: pydantic-core-win7-x64-unsigned
+          path: ${{ runner.temp }}/win7-wheel-out/
+          if-no-files-found: error
+
+  win7-candidate:
+    needs: [win7-validate-dispatch, win7-python-sign, win7-pydantic]
+    if: >-
+      !cancelled() && needs.win7-validate-dispatch.result == 'success' &&
+      ((!inputs.win7_candidate_sign && inputs.win7_runtime_run && inputs.win7_wheel_run) ||
+       (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+        needs.win7-python-sign.result == 'success' && needs.win7-pydantic.result == 'success'))
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 55
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: python-3.14.9-win7-x64-signed
+          run-id: ${{ !inputs.win7_candidate_sign && inputs.win7_runtime_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/win7-inputs/runtime
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pydantic-core-win7-x64-unsigned
+          run-id: ${{ !inputs.win7_candidate_sign && inputs.win7_wheel_run || github.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/win7-inputs/wheel
+      - name: Stage and smoke-test the candidate
+        shell: pwsh
+        run: |
+          $inputs = Join-Path $env:RUNNER_TEMP 'win7-inputs'
+          $manifest = Join-Path $inputs 'manifest.json'
+          $runtime = Get-Item (Join-Path $inputs 'runtime/python.3.14.9.nupkg')
+          $wheel = @(Get-ChildItem (Join-Path $inputs 'wheel') -File -Filter '*.whl')
+          if ($wheel.Count -ne 1) { throw "Expected one rebuilt wheel" }
+          @{
+            runtime = @{ path = $runtime.FullName; sha256 = ((Get-Content "$($runtime.FullName).sha256" -Raw) -split '\s+')[0].ToLowerInvariant() }
+            pydantic_core = @{ path = $wheel[0].FullName; sha256 = ((Get-Content "$($wheel[0].FullName).sha256" -Raw) -split '\s+')[0].ToLowerInvariant() }
+          } | ConvertTo-Json | Set-Content $manifest
+          $work = Join-Path $env:RUNNER_TEMP 'win7-bundle'
+          $out = Join-Path $work 'out'
+          python slim/build_bundle.py --target win32-x64 --win7-inputs $manifest --work $work --out $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -LiteralPath $out -File -Filter '*-win7-candidate.zip')
+          if ($zip.Count -ne 1) { throw "Expected one Windows 7 candidate ZIP" }
+          $installer = Join-Path $out 'Hermes-Setup.exe'
+          & ./slim/build_win7_setup.ps1 -Archive $zip[0].FullName -Output $installer
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = Join-Path $work 'installed'
+          & $installer --install-dir $root --no-setup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = Join-Path $root 'current'
+          $digest = (Get-FileHash -LiteralPath $zip[0].FullName -Algorithm SHA256).Hash
+          if ((Get-Content -LiteralPath (Join-Path $root '.bundle-sha256') -Raw).Trim() -ne $digest) {
+            throw "Hermes-Setup.exe did not install the exact candidate ZIP"
+          }
+          & (Join-Path $root 'python/python.exe') -I -c "from pydantic import BaseModel; Model = type('Model', (BaseModel,), {'__annotations__': {'count': int}}); assert Model(count='7').model_dump() == {'count': 7}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $root 'bin/hermes.cmd') --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hermes-slim-win7-x64-unsigned-candidate
+          path: ${{ runner.temp }}/win7-bundle/out/
+          if-no-files-found: error
+
+  win7-candidate-sign:
+    needs: win7-candidate
+    if: inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 55
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: hermes-slim-win7-x64-unsigned-candidate
+          path: ${{ runner.temp }}/win7-candidate-sign/unsigned
+      - name: Verify and stage bundle binaries
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-candidate-sign'
+          $zip = @(Get-ChildItem (Join-Path $work 'unsigned') -File -Filter '*-win7-candidate.zip')
+          if ($zip.Count -ne 1) { throw "Expected one Windows 7 candidate ZIP" }
+          $expected = ((Get-Content "$($zip[0].FullName).sha256" -Raw) -split '\s+')[0]
+          if ((Get-FileHash -LiteralPath $zip[0].FullName).Hash -ne $expected) { throw "Bundle hash mismatch" }
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $work
+          python -c "import sys; from pathlib import Path; sys.path.insert(0, 'slim'); from build_bundle import write_unsigned_list; p = Path(sys.argv[1]); write_unsigned_list(p / 'hermes-slim', p)" $work
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Azure login (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign bundle binaries
+        uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        with: &win7-candidate-signing
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-catalog: ${{ runner.temp }}/win7-candidate-sign/unsigned.txt
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Package signed bundle and bind its installer
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-candidate-sign'
+          $root = Join-Path $work 'hermes-slim'
+          $bad = Get-ChildItem -Path $root -Recurse -File -Include *.exe,*.dll,*.pyd |
+            Get-AuthenticodeSignature | Where-Object Status -ne 'Valid'
+          if ($bad) { $bad | Format-Table Status, Path; throw "Unsigned or invalid bundle binaries" }
+          # The package-store ledger must describe bytes after signing.
+          $env:PYTHONPATH = Join-Path $root 'app'
+          $env:HERMES_HOME = Join-Path $work 'pm-home'
+          & (Join-Path $root 'python/python.exe') slim/pm_tools.py reseal $root
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $out = Join-Path $work 'out'
+          python slim/build_bundle.py --target win32-x64 --package-only --work $work --out $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -LiteralPath $out -File -Filter '*-win7-candidate.zip')
+          if ($zip.Count -ne 1) { throw "Expected one signed Windows 7 candidate ZIP" }
+          & ./slim/build_win7_setup.ps1 -Archive $zip[0].FullName -Output (Join-Path $out 'Hermes-Setup.exe')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'out\Hermes-Setup.exe' | Set-Content (Join-Path $work 'unsigned.txt')
+      - name: Sign the installer
+        uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        with: *win7-candidate-signing
+      - name: Verify and run the signed installer
+        shell: pwsh
+        env:
+          EXPECTED_PUBLISHER: ${{ secrets.AZURE_SIGN_PUBLISHER }}
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-candidate-sign'
+          $out = Join-Path $work 'out'
+          $installer = Join-Path $out 'Hermes-Setup.exe'
+          $signature = Get-AuthenticodeSignature -LiteralPath $installer
+          if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
+              $signature.SignerCertificate.Subject -ne $env:EXPECTED_PUBLISHER) {
+            throw "Installer publisher, signature or timestamp did not verify"
+          }
+          $root = Join-Path $work 'installed'
+          & $installer --install-dir $root --no-setup
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $root = Join-Path $root 'current'
+          $zip = Get-ChildItem -LiteralPath $out -File -Filter '*-win7-candidate.zip'
+          if ((Get-Content -LiteralPath (Join-Path $root '.bundle-sha256') -Raw).Trim() -ne
+              (Get-FileHash -LiteralPath $zip.FullName).Hash) { throw "Installer did not use the signed ZIP" }
+          & (Join-Path $root 'bin/hermes.cmd') --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hash = Get-FileHash -LiteralPath $installer
+          "$($hash.Hash)  Hermes-Setup.exe" | Set-Content "$installer.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: hermes-slim-win7-x64-signed-candidate
+          path: ${{ runner.temp }}/win7-candidate-sign/out/
+          if-no-files-found: error
+
   unit:
-    if: "!inputs.win7_python_only"
+    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -175,7 +429,7 @@ jobs:
   # is computed here. Unlabelled PRs skip darwin-arm64 with a notice (GitHub's arm64 pool cancels
   # jobs without assigning a runner); `bundle-report` names those cancels instead of hiding them.
   legs:
-    if: "!inputs.win7_python_only"
+    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.gen.outputs.include }}

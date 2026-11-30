@@ -21,6 +21,7 @@
 # a bundle from disk (with zstd-win32-x64.exe beside it) or any HTTP(S) mirror (URL.sha256
 # is checked when present); -Upgrade keeps the configuration and only restarts the
 # gateway; -NoSetup stops after the files and PATH are in place.
+# -ArchiveSha256 pins a local archive to a digest supplied by the signed setup.
 param(
     [string]$Version = "latest",
     [string]$Dir = (Join-Path $env:LOCALAPPDATA "hermes-slim"),
@@ -29,10 +30,14 @@ param(
     [ValidateSet("", "x64", "arm64")][string]$Arch = "",
     [switch]$Upgrade,
     [switch]$NoSetup,
+    [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ArchiveSha256,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$SetupArgs
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+if ($ArchiveSha256 -and (-not $Archive -or $Archive -match '^https?://')) {
+    throw "-ArchiveSha256 requires a local -Archive"
+}
 $repo = "talos-hq/hermes-slim"
 # PROCESSOR_ARCHITEW6432 is the machine's architecture when this PowerShell itself is emulated.
 $machine = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -42,7 +47,7 @@ $unpackAsset = "hermes-slim-unpack-$target.exe"
 # .NET Framework allows 2 connections per host by default, which would serialize the ranges.
 [Net.ServicePointManager]::DefaultConnectionLimit = [Math]::Max([Net.ServicePointManager]::DefaultConnectionLimit, $Jobs + 2)
 
-function Get-Sha256([string]$Path) { (Get-FileHash $Path -Algorithm SHA256).Hash.ToLower() }
+function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
 
 # A bad connection is the normal case this has to survive. Retry N of a fetch that is getting
 # nowhere waits 1, 2, 4, 8, 16, then 30 s, so a network that is down for a minute is waited
@@ -430,11 +435,13 @@ if ($Archive -match '^https?://') {
     elseif (-not $expected -or (Test-NeedBundle)) { Receive-File $Archive $local $expected }
     $Archive = $local
 } elseif ($Archive) {
-    if (-not (Test-Path $Archive)) { throw "no such archive: $Archive" }
-    if (Test-Path "$Archive.sha256") {
-        $expected = ((Get-Content "$Archive.sha256" -Raw) -split '\s+')[0]
-        if ((Get-Sha256 $Archive) -ne $expected) { throw "sha256 mismatch" }
+    if (-not (Test-Path -LiteralPath $Archive -PathType Leaf)) { throw "no such archive: $Archive" }
+    if ($ArchiveSha256) {
+        $expected = $ArchiveSha256.ToLowerInvariant()
+    } elseif (Test-Path -LiteralPath "$Archive.sha256") {
+        $expected = ((Get-Content -LiteralPath "$Archive.sha256" -Raw) -split '\s+')[0]
     }
+    if ($expected -and (Get-Sha256 $Archive) -ne $expected) { throw "sha256 mismatch" }
 } else {
     # The release manifest (slim/release_manifest.py) is served by the release CDN, which,
     # unlike api.github.com (60 unauthenticated calls per hour per IP), does not run out on
@@ -514,7 +521,7 @@ if (Test-Installed $current) {
         Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
         # A browser-downloaded -Archive carries the internet zone mark; clear it so extraction
         # is not slowed or blocked by it. Neither unpacker copies the mark onto the tree.
-        Unblock-File $Archive
+        Unblock-File -LiteralPath $Archive
         Expand-Bundle $Archive $new
         if ($expected) { Set-Content (Join-Path $new "hermes-slim\.bundle-sha256") $expected }
     }
