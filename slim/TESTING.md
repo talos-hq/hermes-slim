@@ -62,6 +62,14 @@ to collect the expected missing-entry-point status. Run `candidate` with
 the successful signing run ID to exercise the signed installer and CLI.
 Both modes retain the guest logs and hash-bound receipt.
 
+For a stable release, push the release tag at the default branch's current
+commit, then dispatch the signed candidate build and the guest run before
+advancing that branch. The release job requires a passing receipt for the
+tagged commit and the exact signed installer and ZIP. If the release job ran
+before the guest finished, rerun the failed release job after it passes.
+Restrict creation of stable release tags to the current gated default-branch
+commit and protect those tags from modification or deletion.
+
 ## Not covered yet
 - The `--service` path (launchd/systemd/scheduled task) is not exercised in CI. Hosted runners
   have no login session for systemd user units, and installing services on them is noisy.
