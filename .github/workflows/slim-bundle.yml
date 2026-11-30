@@ -31,7 +31,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: slim-bundle-${{ github.ref }}
+  group: slim-bundle-${{ inputs.win7_python_only && 'win7-python-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -48,7 +48,7 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.13'
-      - name: Build CPython x64 from pinned sources
+      - name: Build CPython x64 with pinned compatibility patches
         shell: pwsh
         run: |
           $work = Join-Path $env:RUNNER_TEMP 'win7-python'
