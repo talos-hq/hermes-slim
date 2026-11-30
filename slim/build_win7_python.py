@@ -40,7 +40,7 @@ def prepare(work: Path) -> Path:
     for name, digest in PATCHES.items():
         patch = fetch(f"{PATCH_BASE}/{name}", digest, downloads)
         # Several patches use CRLF context for files that are LF in the tag archive.
-        subprocess.run(["git", "apply", "--ignore-space-change", str(patch)], cwd=source, check=True)
+        subprocess.run(["git", "apply", "--ignore-space-change", str(patch)], cwd=source, check=True, timeout=60)
     # Prestage the exact dependency so the patched PCbuild helper never fetches 'latest'.
     with zipfile.ZipFile(fetch(PATH_API, PATH_API_SHA256, downloads)) as archive:
         archive.extractall(source / "externals" / "api-ms-win-core-path")
