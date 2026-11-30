@@ -12,6 +12,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      win7_python_only:
+        description: "Build the unsigned Windows 7 CPython candidate for inspection"
+        type: boolean
+        default: false
       arm_image:
         description: "Runner image for the darwin-arm64 leg (default: slim/ci_legs.py DEFAULT_ARM_IMAGE)"
         required: false
@@ -27,7 +31,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  win7-python:
+    if: inputs.win7_python_only
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Build CPython x64 from pinned sources
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'win7-python'
+          $source = python slim/build_win7_python.py $work | Select-Object -Last 1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $out = Join-Path $work 'out'
+          & (Join-Path $source 'Tools/nuget/build.bat') -x64 --out $out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $package = Join-Path $out 'python.3.14.9.nupkg'
+          $hash = Get-FileHash -LiteralPath $package -Algorithm SHA256
+          "$($hash.Hash)  python.3.14.9.nupkg" | Set-Content "$package.sha256"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: python-3.14.9-win7-x64-unsigned
+          path: ${{ runner.temp }}/win7-python/out/python.3.14.9.nupkg*
+          if-no-files-found: error
+
   unit:
+    if: "!inputs.win7_python_only"
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -51,6 +87,7 @@ jobs:
   # is computed here. Unlabelled PRs skip darwin-arm64 with a notice (GitHub's arm64 pool cancels
   # jobs without assigning a runner); `bundle-report` names those cancels instead of hiding them.
   legs:
+    if: "!inputs.win7_python_only"
     runs-on: ubuntu-latest
     outputs:
       include: ${{ steps.gen.outputs.include }}
