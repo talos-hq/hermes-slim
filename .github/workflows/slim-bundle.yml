@@ -92,7 +92,8 @@ jobs:
           $catalog = Join-Path $work 'unsigned.txt'
           Get-ChildItem -Path (Join-Path $tree 'tools') -Recurse -File -Include *.exe,*.dll,*.pyd |
             Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' } |
-            ForEach-Object FullName | Set-Content -LiteralPath $catalog -Encoding utf8
+            ForEach-Object { [IO.Path]::GetRelativePath($work, $_.FullName) } |
+            Set-Content -LiteralPath $catalog -Encoding utf8
           if (-not (Get-Item -LiteralPath $catalog).Length) { throw "No runtime binaries to sign" }
       - name: Azure login (OIDC)
         uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
@@ -133,7 +134,8 @@ jobs:
             Format-List
           if (-not $env:EXPECTED_PUBLISHER) { throw "Expected Azure publisher is not configured" }
           $invalid = $signatures | Where-Object {
-            $_.Status -ne 'Valid' -or ($_.Path -in $newlySigned -and
+            $relative = [IO.Path]::GetRelativePath($work, $_.Path)
+            $_.Status -ne 'Valid' -or ($relative -in $newlySigned -and
               (-not $_.TimeStamperCertificate -or $_.SignerCertificate.Subject -ne $env:EXPECTED_PUBLISHER))
           }
           if ($invalid) { throw "Runtime signatures or timestamps did not verify" }
