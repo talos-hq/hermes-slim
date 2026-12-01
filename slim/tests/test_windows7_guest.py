@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import call, patch
 
-from windows7_guest import GUEST_LOGS, GUEST_RECEIPT, guest_command, run_guest_case, sync_guest
+from windows7_guest import CMD, GUEST_LOGS, GUEST_RECEIPT, TASKS, guest_command, run_guest_case, sync_guest
 
 
 class Windows7GuestTests(unittest.TestCase):
@@ -41,13 +41,29 @@ class Windows7GuestTests(unittest.TestCase):
             "mode": "loader-fixture", "evidence": {"fixture_sha256": "0" * 64, "ntstatus": "0xC0000139"},
         }).encode()
         replies = [
-            {"pid": 42}, {"exited": True, "exitcode": 0},
+            3, {"buf-b64": "", "eof": True}, {},
+            4, {"buf-b64": "", "eof": True}, {},
             1, {"buf-b64": base64.b64encode(archive).decode(), "eof": True}, {},
             2, {"buf-b64": base64.b64encode(receipt).decode(), "eof": True}, {},
         ]
-        with tempfile.TemporaryDirectory() as temp, patch("windows7_guest.guest_command", side_effect=replies) as agent:
+        with (
+            tempfile.TemporaryDirectory() as temp,
+            patch("windows7_guest.guest_command", side_effect=replies) as agent,
+            patch("windows7_guest.guest_process", side_effect=[b"", b"", b"0\r\n"]) as process,
+            patch("windows7_guest.write_guest_file") as write,
+        ):
             logs = Path(temp)
             run_guest_case(None, logs, "loader-fixture", {"fixture_sha256": "0" * 64, "ntstatus": "0xC0000139"})
+            script = write.call_args.args[1]
+            batch = write.call_args.args[2]
+            name = script.removeprefix("C:\\").removesuffix(".cmd")
+            self.assertIn(b"-NonInteractive -ExecutionPolicy Bypass -EncodedCommand", batch)
+            self.assertEqual(process.call_args_list, [
+                call(None, TASKS, ["/create", "/tn", name, "/sc", "onstart", "/ru", "system",
+                                   "/tr", f"{CMD} /d /c {script}"]),
+                call(None, TASKS, ["/run", "/tn", name]),
+                call(None, CMD, ["/d", "/c", f"if exist C:\\{name}.exit type C:\\{name}.exit"]),
+            ])
             self.assertIn(call(None, "guest-file-open", path=GUEST_LOGS, mode="rb"), agent.call_args_list)
             self.assertIn(call(None, "guest-file-open", path=GUEST_RECEIPT, mode="rb"), agent.call_args_list)
             self.assertEqual((logs / "guest-logs.zip").read_bytes(), archive)
