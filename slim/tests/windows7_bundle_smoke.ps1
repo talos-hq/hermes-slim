@@ -54,7 +54,9 @@ public static extern uint SetErrorMode(uint mode);
     # Suppress the legacy loader dialog so the process can report its NTSTATUS.
     $previous = [HermesSlim.LoaderErrorMode]::SetErrorMode(3)
     try {
-        $process = Start-Process -FilePath $fixture -PassThru -NoNewWindow
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $fixture
+        $startInfo.UseShellExecute = $false
+        $process = [Diagnostics.Process]::Start($startInfo)
         try {
             if (-not $process.WaitForExit(30000)) {
                 $process.Kill()
@@ -109,6 +111,8 @@ function Invoke-SmokeStep([string]$Name, [scriptblock]$Command, [int]$Seconds) {
         -RedirectStandardOutput (Join-Path $Logs "$Name.stdout.txt") `
         -RedirectStandardError (Join-Path $Logs "$Name.stderr.txt")
     try {
+        # Windows PowerShell 5.1 needs the handle open before waiting for ExitCode.
+        [void]$proc.Handle
         if (-not $proc.WaitForExit($Seconds * 1000)) {
             & taskkill.exe /PID $proc.Id /T /F | Out-File (Join-Path $Logs "$Name.timeout.txt")
             throw "$Name timed out after $Seconds seconds"
