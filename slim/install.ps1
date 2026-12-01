@@ -43,11 +43,21 @@ $repo = "talos-hq/hermes-slim"
 $machine = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 $target = if ($Arch) { "win32-$Arch" } elseif ($machine -eq "ARM64") { "win32-arm64" } else { "win32-x64" }
 $unpackAsset = "hermes-slim-unpack-$target.exe"
+# Windows 7 has no inbox tar.exe. Use the managed ZIP extractor for release installs.
+$osVersion = [Environment]::OSVersion.Version
+$zipOnly = $osVersion.Major -eq 6 -and $osVersion.Minor -eq 1
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 # .NET Framework allows 2 connections per host by default, which would serialize the ranges.
 [Net.ServicePointManager]::DefaultConnectionLimit = [Math]::Max([Net.ServicePointManager]::DefaultConnectionLimit, $Jobs + 2)
 
-function Get-Sha256([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() }
+function Get-Sha256([string]$Path) {
+    $stream = [IO.File]::OpenRead((Resolve-Path -LiteralPath $Path).ProviderPath)
+    try {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace("-", "").ToLowerInvariant() }
+        finally { $sha.Dispose() }
+    } finally { $stream.Dispose() }
+}
 
 # A bad connection is the normal case this has to survive. Retry N of a fetch that is getting
 # nowhere waits 1, 2, 4, 8, 16, then 30 s, so a network that is down for a minute is waited
@@ -443,6 +453,10 @@ if ($Archive -match '^https?://') {
     }
     if ($expected -and (Get-Sha256 $Archive) -ne $expected) { throw "sha256 mismatch" }
 } else {
+    if ($zipOnly) {
+        if ($target -ne "win32-x64") { throw "Windows 7 requires the x64 Slim bundle" }
+        $target = "win32-x64-win7-candidate"
+    }
     # The release manifest (slim/release_manifest.py) is served by the release CDN, which,
     # unlike api.github.com (60 unauthenticated calls per hour per IP), does not run out on
     # a shared network (#146). It names the tag, so every download pins to one release.
@@ -453,14 +467,19 @@ if ($Archive -match '^https?://') {
         $lines = $manifest -split "`r?`n"
         $tagLine = $lines | Where-Object { $_ -match '^release (\S+)$' } | Select-Object -First 1
         if ($tagLine -match '^release (\S+)$') { $Version = $Matches[1] }
-        $pick = { param($t) @($lines | Where-Object { $_ -match "^bundle $t hermes-slim-\S+\.tar\.zst [0-9a-f]{64} " }) +
-                            @($lines | Where-Object { $_ -match "^bundle $t hermes-slim-\S+\.zip [0-9a-f]{64} " }) | Select-Object -First 1 }
-        $entry = & $pick $target
+        $pick = {
+            param($t)
+            if (-not $zipOnly) {
+                $lines | Where-Object { $_ -match "^bundle $t hermes-slim-\S+\.tar\.zst [0-9a-f]{64} " }
+            }
+            $lines | Where-Object { $_ -match "^bundle $t hermes-slim-\S+\.zip [0-9a-f]{64} " }
+        }
+        $entry = & $pick $target | Select-Object -First 1
         if (-not $entry -and $target -eq "win32-arm64" -and -not $Arch) {
             Write-Host "-> release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
-            $target = "win32-x64"; $entry = & $pick $target
+            $target = "win32-x64"; $entry = & $pick $target | Select-Object -First 1
         }
-        if (-not $entry) { throw "no $target bundle in release $Version" }
+        if (-not $entry) { throw "no compatible $target archive in release $Version" }
         $null = $entry -match "^bundle $target (\S+) (\S+) "
         $name = $Matches[1]; $expected = $Matches[2]
         $helperLine = $lines | Where-Object { $_ -match "^zstd win32-x64 $([regex]::Escape($zstdAsset)) ([0-9a-f]{64}) " } | Select-Object -First 1
@@ -480,17 +499,22 @@ if ($Archive -match '^https?://') {
             throw
         }
         $Version = $release.tag_name
-        $pick = { param($t) @($release.assets | Where-Object { $_.name -like "hermes-slim-*-$t.tar.zst" }) +
-                            @($release.assets | Where-Object { $_.name -like "hermes-slim-*-$t.zip" }) | Select-Object -First 1 }
-        $asset = & $pick $target
+        $pick = {
+            param($t)
+            if (-not $zipOnly) {
+                $release.assets | Where-Object { $_.name -like "hermes-slim-*-$t.tar.zst" }
+            }
+            $release.assets | Where-Object { $_.name -like "hermes-slim-*-$t.zip" }
+        }
+        $asset = & $pick $target | Select-Object -First 1
         if (-not $asset -and $target -eq "win32-arm64" -and -not $Arch) {
             Write-Host "-> release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
-            $target = "win32-x64"; $asset = & $pick $target
+            $target = "win32-x64"; $asset = & $pick $target | Select-Object -First 1
         }
         $helperSha = ""
         $unpackSha = ""
         $framesSha = ""
-        if (-not $asset) { throw "no $target bundle in release $Version" }
+        if (-not $asset) { throw "no compatible $target archive in release $Version" }
         $name = $asset.name
         $text = Get-Text "https://github.com/$repo/releases/download/$Version/$name.sha256"
         if (-not $text) { throw "release $Version has no $name.sha256" }
