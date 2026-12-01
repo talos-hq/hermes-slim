@@ -134,7 +134,9 @@ try {
         $ErrorActionPreference = 'Stop'
         $current = Join-Path $env:HERMES_SMOKE_ROOT 'current'
         $signatures = @(Get-ChildItem -LiteralPath $current -Recurse -File |
-            Where-Object { $_.Extension -in ".exe", ".dll", ".pyd" } | Get-AuthenticodeSignature)
+            Where-Object { $_.Extension -in ".exe", ".dll", ".pyd" } | ForEach-Object {
+                Get-AuthenticodeSignature -LiteralPath $_.FullName
+            })
         $signatures | Select-Object Status, Path, @{N='Publisher';E={$_.SignerCertificate.Subject}} |
             ConvertTo-Csv -NoTypeInformation
         if (-not $signatures -or ($signatures | Where-Object Status -ne 'Valid')) {
