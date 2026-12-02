@@ -410,8 +410,8 @@ jobs:
 
   attest:
     if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    # Runs on dell-jw22zc3 rather than forge-quick (256 MiB cap pre-kills git fetch).
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","dell-jw22zc3"]' || '"ubuntu-latest"') }}
+    # Runs on the Dell forge-pool rather than forge-quick (256 MiB cap pre-kills git fetch).
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -448,7 +448,7 @@ jobs:
   unit:
     needs: [attest]
     if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.attest.outputs.skip_unit == 'true' && '["self-hosted","forge-quick"]' || '["self-hosted","dell-jw22zc3"]') || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.attest.outputs.skip_unit == 'true' && '["self-hosted","forge-quick"]' || '["self-hosted","Linux","X64","forge-pool"]') || '"ubuntu-latest"') }}
     steps:
       - name: Proven by prooft attestation
         if: needs.attest.outputs.skip_unit == 'true'

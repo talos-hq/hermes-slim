@@ -22,7 +22,7 @@ import sys
 DEFAULT_ARM_IMAGE = "macos-26"
 OPT_IN_LABEL = "ci:bundle-macos"
 NOT_ACQUIRED = "not acquired by Runner"
-DELL_LINUX_X64_RUNNER = ["self-hosted", "dell-jw22zc3"]
+DELL_LINUX_X64_RUNNER = ["self-hosted", "Linux", "X64", "forge-pool"]
 
 LEGS = (
     {"target": "win32-x64", "os": "windows-latest"},
