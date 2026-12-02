@@ -235,13 +235,32 @@ def write_stamp(app: Path, python: Path) -> None:
     stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+def _pm_tools_env(bundle: Path, home: Path, base_env: dict[str, str] | None = None) -> dict[str, str]:
+    """Environment for staging PM tools. Self-hosted runners often inject an HTTP npm mirror
+    (e.g. http://172.17.0.1:7879/npm/), which pm.downloader refuses as non-HTTPS; force the
+    public HTTPS registry unless an explicit HTTPS mirror is configured."""
+    source = os.environ if base_env is None else base_env
+    https_registry = ""
+    env: dict[str, str] = {}
+    for key, value in source.items():
+        if key.lower() == "npm_config_registry":
+            if value.strip().startswith("https://"):
+                https_registry = value.strip()
+            continue
+        env[key] = value
+    env["npm_config_registry"] = https_registry or "https://registry.npmjs.org/"
+    env["PYTHONPATH"] = str(bundle / "app")
+    env["HERMES_HOME"] = str(home)
+    return env
+
+
 def stage_pm_tools(bundle: Path, python: Path, target: str, work: Path) -> None:
     """Node, npm, ripgrep and py-spy (plus git on Windows) into bundle/pm-store, through PM itself
     (slim/pm_tools.py), so a client never downloads them (#142). Native builds only:
     npm's install step runs the target's node."""
     home = work / "pm-home"
     shutil.rmtree(home, ignore_errors=True)
-    env = dict(os.environ, PYTHONPATH=str(bundle / "app"), HERMES_HOME=str(home))
+    env = _pm_tools_env(bundle, home)
     run([python, REPO / "slim" / "pm_tools.py", "stage", bundle, target], env=env)
 
 

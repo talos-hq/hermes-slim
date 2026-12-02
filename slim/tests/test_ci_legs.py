@@ -73,5 +73,28 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(report["superseded"], ["bundle (darwin-arm64, macos-15)"])
 
 
+class PmToolsEnvTests(unittest.TestCase):
+    def test_strips_http_npm_mirror_and_keeps_https_mirror(self):
+        from pathlib import Path
+
+        import build_bundle
+
+        env = build_bundle._pm_tools_env(
+            Path("/tmp/bundle"),
+            Path("/tmp/home"),
+            {"npm_config_registry": "http://172.17.0.1:7879/npm/", "NPM_CONFIG_REGISTRY": "http://mirror/npm/"},
+        )
+        self.assertEqual(env["npm_config_registry"], "https://registry.npmjs.org/")
+        self.assertNotIn("NPM_CONFIG_REGISTRY", env)
+
+        https_env = build_bundle._pm_tools_env(
+            Path("/tmp/bundle"),
+            Path("/tmp/home"),
+            {"NPM_CONFIG_REGISTRY": "https://corp.example/npm/"},
+        )
+        self.assertEqual(https_env["npm_config_registry"], "https://corp.example/npm/")
+        self.assertNotIn("NPM_CONFIG_REGISTRY", https_env)
+
+
 if __name__ == "__main__":
     unittest.main()
