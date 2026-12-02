@@ -104,6 +104,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("archive", type=Path)
     ap.add_argument("--port", type=int, default=8642)
+    ap.add_argument("--record-imports", type=Path,
+                    help="write sorted imported module names (sys.modules) for the precompile union (#131)")
     args = ap.parse_args()
 
     root = Path(tempfile.mkdtemp(prefix="hermes-slim-smoke-"))
@@ -169,8 +171,19 @@ def main() -> int:
     env.update(HERMES_HOME=str(home), HERMES_NONINTERACTIVE="1")
 
     step("compiled imports")
-    subprocess.run([py, "-c", f"import importlib; [importlib.import_module(m) for m in {COMPILED!r}]; print('ok')"],
-                   env=env, check=True)
+    if args.record_imports:
+        args.record_imports.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(
+            [py, "-c",
+             f"import importlib, pathlib, sys; [importlib.import_module(m) for m in {COMPILED!r}]; "
+             f"import run_agent, cli, gateway.run; "
+             f"pathlib.Path({str(args.record_imports)!r}).write_text('\\n'.join(sorted(sys.modules)) + '\\n'); "
+             f"print('ok')"],
+            env=dict(env, PYTHONPATH=str(bundle / "app")), check=True, timeout=300,
+        )
+    else:
+        subprocess.run([py, "-c", f"import importlib; [importlib.import_module(m) for m in {COMPILED!r}]; print('ok')"],
+                       env=env, check=True)
 
     step("computer use: bundled cua-driver")
     computer_use_smoke(bundle, py, env)
