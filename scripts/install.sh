@@ -99,20 +99,21 @@ export HERMES_HOME
 
 INSTALL_LOG="$HERMES_HOME/logs/install.log"
 
-# Same glyphs as the pre-pm installer. Colour only on a terminal, so CI
-# transcripts and the Hermes-Setup driver read plain text.
-if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
-    C_RED=$'\033[0;31m' C_GREEN=$'\033[0;32m' C_YELLOW=$'\033[0;33m'
-    C_CYAN=$'\033[0;36m' C_MAGENTA=$'\033[0;35m' C_BOLD=$'\033[1m'
-    C_DIM=$'\033[2m' C_NC=$'\033[0m'
+# Same glyphs as the pre-pm installer. High-contrast bright palette (full white
+# text + bold bright indicators, no dim/dark ANSI) for readability. Colour only
+# on a terminal, so CI transcripts and the Hermes-Setup driver read plain text.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+    C_RED=$'\033[1;91m' C_GREEN=$'\033[1;92m' C_YELLOW=$'\033[1;93m'
+    C_CYAN=$'\033[1;96m' C_MAGENTA=$'\033[1;97m' C_WHITE=$'\033[97m'
+    C_BOLD=$'\033[1;97m' C_DIM=$'\033[97m' C_NC=$'\033[0m'
 else
-    C_RED="" C_GREEN="" C_YELLOW="" C_CYAN="" C_MAGENTA="" C_BOLD="" C_DIM="" C_NC=""
+    C_RED="" C_GREEN="" C_YELLOW="" C_CYAN="" C_MAGENTA="" C_WHITE="" C_BOLD="" C_DIM="" C_NC=""
 fi
 
-log() { printf '%s→%s %s\n' "$C_CYAN" "$C_NC" "$1"; }
-log_success() { printf '%s✓%s %s\n' "$C_GREEN" "$C_NC" "$1"; }
-log_warn() { printf '%s⚠%s %s\n' "$C_YELLOW" "$C_NC" "$1"; }
-log_error() { printf '%s✗%s %s\n' "$C_RED" "$C_NC" "$1" >&2; }
+log() { printf '%s→%s %s%s%s\n' "$C_CYAN" "$C_NC" "$C_WHITE" "$1" "$C_NC"; }
+log_success() { printf '%s✓%s %s%s%s\n' "$C_GREEN" "$C_NC" "$C_BOLD" "$1" "$C_NC"; }
+log_warn() { printf '%s⚠%s %s%s%s\n' "$C_YELLOW" "$C_NC" "$C_BOLD" "$1" "$C_NC"; }
+log_error() { printf '%s✗%s %s%s%s\n' "$C_RED" "$C_NC" "$C_BOLD" "$1" "$C_NC" >&2; }
 # $2: closed failure class for the local install receipt (write_install_receipt).
 fail() { STAGE_REASON="$1"; FAILURE_CLASS="${2:-other}"; log_error "$1"; exit 1; }
 # The last failed run_logged command's own error line (git's "fatal: ..."), so a
@@ -189,7 +190,7 @@ stage_signal() {
 }
 
 print_banner() {
-    printf '\n%s%s' "$C_MAGENTA" "$C_BOLD"
+    printf '\n%s' "$C_BOLD"
     printf '%s\n' "┌─────────────────────────────────────────────────────────┐"
     printf '%s\n' "│             ☤ Hermes Agent Installer                    │"
     printf '%s\n' "├─────────────────────────────────────────────────────────┤"
@@ -213,7 +214,7 @@ quiet_output() {
 status_line() {
     local text="  $1" width=$(( $2 - 1 ))
     [ "${#text}" -le "$width" ] || text="${text:0:width}"
-    printf '\r\033[K%s%s%s' "$C_DIM" "$text" "$C_NC"
+    printf '\r\033[K%s%s%s' "$C_WHITE" "$text" "$C_NC"
 }
 
 # run_logged [--may-fail] LABEL CMD...: run CMD. Quiet mode shows LABEL with

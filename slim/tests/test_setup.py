@@ -57,5 +57,32 @@ class ArgTests(unittest.TestCase):
             s.ask("First name", None, lambda v: s.clean_name(v, "first name"), interactive=False)
 
 
+class ContrastTests(unittest.TestCase):
+    def test_style_uses_bright_white_on_tty_and_respects_no_color(self):
+        class _TTY:
+            def isatty(self):
+                return True
+
+        old_no_color = s.os.environ.pop("NO_COLOR", None)
+        old_term = s.os.environ.get("TERM")
+        s.os.environ["TERM"] = "xterm-256color"
+        try:
+            styled = s._style("First name: ", s._BOLD_WHITE, stream=_TTY())
+            self.assertEqual(styled, "\033[1;97mFirst name: \033[0m")
+            self.assertNotIn("\033[2m", styled)
+
+            s.os.environ["NO_COLOR"] = "1"
+            self.assertEqual(s._style("First name: ", s._BOLD_WHITE, stream=_TTY()), "First name: ")
+        finally:
+            if old_no_color is None:
+                s.os.environ.pop("NO_COLOR", None)
+            else:
+                s.os.environ["NO_COLOR"] = old_no_color
+            if old_term is None:
+                s.os.environ.pop("TERM", None)
+            else:
+                s.os.environ["TERM"] = old_term
+
+
 if __name__ == "__main__":
     unittest.main()

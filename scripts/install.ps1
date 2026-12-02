@@ -1,4 +1,4 @@
-# Hermes Agent bootstrap: git checkout + venv + hermes command on PATH.
+﻿# Hermes Agent bootstrap: git checkout + venv + hermes command on PATH.
 # Heavy dependencies (tool binaries, browsers, node) are pm's job after
 # this: `hermes pm install`. Stage protocol kept for Hermes-Setup:
 #   -Manifest             print the stage list as JSON
@@ -613,18 +613,19 @@ function Ensure-Git {
 
 # The pre-pm installer's line style. ASCII glyphs: Windows PowerShell 5.1
 # reads a BOM-less script as the ANSI code page, so arrows would mojibake.
-function Log([string]$msg) { Write-Host "-> $msg" -ForegroundColor Cyan }
+# High-contrast bright colors (full White for body/banner/status) for readability.
+function Log([string]$msg) { Write-Host "-> $msg" -ForegroundColor White }
 function Write-Ok([string]$msg) { Write-Host "[OK] $msg" -ForegroundColor Green }
 function Write-Warn([string]$msg) { Write-Host "[!] $msg" -ForegroundColor Yellow }
-function Write-Err([string]$msg) { Write-Host "[X] $msg" -ForegroundColor Red }
+function Write-Err([string]$msg) { Write-Host "[X] $msg" -ForegroundColor White -BackgroundColor DarkRed }
 
 function Write-Banner {
     Write-Host ""
-    Write-Host "+---------------------------------------------------------+" -ForegroundColor Magenta
-    Write-Host "|             * Hermes Agent Installer                    |" -ForegroundColor Magenta
-    Write-Host "+---------------------------------------------------------+" -ForegroundColor Magenta
-    Write-Host "|  An open source AI agent by Nous Research.              |" -ForegroundColor Magenta
-    Write-Host "+---------------------------------------------------------+" -ForegroundColor Magenta
+    Write-Host "+---------------------------------------------------------+" -ForegroundColor White
+    Write-Host "|             * Hermes Agent Installer                    |" -ForegroundColor White
+    Write-Host "+---------------------------------------------------------+" -ForegroundColor White
+    Write-Host "|  An open source AI agent by Nous Research.              |" -ForegroundColor White
+    Write-Host "+---------------------------------------------------------+" -ForegroundColor White
     Write-Host ""
 }
 
@@ -666,7 +667,7 @@ function Test-QuietOutput {
 function Write-StatusLine([string]$Text, [int]$Width) {
     $line = "  $Text"
     if ($line.Length -ge $Width) { $line = $line.Substring(0, $Width - 1) }
-    Write-Host ("`r" + $line.PadRight($Width - 1)) -NoNewline -ForegroundColor DarkGray
+    Write-Host ("`r" + $line.PadRight($Width - 1)) -NoNewline -ForegroundColor White
 }
 
 # The error line of a failed command's output: the first fatal:/error: line (git's

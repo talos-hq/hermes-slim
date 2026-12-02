@@ -35,6 +35,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+# High-contrast console helpers: full White for steps/progress, bright Yellow for retries/warnings, bright Green for completion.
+function Write-Step([string]$Msg) { Write-Host "-> $Msg" -ForegroundColor White }
+function Write-StepWarn([string]$Msg) { Write-Host $Msg -ForegroundColor Yellow }
+function Write-StepOk([string]$Msg) { Write-Host "OK $Msg" -ForegroundColor Green }
 if ($ArchiveSha256 -and (-not $Archive -or $Archive -match '^https?://')) {
     throw "-ArchiveSha256 requires a local -Archive"
 }
@@ -176,7 +180,7 @@ function Receive-Stream([string]$Url, [string]$Out) {
         catch {
             $status = Get-Status $_
             if ($status -in 401, 403, 404, 410) { throw "$Url answered HTTP $status" }
-            Write-Host "  retrying: $($_.Exception.GetBaseException().Message)"
+            Write-StepWarn "  retrying: $($_.Exception.GetBaseException().Message)"
         }
         $got = if (Test-Path "$Out.part") { (Get-Item "$Out.part").Length } else { [long]0 }
         Step-Retry $state $got $Url
@@ -213,7 +217,7 @@ function Receive-Ranges([string]$Url, [string]$Out, [long]$Size) {
             }
             while (@($running | Where-Object { -not $_.Handle.IsCompleted }).Count) {
                 $got = & $onDisk
-                Write-Host -NoNewline ("`r  {0,3}%  {1} / {2} MiB" -f [int]($got * 100 / $Size), [int]($got / 1MB), [int]($Size / 1MB))
+                Write-Host -NoNewline ("`r  {0,3}%  {1} / {2} MiB" -f [int]($got * 100 / $Size), [int]($got / 1MB), [int]($Size / 1MB)) -ForegroundColor White
                 Start-Sleep -Milliseconds 500
             }
             $whole = $false
@@ -221,7 +225,7 @@ function Receive-Ranges([string]$Url, [string]$Out, [long]$Size) {
                 try { $j.PS.EndInvoke($j.Handle) | Out-Null }
                 catch {
                     $why = $_.Exception.GetBaseException().Message
-                    if ($why -eq "whole-file") { $whole = $true } else { Write-Host "`n  retrying a range: $why" }
+                    if ($why -eq "whole-file") { $whole = $true } else { Write-StepWarn "`n  retrying a range: $why" }
                 }
                 $j.PS.Dispose()
             }
@@ -245,16 +249,16 @@ function Receive-Ranges([string]$Url, [string]$Out, [long]$Size) {
 # large and the server allows it) and checks Sha256.
 function Receive-File([string]$Url, [string]$Out, [string]$Sha256) {
     $name = Split-Path -Leaf $Out
-    if ($Sha256 -and (Test-Path $Out) -and (Get-Sha256 $Out) -eq $Sha256) { Write-Host "-> $name already downloaded"; return }
+    if ($Sha256 -and (Test-Path $Out) -and (Get-Sha256 $Out) -eq $Sha256) { Write-Step "$name already downloaded"; return }
     Remove-Item -Force $Out -ErrorAction SilentlyContinue
     $size = if ($Jobs -gt 1) { Get-RangeSize $Url } else { [long]0 }
     $done = $false
     if ($size -ge 8MB) {
-        Write-Host "-> downloading $name ($([int]($size / 1MB)) MiB, $Jobs connections)"
+        Write-Step "downloading $name ($([int]($size / 1MB)) MiB, $Jobs connections)"
         $done = Receive-Ranges $Url $Out $size
-        if (-not $done) { Write-Host "-> the server sends whole files, not byte ranges; downloading as one stream" }
+        if (-not $done) { Write-Step "the server sends whole files, not byte ranges; downloading as one stream" }
     } else {
-        Write-Host "-> downloading $name"
+        Write-Step "downloading $name"
     }
     if (-not $done) { Receive-Stream $Url $Out }
     if ($Sha256 -and (Get-Sha256 $Out) -ne $Sha256) {
@@ -312,7 +316,7 @@ function Complete-Fetch($Job, [switch]$Optional) {
     $Job.Client.Dispose()
     if (-not $ok) {
         # The background copy is the fast path; a bad connection gets the retrying, resuming one.
-        Write-Host "-> fetching $($Job.Asset) again"
+        Write-Step "fetching $($Job.Asset) again"
         Remove-Item -Force $Job.Path -ErrorAction SilentlyContinue
         try { Receive-Stream "$($Job.Base)/$($Job.Asset)" $Job.Path }
         catch { if ($Optional -and $_.Exception.Message -match 'answered HTTP (404|410)$') { return $null }; throw }
@@ -364,7 +368,7 @@ function Invoke-StreamInstall([string]$Url, [string]$FramesSha) {
     if (-not ($FramesSha -or $expected)) { return $false }
     $unpacker = Get-Unpacker ""
     if (-not $unpacker) { return $false }
-    Write-Host "-> installing to $Dir (downloading and unpacking at once)"
+    Write-Step "installing to $Dir (downloading and unpacking at once)"
     Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $new | Out-Null
     $argv = @("--url", "`"$Url`"")
@@ -377,7 +381,7 @@ function Invoke-StreamInstall([string]$Url, [string]$FramesSha) {
         $script:streamed = $true
         return $true
     }
-    Write-Host "-> that did not finish (exit $($proc.ExitCode)); downloading the bundle first instead"
+    Write-StepWarn "-> that did not finish (exit $($proc.ExitCode)); downloading the bundle first instead"
     Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
     $false
 }
@@ -417,7 +421,7 @@ function Expand-Bundle([string]$ArchivePath, [string]$Dest) {
         # program's stderr into a terminating error when output is redirected.
         $proc = Start-Process $unpacker -ArgumentList "`"$ArchivePath`" `"$Dest`"" -NoNewWindow -Wait -PassThru
         if (-not $proc.ExitCode) { return }
-        Write-Host "-> $unpackAsset could not unpack it (exit $($proc.ExitCode)); trying zstd and tar"
+        Write-StepWarn "-> $unpackAsset could not unpack it (exit $($proc.ExitCode)); trying zstd and tar"
         Remove-Item -Recurse -Force $Dest
         New-Item -ItemType Directory -Force $Dest | Out-Null
     }
@@ -439,7 +443,7 @@ if ($Archive -match '^https?://') {
     }
     # A mirror may publish no checksum (404), but one it failed to serve is an error.
     $text = Get-Text "$Archive.sha256"
-    if ($text) { $expected = ($text -split '\s+')[0] } else { Write-Host "-> no $Archive.sha256 on this mirror; installing unverified" }
+    if ($text) { $expected = ($text -split '\s+')[0] } else { Write-StepWarn "-> no $Archive.sha256 on this mirror; installing unverified" }
     $local = Join-Path $downloads ($Archive -split '/')[-1]
     if ($expected -and $Archive.EndsWith(".tar.zst") -and (Test-NeedBundle) -and (Invoke-StreamInstall $Archive "")) { }
     elseif (-not $expected -or (Test-NeedBundle)) { Receive-File $Archive $local $expected }
@@ -476,7 +480,7 @@ if ($Archive -match '^https?://') {
         }
         $entry = & $pick $target | Select-Object -First 1
         if (-not $entry -and $target -eq "win32-arm64" -and -not $Arch) {
-            Write-Host "-> release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
+            Write-Step "release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
             $target = "win32-x64"; $entry = & $pick $target | Select-Object -First 1
         }
         if (-not $entry) { throw "no compatible $target archive in release $Version" }
@@ -508,7 +512,7 @@ if ($Archive -match '^https?://') {
         }
         $asset = & $pick $target | Select-Object -First 1
         if (-not $asset -and $target -eq "win32-arm64" -and -not $Arch) {
-            Write-Host "-> release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
+            Write-Step "release $Version has no win32-arm64 bundle; installing win32-x64 (runs under emulation)"
             $target = "win32-x64"; $asset = & $pick $target | Select-Object -First 1
         }
         $helperSha = ""
@@ -535,13 +539,13 @@ if ($Archive -match '^https?://') {
 }
 
 if (Test-Installed $current) {
-    Write-Host "-> this bundle is already installed in $current"
+    Write-Step "this bundle is already installed in $current"
 } else {
     if ($script:streamed) { }
     elseif (Test-Installed (Join-Path $new "hermes-slim")) {
-        Write-Host "-> reusing the bundle unpacked by an earlier run"
+        Write-Step "reusing the bundle unpacked by an earlier run"
     } else {
-        Write-Host "-> installing to $Dir"
+        Write-Step "installing to $Dir"
         Remove-Item -Recurse -Force $new -ErrorAction SilentlyContinue
         # A browser-downloaded -Archive carries the internet zone mark; clear it so extraction
         # is not slowed or blocked by it. Neither unpacker copies the mark onto the tree.
@@ -568,7 +572,7 @@ if (($userPath -split ";") -notcontains $bin) {
     [Environment]::SetEnvironmentVariable("Path", "$userPath;$bin", "User")
 }
 $env:Path = "$env:Path;$bin"
-Write-Host "OK installed; 'hermes' is on your PATH (new terminals)"
+Write-StepOk "installed; 'hermes' is on your PATH (new terminals)"
 
 if ($NoSetup) { exit 0 }
 $setupArgs = @("--service") + @($SetupArgs | Where-Object { $_ })

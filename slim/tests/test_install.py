@@ -53,6 +53,60 @@ class InstallTests(unittest.TestCase):
                 else:
                     self.assertEqual(marker.read_text(), "--service\n")
 
+    def test_tty_output_uses_high_contrast_white_and_respects_no_color(self):
+        import pty
+        import re
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            home = root / "home"
+            home.mkdir()
+            bundle = root / "bundle" / "bin"
+            bundle.mkdir(parents=True)
+            for command in ("hermes", "hermes-slim-setup"):
+                executable = bundle / command
+                executable.write_text("#!/bin/sh\nexit 0\n")
+                executable.chmod(0o755)
+            archive = root / "bundle.tar.zst"
+            with tarfile.open(archive, "w") as tar:
+                tar.add(bundle.parent, arcname="hermes-slim")
+            commands = root / "commands"
+            commands.mkdir()
+            zstd = commands / "zstd"
+            zstd.write_text('#!/bin/sh\ncat "$2"\n')
+            zstd.chmod(0o755)
+
+            def _run_pty(extra_env):
+                env = {k: v for k, v in os.environ.items() if k not in ("HERMES_SLIM_DIR", "NO_COLOR")}
+                env.update(HOME=str(home), PATH=f"{commands}:{os.environ['PATH']}", TERM="xterm-256color")
+                env.update(extra_env)
+                controller, terminal = pty.openpty()
+                proc = subprocess.Popen(
+                    ["sh", str(INSTALLER), "--archive", str(archive), "--no-setup"],
+                    stdin=terminal, stdout=terminal, stderr=terminal, env=env, close_fds=True,
+                )
+                os.close(terminal)
+                chunks = []
+                while True:
+                    try:
+                        chunk = os.read(controller, 4096)
+                    except OSError:
+                        break
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                os.close(controller)
+                self.assertEqual(proc.wait(timeout=30), 0)
+                return b"".join(chunks).decode("utf-8", "replace")
+
+            colored = _run_pty({})
+            self.assertIn("\x1b[1;97m", colored)
+            self.assertIn("\x1b[97m", colored)
+            self.assertIsNone(re.search(r"\x1b\[(?:0;)?(?:2|3[0-7])m", colored), colored)
+
+            plain = _run_pty({"NO_COLOR": "1"})
+            self.assertNotIn("\x1b[", plain)
+
 
 class StandaloneZstdTests(unittest.TestCase):
     def test_download_without_host_zstd_checks_the_native_decompressor(self):

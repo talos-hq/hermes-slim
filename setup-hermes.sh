@@ -26,12 +26,24 @@ for option in "$@"; do
         *) printf 'Unknown setup option: %s\n' "$option" >&2; exit 2 ;;
     esac
 done
-# Colors
-GREEN='\033[0;32m'
-YELLOW='\033[0;33m'
-CYAN='\033[0;36m'
-RED='\033[0;31m'
-NC='\033[0m'
+# High-contrast bright colors (full white text + bold bright glyphs) when on a TTY.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+    GREEN='\033[1;92m'
+    YELLOW='\033[1;93m'
+    CYAN='\033[1;96m'
+    RED='\033[1;91m'
+    WHITE='\033[97m'
+    BOLD_WHITE='\033[1;97m'
+    NC='\033[0m'
+else
+    GREEN=''
+    YELLOW=''
+    CYAN=''
+    RED=''
+    WHITE=''
+    BOLD_WHITE=''
+    NC=''
+fi
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
@@ -41,7 +53,7 @@ cd "$SCRIPT_DIR"
 export UV_NO_CONFIG=1
 
 echo ""
-echo -e "${CYAN}☤ Hermes Agent Setup${NC}"
+echo -e "${BOLD_WHITE}☤ Hermes Agent Setup${NC}"
 echo ""
 
 # ============================================================================
@@ -49,7 +61,7 @@ echo ""
 # authority; no astral-latest, no curl|sh).
 # ============================================================================
 
-echo -e "${CYAN}→${NC} Checking for uv..."
+echo -e "${CYAN}→${NC} ${WHITE}Checking for uv...${NC}"
 
 lock="$SCRIPT_DIR/pm/lock.json"
 [ -f "$lock" ] || { echo -e "${RED}✗${NC} pm/lock.json not found" >&2; exit 1; }
@@ -285,22 +297,22 @@ fi
 # ============================================================================
 
 echo ""
-echo -e "${GREEN}✓ Setup complete!${NC}"
+echo -e "${GREEN}✓${NC} ${BOLD_WHITE}Setup complete!${NC}"
 echo ""
-echo "Next steps:"
+echo -e "${BOLD_WHITE}Next steps:${NC}"
 echo ""
-echo "  1. Activate the dev environment (venv-style, in THIS shell):"
-echo "     source ./activate"
+echo -e "${WHITE}  1. Activate the dev environment (venv-style, in THIS shell):${NC}"
+echo -e "${BOLD_WHITE}     source ./activate${NC}"
 echo ""
-echo "  2. Run the setup wizard to configure API keys:"
-echo "     hermes setup"
+echo -e "${WHITE}  2. Run the setup wizard to configure API keys:${NC}"
+echo -e "${BOLD_WHITE}     hermes setup${NC}"
 echo ""
-echo "  3. Start chatting:"
-echo "     hermes"
+echo -e "${WHITE}  3. Start chatting:${NC}"
+echo -e "${BOLD_WHITE}     hermes${NC}"
 echo ""
-echo "Other commands:"
-echo "  hermes pm install     # Re-run the tool + dependency install"
-echo "  hermes status         # Check configuration"
-echo "  hermes doctor         # Diagnose issues"
-echo "  deactivate            # Undo the activation (restore PATH etc.)"
+echo -e "${BOLD_WHITE}Other commands:${NC}"
+echo -e "${WHITE}  hermes pm install     # Re-run the tool + dependency install${NC}"
+echo -e "${WHITE}  hermes status         # Check configuration${NC}"
+echo -e "${WHITE}  hermes doctor         # Diagnose issues${NC}"
+echo -e "${WHITE}  deactivate            # Undo the activation (restore PATH etc.)${NC}"
 echo ""

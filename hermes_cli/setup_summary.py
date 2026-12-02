@@ -189,8 +189,8 @@ def _print_cmd_rows(rows):
 
 
 def _print_section_header(title):
-    print(_setup.color("─" * 60, _setup.Colors.DIM), end="\n\n")
-    print(_setup.color(title, _setup.Colors.CYAN, _setup.Colors.BOLD), end="\n\n")
+    print(_setup.color("─" * 60, _setup.Colors.WHITE), end="\n\n")
+    print(_setup.color(title, _setup.Colors.BRIGHT_WHITE), end="\n\n")
 
 
 def _print_setup_summary(config: dict, hermes_home):
@@ -220,9 +220,9 @@ def _print_setup_summary(config: dict, hermes_home):
     available_count = sum(1 for _, avail, _ in tool_status if avail)
     _setup._info(f"{available_count}/{len(tool_status)} tool categories available:", None)
     for name, available, missing_var in tool_status:
-        print(f"   {_setup.color('✓', _setup.Colors.GREEN)} {name}" if available else
-              f"   {_setup.color('✗', _setup.Colors.RED)} {name} "
-              f"{_setup.color(f'(missing {missing_var})', _setup.Colors.DIM)}")
+        print(f"   {_setup.color('✓', _setup.Colors.GREEN)} {_setup.color(name, _setup.Colors.WHITE)}" if available else
+              f"   {_setup.color('✗', _setup.Colors.RED)} {_setup.color(name, _setup.Colors.WHITE)} "
+              f"{_setup.color(f'(missing {missing_var})', _setup.Colors.YELLOW)}")
     print()
 
     if available_count < len(tool_status):
@@ -246,7 +246,7 @@ def _print_setup_summary(config: dict, hermes_home):
     _print_cmd_rows(_EDIT_CONFIG_ROWS)
     print("                          Set a specific value\n\n   Or edit the files directly:")
     for path in (_setup.get_config_path(), _setup.get_env_path()):
-        print(f"   {_setup.color(f'nano {path}', _setup.Colors.DIM)}")
+        print(f"   {_setup.color(f'nano {path}', _setup.Colors.WHITE)}")
     print()
 
     _print_section_header("🚀 Ready to go!")

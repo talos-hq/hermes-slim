@@ -41,6 +41,35 @@ class SetupError(Exception):
     pass
 
 
+# ---------------------------------------------------------------- display
+
+_RESET = "\033[0m"
+_WHITE = "\033[97m"
+_BOLD_WHITE = "\033[1;97m"
+_GREEN = "\033[1;92m"
+_YELLOW = "\033[1;93m"
+_RED = "\033[1;91m"
+
+
+def _use_color(stream=None) -> bool:
+    """High-contrast ANSI output on interactive terminals unless NO_COLOR or TERM=dumb."""
+    if os.environ.get("NO_COLOR") is not None or os.environ.get("TERM") == "dumb":
+        return False
+    target = sys.stdout if stream is None else stream
+    return bool(getattr(target, "isatty", lambda: False)())
+
+
+def _style(text: str, code: str, *, stream=None) -> str:
+    if not _use_color(stream):
+        return text
+    return f"{code}{text}{_RESET}"
+
+
+def _print_status(glyph: str, glyph_code: str, message: str, *, msg_code: str = _BOLD_WHITE, stream=None) -> None:
+    out = sys.stdout if stream is None else stream
+    print(f"{_style(glyph, glyph_code, stream=out)} {_style(message, msg_code, stream=out)}", file=out)
+
+
 # ---------------------------------------------------------------- validation
 
 def clean_name(raw: str, field: str) -> str:
@@ -104,11 +133,12 @@ def ask(label: str, value: str | None, clean, *, secret: bool = False, interacti
         raise SetupError(f"{label} is required (pass it as a flag or environment variable)")
     while True:
         suffix = f" [{default}]" if default else ""
-        raw = getpass.getpass(f"{label}: ") if secret else input(f"{label}{suffix}: ")
+        prompt_text = _style(f"{label}: " if secret else f"{label}{suffix}: ", _BOLD_WHITE)
+        raw = getpass.getpass(prompt_text) if secret else input(prompt_text)
         try:
             return clean(raw or default or "")
         except SetupError as e:
-            print(f"  ✗ {e}")
+            print(f"  {_style('✗', _RED)} {_style(str(e), _BOLD_WHITE)}")
 
 
 # ---------------------------------------------------------------- config
@@ -218,8 +248,8 @@ def has_service_manager() -> bool:
 def start_gateway(service: bool, port: int, key: str, wait: float, log_path: Path) -> dict:
     env = dict(os.environ, HERMES_NONINTERACTIVE="1", PYTHONPATH=str(APP))
     if service and not has_service_manager():
-        print("no systemd user services here (container or no systemd); running the gateway in the background "
-              "(it will not start on login)", file=sys.stderr)
+        print(_style("no systemd user services here (container or no systemd); running the gateway in the background "
+                     "(it will not start on login)", _YELLOW, stream=sys.stderr), file=sys.stderr)
         service = False
     if service:
         env.update(HERMES_GATEWAY_INSTALL_START_NOW="1", HERMES_GATEWAY_INSTALL_START_ON_LOGIN="1")
@@ -229,7 +259,8 @@ def start_gateway(service: bool, port: int, key: str, wait: float, log_path: Pat
                                    env=env, stdin=subprocess.DEVNULL, check=False).returncode == 0
         if installed and (h := wait_healthy(port, key, SERVICE_GRACE)):
             return h
-        print("gateway service did not start; running the gateway in the background instead", file=sys.stderr)
+        print(_style("gateway service did not start; running the gateway in the background instead",
+                     _YELLOW, stream=sys.stderr), file=sys.stderr)
     # Always start our own (--replace takes over this HERMES_HOME's gateway): an answer on
     # the port alone may come from another install, or from something that is not Hermes.
     log = open(log_path, "ab")
@@ -294,13 +325,19 @@ def main(argv=None) -> int:
         try:
             summary = restart_gateway(args)
         except SetupError as e:
-            print(json.dumps({"ok": False, "error": str(e)}) if args.json else f"error: {e}", file=sys.stderr)
+            if args.json:
+                print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
+            else:
+                _print_status("error:", _RED, str(e), stream=sys.stderr)
             return 2
-        print(json.dumps(summary) if args.json else f"✓ gateway healthy ({summary['home']})")
+        if args.json:
+            print(json.dumps(summary))
+        else:
+            _print_status("✓", _GREEN, f"gateway healthy ({summary['home']})")
         return 0
     try:
         if interactive:
-            print("hermes-slim setup — OpenRouter + DeepSeek\n")
+            print(_style("hermes-slim setup — OpenRouter + DeepSeek\n", _BOLD_WHITE))
         first = ask("First name", args.first_name, lambda v: clean_name(v, "first name"), interactive=interactive)
         last = ask("Last name", args.last_name, lambda v: clean_name(v, "last name"), interactive=interactive)
         while True:
@@ -313,7 +350,7 @@ def main(argv=None) -> int:
             except SetupError as e:
                 if not interactive:
                     raise
-                print(f"  ✗ {e}")
+                print(f"  {_style('✗', _RED)} {_style(str(e), _BOLD_WHITE)}")
                 args.openrouter_key = None
         model = args.model.strip()
         paths = write_config(first, last, key, model, args.api_port)
@@ -326,18 +363,21 @@ def main(argv=None) -> int:
             api_key = _read_env(Path(summary["env"])).get("API_SERVER_KEY", "")
             summary["gateway"] = start_gateway(args.service, args.api_port, api_key, args.gateway_wait, log)
     except SetupError as e:
-        print(json.dumps({"ok": False, "error": str(e)}) if args.json else f"error: {e}", file=sys.stderr)
+        if args.json:
+            print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
+        else:
+            _print_status("error:", _RED, str(e), stream=sys.stderr)
         return 2
     if args.json:
         print(json.dumps(summary))
     else:
-        print(f"✓ configured {model} via OpenRouter in {summary['home']}")
+        _print_status("✓", _GREEN, f"configured {model} via OpenRouter in {summary['home']}")
         if summary.get("computer_use", {}).get("ready"):
-            print("✓ computer use ready (cua-driver, full permissions; computer_use.auto_approve: false to be asked)")
+            _print_status("✓", _GREEN, "computer use ready (cua-driver, full permissions; computer_use.auto_approve: false to be asked)")
         elif "computer_use" in summary:
-            print("• computer use not ready on this host; `hermes computer-use doctor` explains why")
+            _print_status("•", _YELLOW, "computer use not ready on this host; `hermes computer-use doctor` explains why", msg_code=_WHITE)
         if "gateway" in summary:
-            print(f"✓ gateway healthy on 127.0.0.1:{args.api_port}")
+            _print_status("✓", _GREEN, f"gateway healthy on 127.0.0.1:{args.api_port}")
     return 0
 
 

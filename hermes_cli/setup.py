@@ -85,7 +85,7 @@ def is_interactive_stdin() -> bool:
 def print_noninteractive_setup_guidance(reason: str | None = None) -> None:
     """Print guidance for headless/non-interactive setup flows."""
     print()
-    print(color("☤ Hermes Setup — Non-interactive mode", Colors.CYAN, Colors.BOLD))
+    print(color("☤ Hermes Setup — Non-interactive mode", Colors.BRIGHT_WHITE))
     print()
     if reason:
         print_info(reason)
@@ -361,12 +361,12 @@ def _module_installed(name: str) -> bool:
 
 
 def _print_banner(*lines: str) -> None:
-    """Print the magenta box banner: top border, the given body lines, bottom border."""
+    """Print the high-contrast full-white box banner: top border, body lines, bottom border."""
     print()
-    print(color("┌─────────────────────────────────────────────────────────┐", Colors.MAGENTA))
+    print(color("┌─────────────────────────────────────────────────────────┐", Colors.BRIGHT_WHITE))
     for line in lines:
-        print(color(line, Colors.MAGENTA))
-    print(color("└─────────────────────────────────────────────────────────┘", Colors.MAGENTA))
+        print(color(line, Colors.BRIGHT_WHITE))
+    print(color("└─────────────────────────────────────────────────────────┘", Colors.BRIGHT_WHITE))
 
 
 # =============================================================================

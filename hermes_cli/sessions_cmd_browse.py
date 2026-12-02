@@ -106,11 +106,11 @@ class _CursesBrowser:
         col_header = (
             f"   {'Title / Preview':<{name_width}}  {'Stat':<5}  {'Msgs':>5}  {'Active':<10}  {'Src':<5} {'ID'}"
         )
-        self._put(stdscr, 1, 0, col_header, max_x - 1, self._pair(4, c.A_DIM))
+        self._put(stdscr, 1, 0, col_header, max_x - 1, c.A_BOLD | self._pair(4))
         visible_rows = max(max_y - 4, 1)  # header + col header + blank + footer
         filtered = self.filtered
         if not filtered:
-            self._put(stdscr, 3, 0, "  No sessions match the filter.", max_x - 1, c.A_DIM)
+            self._put(stdscr, 3, 0, "  No sessions match the filter.", max_x - 1, c.A_BOLD | self._pair(2))
         else:
             self.cursor = max(min(self.cursor, len(filtered) - 1), 0)
             if self.cursor < self.scroll:
@@ -131,7 +131,7 @@ class _CursesBrowser:
                         stdscr.addnstr(y, tag_x, f"{_session_status_tag(status):<5}", 5, self._status_attr(status))
                 except c.error:
                     pass
-        footer_attr = self._pair(4, c.A_DIM)
+        footer_attr = self._pair(4)
         if self.confirm_delete is not None:
             footer = f"  Delete session '{_clip(_label(self.confirm_delete), 40)}'? [y/N]"
             footer_attr = c.A_BOLD | self._pair(5)
@@ -197,8 +197,15 @@ class _CursesBrowser:
         if c.has_colors():
             c.start_color()
             c.use_default_colors()
-            # 1 selected, 2 header, 3 search, 4 dim, 5 error/delete
-            palette = (c.COLOR_GREEN, c.COLOR_YELLOW, c.COLOR_CYAN, 8 if c.COLORS > 8 else c.COLOR_WHITE, c.COLOR_RED)
+            # 1 selected, 2 header, 3 search, 4 bright white text/footer, 5 error/delete
+            bright = getattr(c, "COLORS", 8) >= 16
+            palette = (
+                10 if bright else c.COLOR_GREEN,
+                11 if bright else c.COLOR_YELLOW,
+                14 if bright else c.COLOR_CYAN,
+                15 if bright else c.COLOR_WHITE,
+                9 if bright else c.COLOR_RED,
+            )
             for n, color in enumerate(palette, 1):
                 c.init_pair(n, color, -1)
         while True:

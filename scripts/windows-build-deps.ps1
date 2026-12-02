@@ -45,7 +45,7 @@ function Invoke-HermesBuildCommand {
                     # git and vcpkg redraw progress with bare CRs; show the newest.
                     $shown = "  ${Label}: $((($line -split "`r")[-1]).Trim())"
                     if ($shown.Length -ge $width) { $shown = $shown.Substring(0, $width - 1) }
-                    Write-Host ("`r" + $shown.PadRight($width - 1)) -NoNewline -ForegroundColor DarkGray
+                    Write-Host ("`r" + $shown.PadRight($width - 1)) -NoNewline -ForegroundColor White
                 }
                 $code = $LASTEXITCODE
             } finally {
@@ -53,7 +53,7 @@ function Invoke-HermesBuildCommand {
                 Write-Host ("`r" + (' ' * ($width - 1)) + "`r") -NoNewline
             }
             if ($code -ne 0) {
-                Write-Host "[X] $Label failed (exit $code). Last output:" -ForegroundColor Red
+                Write-Host "[X] $Label failed (exit $code). Last output:" -ForegroundColor White -BackgroundColor DarkRed
                 foreach ($line in $recent) { Write-Host "    $line" }
                 Write-Host "    full log: $script:HermesBuildLog"
             }

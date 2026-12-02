@@ -1103,11 +1103,11 @@ def print_config_warnings(config: Optional[dict[str, Any]] = None) -> None:
     if not issues:
         return
 
-    lines = ["\033[33m⚠ Config issues detected in config.yaml:\033[0m"]
+    lines = ["\033[1;93m⚠ Config issues detected in config.yaml:\033[0m"]
     for ci in issues:
-        marker = "\033[31m✗\033[0m" if ci.severity == "error" else "\033[33m⚠\033[0m"
+        marker = "\033[1;91m✗\033[0m" if ci.severity == "error" else "\033[1;93m⚠\033[0m"
         lines.append(f"  {marker} {ci.message}")
-    lines.append("  \033[2mRun 'hermes doctor' for fix suggestions.\033[0m")
+    lines.append("  \033[97mRun 'hermes doctor' for fix suggestions.\033[0m")
     sys.stderr.write("\n".join(lines) + "\n\n")
 
 
@@ -1124,16 +1124,16 @@ def warn_deprecated_cwd_env_vars() -> None:
     for name in ("MESSAGING_CWD", "TERMINAL_CWD"):
         val = str(env_map.get(name) or "").strip()
         if val:
-            lines.append(f"  \033[33m⚠\033[0m {name}={val} found in .env — this is deprecated.")
+            lines.append(f"  \033[1;93m⚠\033[0m {name}={val} found in .env — this is deprecated.")
     if lines:
         from hermes_constants import display_hermes_home
 
         hint_path = display_hermes_home()
-        lines.insert(0, "\033[33m⚠ Deprecated .env settings detected:\033[0m")
+        lines.insert(0, "\033[1;93m⚠ Deprecated .env settings detected:\033[0m")
         lines.append(
-            "  \033[2mMove to config.yaml instead:  "
+            "  \033[97mMove to config.yaml instead:  "
             "terminal:\\n    cwd: /your/project/path\033[0m")
-        lines.append(f"  \033[2mThen remove the old entries from {hint_path}/.env\033[0m")
+        lines.append(f"  \033[97mThen remove the old entries from {hint_path}/.env\033[0m")
         sys.stderr.write("\n".join(lines) + "\n\n")
 
 
