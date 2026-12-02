@@ -170,13 +170,13 @@ export function Intro({ personality, seed }: IntroProps) {
 
   return (
     <div
-      className="@container pointer-events-none w-full min-w-0 px-4 py-6 text-muted-foreground sm:px-6 lg:px-8"
+      className="@container pointer-events-none w-full min-w-0 px-4 py-3 text-muted-foreground sm:px-6 sm:py-6 lg:px-8"
       data-slot="aui_intro"
     >
-      <div className="mx-auto flex max-w-3xl flex-col items-center gap-5 text-center @lg:flex-row @lg:gap-8 @lg:text-left">
+      <div className="mx-auto flex max-w-3xl flex-col items-center gap-4 text-center @lg:flex-row @lg:gap-8 @lg:text-left">
         <img
           alt="A woman wearing headphones and a visor reflecting a city"
-          className="w-[min(60%,24vh,12rem)] shrink-0 rounded-[22%] @lg:w-[min(42%,42vh,24rem)]"
+          className="w-[min(56%,22dvh,12rem)] shrink-0 rounded-[22%] @lg:w-[min(38%,34dvh,22rem)]"
           height={512}
           src={heroArtwork}
           width={512}

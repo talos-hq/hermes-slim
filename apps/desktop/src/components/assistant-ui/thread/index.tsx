@@ -171,9 +171,7 @@ export const Thread = memo(function Thread({
   const emptyBody = intro ? <Intro {...intro} /> : sessionId ? <ChatEmptySlot sessionId={sessionId} /> : null
 
   const emptyPlaceholder = emptyBody ? (
-    <div className="flex min-h-0 w-full flex-col items-center justify-center pt-[var(--composer-measured-height)]">
-      {emptyBody}
-    </div>
+    <div className="my-auto flex min-h-0 w-full flex-col items-center justify-center">{emptyBody}</div>
   ) : undefined
 
   // Stable element identity, for the same reason the component map above is

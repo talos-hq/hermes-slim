@@ -29,6 +29,33 @@ const LEGACY_EXACT_MATCH_TOLERANCE = 2
 
 const finite = v => typeof v === 'number' && Number.isFinite(v)
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi))
+// Cap the floor to `max` so a HiDPI display whose logical workArea is shorter
+// than MIN_HEIGHT (e.g. 1920x1080 @ 200% -> 960x500) never pushes the bottom
+// of the window — and the composer dock — off the visible screen.
+const clampToWorkArea = (v, min, max) => Math.min(Math.max(v, Math.min(min, max)), max)
+
+function effectiveMinWindowSize(workArea?: WorkArea | null, minWidth = MIN_WIDTH, minHeight = MIN_HEIGHT) {
+  const width = workArea && finite(workArea.width) && workArea.width > 0 ? Math.min(minWidth, workArea.width) : minWidth
+
+  const height =
+    workArea && finite(workArea.height) && workArea.height > 0 ? Math.min(minHeight, workArea.height) : minHeight
+
+  return { minHeight: height, minWidth: width }
+}
+
+function clampBoundsToWorkArea(
+  bounds: { height: number; width: number; x: number; y: number },
+  workArea: { height: number; width: number; x: number; y: number },
+  minWidth = MIN_WIDTH,
+  minHeight = MIN_HEIGHT
+) {
+  const width = clampToWorkArea(bounds.width, minWidth, workArea.width)
+  const height = clampToWorkArea(bounds.height, minHeight, workArea.height)
+  const x = clamp(bounds.x, workArea.x, workArea.x + workArea.width - width)
+  const y = clamp(bounds.y, workArea.y, workArea.y + workArea.height - height)
+
+  return { height, width, x, y }
+}
 
 interface SanitizedWindowState {
   width: number
@@ -222,8 +249,8 @@ function computeWindowOptions(state: WindowOptions, displays, platform = process
   )
 
   if (cap.width && cap.height) {
-    opts.width = clamp(opts.width, MIN_WIDTH, cap.width)
-    opts.height = clamp(opts.height, MIN_HEIGHT, cap.height)
+    opts.width = clampToWorkArea(opts.width, MIN_WIDTH, cap.width)
+    opts.height = clampToWorkArea(opts.height, MIN_HEIGHT, cap.height)
   }
 
   // The motivating restore-down failure is Windows-specific. Keeping the
@@ -233,8 +260,12 @@ function computeWindowOptions(state: WindowOptions, displays, platform = process
   const staleWorkArea = platform === 'win32' ? staleFullscreenWorkArea(state, displays) : null
 
   if (staleWorkArea) {
-    opts.width = clamp(Math.round(staleWorkArea.width * RECOVERED_WINDOW_RATIO), MIN_WIDTH, staleWorkArea.width)
-    opts.height = clamp(Math.round(staleWorkArea.height * RECOVERED_WINDOW_RATIO), MIN_HEIGHT, staleWorkArea.height)
+    opts.width = clampToWorkArea(Math.round(staleWorkArea.width * RECOVERED_WINDOW_RATIO), MIN_WIDTH, staleWorkArea.width)
+    opts.height = clampToWorkArea(
+      Math.round(staleWorkArea.height * RECOVERED_WINDOW_RATIO),
+      MIN_HEIGHT,
+      staleWorkArea.height
+    )
 
     return opts
   }
@@ -243,8 +274,8 @@ function computeWindowOptions(state: WindowOptions, displays, platform = process
     const workArea = matchingWorkArea({ x: state.x, y: state.y, width: opts.width, height: opts.height }, displays)
 
     if (workArea) {
-      opts.width = clamp(opts.width, MIN_WIDTH, workArea.width)
-      opts.height = clamp(opts.height, MIN_HEIGHT, workArea.height)
+      opts.width = clampToWorkArea(opts.width, MIN_WIDTH, workArea.width)
+      opts.height = clampToWorkArea(opts.height, MIN_HEIGHT, workArea.height)
       opts.x = clamp(state.x, workArea.x, workArea.x + workArea.width - opts.width)
       opts.y = clamp(state.y, workArea.y, workArea.y + workArea.height - opts.height)
     }
@@ -295,11 +326,68 @@ function bindGeometryPersistence(win, schedule) {
   }
 }
 
+const DISPLAY_BOUNDS_METRICS = new Set(['bounds', 'scaleFactor', 'workArea'])
+
+function installDisplayBoundsGuard(screenApi, win, nominalMinWidth = MIN_WIDTH, nominalMinHeight = MIN_HEIGHT) {
+  if (!screenApi?.on || !win?.once) {
+    return
+  }
+
+  const onMetrics = (_event, _display, changedMetrics?: string[]) => {
+    if (win.isDestroyed?.()) {
+      return
+    }
+
+    if (Array.isArray(changedMetrics) && !changedMetrics.some(metric => DISPLAY_BOUNDS_METRICS.has(metric))) {
+      return
+    }
+
+    const bounds = win.getBounds?.()
+
+    if (!bounds) {
+      return
+    }
+
+    const display = screenApi.getDisplayMatching?.(bounds) ?? screenApi.getPrimaryDisplay?.()
+    const workArea = display?.workArea
+
+    if (!workArea) {
+      return
+    }
+
+    const { minHeight, minWidth } = effectiveMinWindowSize(workArea, nominalMinWidth, nominalMinHeight)
+    win.setMinimumSize?.(minWidth, minHeight)
+
+    if (win.isMaximized?.() || win.isFullScreen?.()) {
+      return
+    }
+
+    const clamped = clampBoundsToWorkArea(bounds, workArea, minWidth, minHeight)
+
+    if (
+      clamped.x !== bounds.x ||
+      clamped.y !== bounds.y ||
+      clamped.width !== bounds.width ||
+      clamped.height !== bounds.height
+    ) {
+      win.setBounds?.(clamped)
+    }
+  }
+
+  screenApi.on('display-metrics-changed', onMetrics)
+  win.once('closed', () => {
+    screenApi.removeListener?.('display-metrics-changed', onMetrics)
+  })
+}
+
 export {
   bindGeometryPersistence,
+  clampBoundsToWorkArea,
   computeWindowOptions,
   debounce,
+  effectiveMinWindowSize,
   GEOMETRY_EVENTS,
+  installDisplayBoundsGuard,
   matchingWorkArea,
   MIN_HEIGHT,
   MIN_VISIBLE,
