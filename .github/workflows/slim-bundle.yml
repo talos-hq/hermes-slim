@@ -494,8 +494,34 @@ jobs:
           USE_DELL_LINUX: ${{ vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
         run: python3 slim/ci_legs.py matrix
 
+  # One Linux job cross-builds all 5 standalone zstd helpers (linux-x64, linux-arm64,
+  # darwin-arm64, darwin-x64, win32-x64) via `soldr cc` and verifies every Mach-O/ELF/PE header (#130).
+  zstd-helpers:
+    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            slim/build_zstd.sh
+            slim/binary_headers.py
+          sparse-checkout-cone-mode: false
+      - name: Set up soldr
+        uses: forge-ci/setup-soldr@271d19234f51ed1a908ee6ecdd721a75dff1dbb6 # v0
+        env:
+          SOLDR_GITHUB_TOKEN: ${{ github.token }}
+      - name: Cross-build all 5 standalone zstd helpers
+        run: |
+          sh slim/build_zstd.sh dist all
+          ls -la dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zstd-helpers
+          path: dist/zstd-*
+          retention-days: 3
+
   bundle:
-    needs: [unit, legs]
+    needs: [unit, legs, zstd-helpers]
     strategy:
       fail-fast: false
       matrix:
@@ -538,10 +564,50 @@ jobs:
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           ${{ steps.py.outputs.bin }} slim/build_bundle.py --target ${{ matrix.target }} --wheels "$RUNNER_TEMP/wheels" --work "$RUNNER_TEMP/hs-work" --stage-only
-      # Built before signing so the macOS helper is signed and notarized with the bundle.
-      - name: Standalone zstd for clients without one
-        if: matrix.target == 'linux-x64-musl' || startsWith(matrix.target, 'darwin-')
-        run: sh slim/build_zstd.sh dist
+      # Download the Linux-cross-built zstd helpers (#130) before signing so macOS/Windows
+      # legs sign and verify their helper natively while linux-x64 publishes both Linux helpers.
+      - uses: actions/download-artifact@v4
+        with:
+          name: zstd-helpers
+          path: ${{ runner.temp }}/zstd-helpers
+      - name: Stage standalone zstd helper for this target
+        run: |
+          mkdir -p dist "$RUNNER_TEMP/hs-work/helper"
+          case "${{ matrix.target }}" in
+            linux-x64)
+              cp "$RUNNER_TEMP"/zstd-helpers/zstd-linux-x64* "$RUNNER_TEMP"/zstd-helpers/zstd-linux-arm64* dist/ ;;
+            linux-arm64)
+              cp "$RUNNER_TEMP"/zstd-helpers/zstd-linux-arm64* "$RUNNER_TEMP/hs-work/helper/" ;;
+            linux-x64-musl)
+              cp "$RUNNER_TEMP"/zstd-helpers/zstd-linux-x64* "$RUNNER_TEMP/hs-work/helper/" ;;
+            darwin-*)
+              cp "$RUNNER_TEMP"/zstd-helpers/zstd-${{ matrix.target }}* dist/ ;;
+            win32-*)
+              cp "$RUNNER_TEMP"/zstd-helpers/zstd-win32-x64.exe "$RUNNER_TEMP/hs-work/helper/zstd-win32-x64.exe"
+              printf 'helper\\zstd-win32-x64.exe\n' >> "$RUNNER_TEMP/hs-work/unsigned.txt" ;;
+          esac
+      - name: Verify standalone zstd helper decompresses natively
+        run: |
+          target="${{ matrix.target }}"
+          case "$target" in
+            linux-x64)      helper=dist/zstd-linux-x64 ;;
+            linux-arm64)    helper="$RUNNER_TEMP/hs-work/helper/zstd-linux-arm64" ;;
+            linux-x64-musl) helper="$RUNNER_TEMP/hs-work/helper/zstd-linux-x64" ;;
+            darwin-*)       helper="dist/zstd-$target" ;;
+            win32-*)        helper="$RUNNER_TEMP/hs-work/helper/zstd-win32-x64.exe" ;;
+          esac
+          chmod +x "$helper" 2>/dev/null || true
+          b="$RUNNER_TEMP/hs-work/hermes-slim"
+          py="$b/python/bin/python3"; [ -e "$py" ] || py="$b/python/python.exe"
+          "$py" -c '
+          import compression.zstd as z, pathlib, subprocess, sys
+          payload = b"hermes-slim-zstd-helper-ok\n" * 64
+          src = pathlib.Path(sys.argv[2])
+          src.write_bytes(z.compress(payload))
+          out = subprocess.check_output([sys.argv[1], "-dcq", str(src)], timeout=60)
+          assert out == payload, f"mismatch: {len(out)} != {len(payload)}"
+          print("zstd helper native decompress OK:", sys.argv[1])
+          ' "$helper" "$RUNNER_TEMP/zstd-probe.zst"
       # hermes-slim-unpack (slim/unpack): the installers' parallel unpacker, built natively per
       # leg before signing, so it is signed (and notarized) with the bundle. Linux builds are
       # static musl binaries, both cross-built on linux-x64 (soldr's musl toolchain runs only
@@ -638,13 +704,6 @@ jobs:
             [ "$SIGNED" != true ] || { echo "::error::Mach-O binaries left without a Developer ID signature"; exit 1; }
             echo "::warning::unsigned darwin bundle (PR without signing secrets)"
           fi
-      # install.ps1 unpacks the .tar.zst bundle with this helper and tar.exe (#141). It runs
-      # before anything else in the release, so it is signed with the bundle's binaries.
-      - name: Standalone zstd for Windows clients
-        if: startsWith(matrix.target, 'win32-')
-        run: |
-          ${{ steps.py.outputs.bin }} slim/zstd_windows.py "$RUNNER_TEMP/hs-work/helper"
-          printf 'helper\\zstd-win32-x64.exe\n' >> "$RUNNER_TEMP/hs-work/unsigned.txt"
       # Smart App Control (on by default on new Windows 11 installs) refuses unsigned
       # binaries, the wheels' .pyd/.dll included. The interpreter is python.org's
       # (PSF-signed); everything stage listed as unsigned is signed here with our
@@ -816,7 +875,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: bundle
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","forge-quick"]' || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
     permissions:
       contents: write
       actions: read
@@ -830,6 +889,7 @@ jobs:
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v4
         with:
+          pattern: hermes-slim-*
           path: dist
           merge-multiple: true
       - name: Stage the exact signed Windows 7 candidate accepted in the guest
