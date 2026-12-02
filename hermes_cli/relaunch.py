@@ -71,6 +71,16 @@ def resolve_hermes_bin() -> Optional[str]:
     argv0 = sys.argv[0]
     _is_windows = sys.platform == "win32"
 
+    # Inside a Hermes Slim bundle (`<bundle>/app` beside `<bundle>/bin/hermes`),
+    # always prefer this bundle's own launcher over whatever `hermes` happens to
+    # sit first on PATH (e.g. a co-installed upstream checkout).
+    if os.environ.get("HERMES_SLIM") == "1":
+        slim_bin = pathlib.Path(__file__).resolve().parent.parent.parent / "bin" / (
+            "hermes.cmd" if _is_windows else "hermes"
+        )
+        if slim_bin.is_file() and (_is_windows or os.access(slim_bin, os.X_OK)):
+            return str(slim_bin)
+
     def _is_python_script(p: str) -> bool:
         return p.lower().endswith((".py", ".pyc"))
 

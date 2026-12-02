@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'vitest'
 
 import {
@@ -6,6 +9,7 @@ import {
   FALLBACK_COMMIT,
   fromCI,
   fromFallback,
+  fromInstallStamp,
   fromLocalGit,
   isFallbackCommit,
   resolveStamp
@@ -80,6 +84,42 @@ test('resolveStamp falls back when neither CI nor git is available', () => {
     dirty: false,
     source: 'fallback'
   })
+})
+
+test('resolveStamp uses packaged install-stamp.json in non-git bundles like Hermes Slim', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'hermes-stamp-'))
+  try {
+    writeFileSync(
+      join(dir, 'install-stamp.json'),
+      JSON.stringify({
+        commit: 'e'.repeat(40),
+        branch: 'main',
+        dirty: false,
+        source: 'ci',
+        baseVersion: '0.19.0',
+        displayVersion: '0.19.0+4',
+        distance: 4,
+        commitDate: 1700000000,
+        updateMechanism: 'external'
+      })
+    )
+    const stamp = resolveStamp({ env: {}, repoRoot: dir, execFn: () => null })
+    assert.deepEqual(stamp, {
+      commit: 'e'.repeat(40),
+      branch: 'main',
+      dirty: false,
+      source: 'ci',
+      baseVersion: '0.19.0',
+      displayVersion: '0.19.0+4',
+      distance: 4,
+      commitDate: 1700000000,
+      updateMechanism: 'external'
+    })
+    assert.equal(buildStampPayload(stamp, {}).updateMechanism, 'external')
+    assert.equal(fromInstallStamp(join(dir, 'missing')), null)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 // ── buildStampPayload — the staged-desktop full schema ─────────────────────

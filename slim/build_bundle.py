@@ -44,11 +44,16 @@ GLIBC_TARGETS = ("linux-x64", "linux-arm64")
 # Extras the slim bundle ships. Gateway + Telegram + MCP + free web search.
 # `sms` is just aiohttp, which the gateway API server (/health) needs.
 EXTRAS = ("telegram", "mcp", "ddgs", "sms")
-# Source paths copied into app/. Everything else (desktop app, website, tests) stays out.
+# Source paths excluded from app/. Desktop (apps/), dashboard (web/), TUI (ui-tui/),
+# and icons (assets/) stay in so `hermes desktop`, `hermes webapp`, `hermes dashboard`,
+# and `hermes --tui` work out of the box with the bundled Node/npm runtime.
 APP_EXCLUDE = {
-    ".git", ".github", "apps", "website", "web", "tests", "tests-js", "evals", "ui-tui",
-    "node_modules", "dist", "build", ".venv", "docker", "nix", "contributors", "assets", ".clud",
+    ".git", ".github", "website", "tests", "tests-js", "evals",
+    "node_modules", "dist", "build", ".venv", "docker", "nix", "contributors", ".clud",
 }
+# npm ci validates every locked workspace manifest in package-lock.json; keep the
+# manifest for tests-js even though its test sources stay excluded.
+APP_INCLUDE_FILES = {"tests-js/package.json"}
 # Stdlib parts Hermes never imports: its own test suite, IDLE, Tk and the pip bootstrapper.
 STDLIB_PRUNE = ("test", "idlelib", "tkinter", "turtledemo", "turtle.py", "ensurepip", "__phello__")
 # Tcl/Tk payload that only _tkinter loads (lib/ on Unix, the interpreter root on Windows).
@@ -181,6 +186,28 @@ def run(cmd: list, **kw) -> subprocess.CompletedProcess:
     return subprocess.run([str(c) for c in cmd], check=True, **kw)
 
 
+def should_include_app_path(rel: str) -> bool:
+    """Whether a tracked repo path belongs in bundle/app."""
+    if not rel:
+        return False
+    if rel in APP_INCLUDE_FILES:
+        return True
+    return rel.split("/", 1)[0] not in APP_EXCLUDE
+
+
+def stage_app_sources(repo: Path, app: Path) -> None:
+    """Copy tracked source files (plus unignored new files, minus dev/site trees) into bundle/app."""
+    tracked = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                             cwd=repo, capture_output=True, check=True, timeout=60).stdout
+    for rel in tracked.decode().split("\0"):
+        if not should_include_app_path(rel):
+            continue
+        src = repo / rel
+        if src.is_file():
+            (app / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, app / rel, follow_symlinks=False)
+
+
 def write_launchers(bundle: Path, windows: bool) -> None:
     bindir = bundle / "bin"
     bindir.mkdir(exist_ok=True)
@@ -191,6 +218,9 @@ def write_launchers(bundle: Path, windows: bool) -> None:
                 "set \"HS_ROOT=%~dp0..\"\r\n"
                 "set \"PYTHONPATH=%HS_ROOT%\\app\"\r\n"
                 "set \"HERMES_SLIM=1\"\r\n"
+                + ("if not defined HERMES_DESKTOP_HERMES set \"HERMES_DESKTOP_HERMES=%HS_ROOT%\\bin\\hermes.cmd\"\r\n"
+                   "if not defined HERMES_DESKTOP_PYTHON set \"HERMES_DESKTOP_PYTHON=%HS_ROOT%\\python\\python.exe\"\r\n"
+                   if name == "hermes" else "")
                 # `hermes update` moves a bundle, not a git checkout: slim/update.py.
                 + ("if /i \"%~1\"==\"update\" (\"%HS_ROOT%\\python\\python.exe\" \"%HS_ROOT%\\app\\slim\\update.py\" %* & exit /b)\r\n"
                    if name == "hermes" else "")
@@ -208,6 +238,9 @@ def write_launchers(bundle: Path, windows: bool) -> None:
                 'HS_ROOT="$(cd "$(dirname "$self")/.." && pwd)"\n'
                 'export PYTHONPATH="$HS_ROOT/app"\n'
                 "export HERMES_SLIM=1\n"
+                + ('export HERMES_DESKTOP_HERMES="${HERMES_DESKTOP_HERMES:-$HS_ROOT/bin/hermes}"\n'
+                   'export HERMES_DESKTOP_PYTHON="${HERMES_DESKTOP_PYTHON:-$HS_ROOT/python/bin/python3}"\n'
+                   if name == "hermes" else "")
                 # `hermes update` moves a bundle, not a git checkout: slim/update.py.
                 + ('[ "${1:-}" = update ] && exec "$HS_ROOT/python/bin/python3" "$HS_ROOT/app/slim/update.py" "$@"\n'
                    if name == "hermes" else "")
@@ -440,17 +473,7 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
     stage_cua_driver(bundle, target, downloads)
 
     app = bundle / "app"
-    # What a commit would hold (tracked, plus new files not gitignored): a working tree
-    # also holds build output, caches and local bundles.
-    tracked = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                             cwd=REPO, capture_output=True, check=True).stdout
-    for rel in tracked.decode().split("\0"):
-        if not rel or rel.split("/", 1)[0] in APP_EXCLUDE:
-            continue
-        src = REPO / rel
-        if src.is_file():
-            (app / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, app / rel, follow_symlinks=False)
+    stage_app_sources(REPO, app)
     write_stamp(app, runner)
     if cross_build:
         print(f"pm-store: skipped in a cross build (npm's install runs {target}'s node); "

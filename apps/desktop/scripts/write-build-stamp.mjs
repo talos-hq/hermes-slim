@@ -66,6 +66,29 @@ export function fromLocalGit(repoRoot = REPO_ROOT, execFn = tryExec) {
   }
 }
 
+export function fromInstallStamp(repoRoot = REPO_ROOT) {
+  const stampPath = join(repoRoot, "install-stamp.json")
+  if (!existsSync(stampPath)) return null
+  try {
+    const data = JSON.parse(readFileSync(stampPath, "utf8"))
+    const commit = typeof data?.commit === "string" ? data.commit.trim() : ""
+    if (!commit || isFallbackCommit(commit)) return null
+    return {
+      commit,
+      branch: typeof data.branch === "string" && data.branch ? data.branch : null,
+      dirty: Boolean(data.dirty),
+      source: typeof data.source === "string" && data.source ? data.source : "stamp",
+      ...(data.commitDate != null ? { commitDate: data.commitDate } : {}),
+      ...(data.baseVersion != null ? { baseVersion: data.baseVersion } : {}),
+      ...(data.displayVersion != null ? { displayVersion: data.displayVersion } : {}),
+      ...(data.distance != null ? { distance: data.distance } : {}),
+      ...(data.updateMechanism === "external" ? { updateMechanism: "external" } : {})
+    }
+  } catch {
+    return null
+  }
+}
+
 export function fromFallback(branch = FALLBACK_BRANCH) {
   // Non-git builds (ZIP download, bootstrap installer without a resolvable
   // HEAD) cannot determine a real commit.  Use a placeholder so local /
@@ -106,7 +129,7 @@ export function resolveStamp({
     }
     return { ...local, branch: null, source: 'commit-build' }
   }
-  return fromCI(env) || fromLocalGit(repoRoot, execFn) || fromFallback(fallbackBranch)
+  return fromCI(env) || fromLocalGit(repoRoot, execFn) || fromInstallStamp(repoRoot) || fromFallback(fallbackBranch)
 }
 
 export function isFallbackCommit(commit) {
@@ -266,7 +289,11 @@ export function buildStampPayload(stamp, env = process.env, platform = process.p
     payload: variant === "store" ? "bundled" : variant || "bootstrap",
     distribution: "desktop-app",
 
-    updateMechanism: commitBuild ? 'external' : updateMechanism,
+    updateMechanism: commitBuild
+      ? 'external'
+      : !variant && stamp.updateMechanism === 'external'
+        ? 'external'
+        : updateMechanism,
     tag: channelBuild?.receiverCandidate ? channelBuild.releaseTag : env.HERMES_PAYLOAD_TAG || null,
     ...(bundleEnv ? { bundleEnv } : {}),
     ...(bundled ? { runtime: payload.runtime } : {})

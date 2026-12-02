@@ -53,5 +53,18 @@ export function resolveSourcePython(
     }
   }
 
+  // Hermes Slim places the app tree at <bundle>/app beside <bundle>/python/.
+  if (path.basename(root) === 'app') {
+    const bundleRoot: string = path.dirname(root)
+
+    const slimPython: string = isWindows
+      ? path.join(bundleRoot, 'python', 'python.exe')
+      : path.join(bundleRoot, 'python', 'bin', 'python3')
+
+    if (fileExists(slimPython)) {
+      return slimPython
+    }
+  }
+
   return null
 }

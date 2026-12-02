@@ -70,3 +70,19 @@ test('an explicit developer interpreter wins, and is only honoured when it exist
     null
   )
 })
+
+test('a Hermes Slim <bundle>/app root resolves its sibling <bundle>/python interpreter', (): void => {
+  const bundleRoot: string = path.join(path.sep, 'home', 'user', '.hermes-slim', 'current')
+  const appRoot: string = path.join(bundleRoot, 'app')
+  const posixPy: string = path.join(bundleRoot, 'python', 'bin', 'python3')
+  const winPy: string = path.join(bundleRoot, 'python', 'python.exe')
+
+  assert.equal(
+    resolveSourcePython(appRoot, { fileExists: candidate => candidate === posixPy, isWindows: false }),
+    posixPy
+  )
+  assert.equal(
+    resolveSourcePython(appRoot, { fileExists: candidate => candidate === winPy, isWindows: true }),
+    winPy
+  )
+})

@@ -5,6 +5,13 @@ import path from 'node:path'
 
 import { afterEach, test, vi } from 'vitest'
 
+import {
+  enclosingSlimBundle,
+  resolveEnclosingSlimBackend,
+  resolveSlimAwareUpdateRoot,
+  slimAppRootFromLauncher,
+  slimBundleLauncherForAppRoot
+} from './slim-bundle'
 import { resolveSourceInstallationBackend } from './source-backend'
 import { userLauncherInstallRoot } from './updater-process'
 
@@ -83,6 +90,75 @@ test('a user-bin launcher is ignored when it reports no Hermes source tree', ():
 
     sourceTree(notSource)
     assert.equal(userLauncherInstallRoot(process.platform === 'win32', hermesHome)?.root, notSource)
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('enclosingSlimBundle and slimBundleLauncherForAppRoot bind direct launches to the enclosing Slim bundle', async (): Promise<void> => {
+  const base: string = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'slim-bundle-')))
+
+  try {
+    const bundle: string = path.join(base, 'hermes-slim', 'current')
+    const appRoot: string = path.join(bundle, 'app')
+    const exe: string = path.join(appRoot, 'apps', 'desktop', 'release', 'linux-unpacked', 'Hermes')
+
+    sourceTree(appRoot)
+    fs.mkdirSync(path.dirname(exe), { recursive: true })
+    fs.writeFileSync(exe, '')
+    fs.writeFileSync(path.join(bundle, 'BUNDLE.json'), '{"target":"linux-x64"}\n')
+    const launcher: string = publishLauncher(path.join(bundle, 'bin'), appRoot)
+
+    assert.equal(slimBundleLauncherForAppRoot(appRoot, process.platform === 'win32'), launcher)
+    assert.equal(slimAppRootFromLauncher(launcher), appRoot)
+    assert.equal(slimAppRootFromLauncher(path.join(base, 'unrelated', 'bin', 'hermes')), null)
+    assert.deepEqual(enclosingSlimBundle(exe, process.platform === 'win32'), { launcher, root: appRoot })
+    assert.equal(enclosingSlimBundle(path.join(base, 'unrelated', 'Hermes'), process.platform === 'win32'), null)
+
+    const directBackend = resolveEnclosingSlimBackend({
+      isPackaged: true,
+      execPath: exe,
+      isWindows: process.platform === 'win32',
+      backendArgs: ['serve'],
+      isCommandScript: cmd => /\.cmd$/i.test(cmd)
+    })
+
+    assert.equal(directBackend?.command, launcher)
+    assert.equal(directBackend?.root, appRoot)
+
+    const upstreamRoot: string = path.join(base, '.hermes', 'hermes-agent')
+
+    assert.equal(
+      resolveSlimAwareUpdateRoot({
+        env: {},
+        isPackaged: true,
+        execPath: exe,
+        isWindows: process.platform === 'win32',
+        sourceRepoRoot: upstreamRoot,
+        activeHermesRoot: upstreamRoot,
+        isHermesSourceRoot: () => true,
+        isGitCheckout: root => root === upstreamRoot
+      }),
+      appRoot
+    )
+
+    const backend = await resolveSourceInstallationBackend(appRoot, ['serve'], {
+      isWindows: process.platform === 'win32',
+      hermesHome: path.join(base, '.hermes')
+    })
+
+    assert.equal(backend?.root, appRoot)
+    assert.equal(backend?.command, process.platform === 'win32' ? `"${launcher}"` : launcher)
+    assert.deepEqual(backend?.args, ['serve'])
+
+    vi.stubEnv('HERMES_SLIM_DIR', path.join(base, 'hermes-slim'))
+    vi.stubEnv('HOME', path.join(base, 'empty-home'))
+    vi.stubEnv('USERPROFILE', path.join(base, 'empty-home'))
+    vi.stubEnv('LOCALAPPDATA', path.join(base, 'empty-home', 'AppData', 'Local'))
+    assert.deepEqual(userLauncherInstallRoot(process.platform === 'win32', path.join(base, '.hermes')), {
+      launcher,
+      root: appRoot
+    })
   } finally {
     fs.rmSync(base, { recursive: true, force: true })
   }
