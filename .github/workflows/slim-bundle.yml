@@ -40,6 +40,10 @@ on:
         description: "Runner image for the darwin-arm64 leg (default: slim/ci_legs.py DEFAULT_ARM_IMAGE)"
         required: false
         default: ""
+      sign_windows_linux:
+        description: "Run Linux Authenticode signing (jsign + osslsigncode) verification job (#132)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -903,6 +907,62 @@ jobs:
             cross_archive="$(ls "$out"/hermes-slim-*-"$target".tar.zst | head -n 1)"
             python3 slim/parity_diff.py "$native_archive" "$cross_archive"
           done
+
+  # Linux Authenticode signing via jsign (--storetype TRUSTEDSIGNING) + osslsigncode verify (#132).
+  # Runs on Dell forge-pool when enabled via repo var SLIM_SIGN_WINDOWS_LINUX=true or workflow_dispatch;
+  # falls back cleanly to the Windows bundle leg's signing path otherwise.
+  sign-windows-linux:
+    if: >-
+      github.event_name != 'pull_request' &&
+      (inputs.sign_windows_linux || vars.SLIM_SIGN_WINDOWS_LINUX == 'true')
+    needs: [unit, zstd-helpers]
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/download-artifact@v4
+        with:
+          name: zstd-helpers
+          path: ${{ runner.temp }}/zstd-helpers
+      - name: Fetch hermes-slim/wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheels"
+          gh release download latest -R hermes-slim/wheels -D "$RUNNER_TEMP/wheels" --pattern '*.whl' || echo "no extra wheels"
+      - name: Cross-stage win32-x64 bundle on Linux
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          python3 slim/build_bundle.py --target win32-x64 --wheels "$RUNNER_TEMP/wheels" \
+            --work "$RUNNER_TEMP/win-work" --host-work "$RUNNER_TEMP/cross-host" --stage-only
+          mkdir -p "$RUNNER_TEMP/win-work/helper"
+          cp "$RUNNER_TEMP/zstd-helpers/zstd-win32-x64.exe" "$RUNNER_TEMP/win-work/helper/"
+          printf 'helper\\zstd-win32-x64.exe\n' >> "$RUNNER_TEMP/win-work/unsigned.txt"
+      - name: Install jsign and osslsigncode
+        run: |
+          if ! command -v osslsigncode >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends osslsigncode default-jre-headless
+          fi
+          curl -fsSL -o "$RUNNER_TEMP/jsign.jar" "https://github.com/ebourg/jsign/releases/download/7.1/jsign-7.1.jar"
+      - name: Azure login (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+      - name: Sign and verify Windows binaries on Linux
+        env:
+          AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ secrets.AZURE_SIGNING_PROFILE }}
+        run: |
+          python3 slim/sign_windows_linux.py sign "$RUNNER_TEMP/win-work/unsigned.txt" --jsign-jar "$RUNNER_TEMP/jsign.jar"
+          python3 slim/sign_windows_linux.py verify "$RUNNER_TEMP/win-work/hermes-slim" "$RUNNER_TEMP/win-work/helper"
 
   bundle-report:
     if: always() && needs.legs.result == 'success'
