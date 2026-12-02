@@ -50,6 +50,7 @@ EXTRAS = ("telegram", "mcp", "ddgs", "sms")
 APP_EXCLUDE = {
     ".git", ".github", "website", "tests", "tests-js", "evals",
     "node_modules", "dist", "build", ".venv", "docker", "nix", "contributors", ".clud",
+    "wheels",
 }
 # npm ci validates every locked workspace manifest in package-lock.json; keep the
 # manifest for tests-js even though its test sources stay excluded.

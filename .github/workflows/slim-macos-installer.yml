@@ -53,14 +53,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p wheels
-          gh release download latest -R hermes-slim/wheels -D wheels --pattern '*.whl' || echo "no extra wheels"
+          mkdir -p "$RUNNER_TEMP/wheels"
+          gh release download latest -R hermes-slim/wheels -D "$RUNNER_TEMP/wheels" --pattern '*.whl' || echo "no extra wheels"
       - name: Build bundle
         run: |
           python3 -m unittest discover -s slim/tests -v
           uname -m
           if [ '${{ matrix.target }}' = darwin-arm64 ]; then test "$(uname -m)" = arm64; fi
-          python3 slim/build_bundle.py --target ${{ matrix.target }} --wheels wheels --work "$RUNNER_TEMP/hs-work" --stage-only
+          python3 slim/build_bundle.py --target ${{ matrix.target }} --wheels "$RUNNER_TEMP/wheels" --work "$RUNNER_TEMP/hs-work" --stage-only
           python3 slim/build_bundle.py --target ${{ matrix.target }} --out dist --work "$RUNNER_TEMP/hs-work" --package-only
           sh slim/build_zstd.sh dist
           ls -l dist
