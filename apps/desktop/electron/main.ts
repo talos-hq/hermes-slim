@@ -567,6 +567,7 @@ import {
 } from './session-windows'
 import { ensureLoginShellPath } from './shell-path'
 import { acquireSingleInstanceLock, startSingletonLockHeal } from './singleton-lock'
+import { resolveEnclosingSlimBackend, resolveSlimAwareUpdateRoot } from './slim-bundle'
 import { createSourcePythonBackend, resolveSourceInstallationBackend, type SourceBackend } from './source-backend'
 import { resolveSourcePython } from './source-python'
 import { registerSpellcheckDictionaryIpc } from './spellcheck-dictionary-ipc'
@@ -3367,17 +3368,11 @@ function writeZoomState(zoomLevel) {
   }
 }
 
-// Match the backend's source resolution but bias toward a real git checkout.
-// Dev → SOURCE_REPO_ROOT. Packaged/CLI install → ACTIVE_HERMES_ROOT.
-// HERMES_DESKTOP_HERMES_ROOT always wins so devs can pin a worktree.
 function resolveUpdateRoot() {
-  const candidates = [
-    process.env.HERMES_DESKTOP_HERMES_ROOT && path.resolve(process.env.HERMES_DESKTOP_HERMES_ROOT),
-    !IS_PACKAGED && isHermesSourceRoot(SOURCE_REPO_ROOT) ? SOURCE_REPO_ROOT : null,
-    isHermesSourceRoot(ACTIVE_HERMES_ROOT) ? ACTIVE_HERMES_ROOT : null
-  ].filter(Boolean)
-
-  return candidates.find(isGitCheckout) || candidates[0] || ACTIVE_HERMES_ROOT
+  return resolveSlimAwareUpdateRoot({
+    env: process.env, isPackaged: IS_PACKAGED, execPath: process.execPath, isWindows: IS_WINDOWS,
+    sourceRepoRoot: SOURCE_REPO_ROOT, activeHermesRoot: ACTIVE_HERMES_ROOT, isHermesSourceRoot, isGitCheckout
+  })
 }
 
 function emitUpdateProgress(payload) {
@@ -4544,9 +4539,9 @@ function activeRuntimeState(backend: SourceBackend | null): ActiveRuntimeState {
 /** Read the checkout-owned install stamp in the canonical runtime root
  *  (`ACTIVE_HERMES_ROOT/install-stamp.json`), written by the Python
  *  completion tail. Returns null when absent or unreadable. */
-function readCanonicalInstallStamp() {
+function readCanonicalInstallStamp(root: string = ACTIVE_HERMES_ROOT) {
   try {
-    const raw = fs.readFileSync(path.join(ACTIVE_HERMES_ROOT, 'install-stamp.json'), 'utf8')
+    const raw = fs.readFileSync(path.join(root, 'install-stamp.json'), 'utf8')
     const parsed = JSON.parse(raw)
 
     if (parsed && typeof parsed === 'object' && typeof parsed.source === 'string') {
@@ -4816,6 +4811,22 @@ function writeDefaultProjectDir(dir) {
 
 const installedRuntimeGate = createInstalledRuntimeGate(process.env, rememberLog)
 
+async function resolveDevOrOverrideSourceBackend(backendArgs: string[]): Promise<SourceBackend | null> {
+  const roots = [
+    process.env.HERMES_DESKTOP_HERMES_ROOT ? path.resolve(process.env.HERMES_DESKTOP_HERMES_ROOT) : null,
+    !IS_PACKAGED ? SOURCE_REPO_ROOT : null
+  ]
+
+  for (const root of roots) {
+    if (!root || !isHermesSourceRoot(root)) { continue }
+    const backend = createSourcePythonBackend(root, await findPythonForRoot(root), backendArgs)
+
+    if (backend) { return backend }
+  }
+
+  return null
+}
+
 async function resolveHermesBackend(backendArgs: string[]): Promise<ResolvedHermesBackend> {
   const payload = bundledPayload(process.resourcesPath)
 
@@ -4838,37 +4849,11 @@ async function resolveHermesBackend(backendArgs: string[]): Promise<ResolvedHerm
     }
   }
 
-  // 1. Explicit override -- HERMES_DESKTOP_HERMES_ROOT points at a developer
-  //    checkout. Honour it as-is (no bootstrap; the user is driving).
-  const overrideRoot: string | undefined =
-    process.env.HERMES_DESKTOP_HERMES_ROOT && path.resolve(process.env.HERMES_DESKTOP_HERMES_ROOT)
+  // 1-2. Explicit HERMES_DESKTOP_HERMES_ROOT override or unpackaged dev checkout.
+  const devOrOverride = await resolveDevOrOverrideSourceBackend(backendArgs)
 
-  if (overrideRoot && isHermesSourceRoot(overrideRoot)) {
-    const backend: SourceBackend | null = createSourcePythonBackend(
-      overrideRoot,
-      await findPythonForRoot(overrideRoot),
-      backendArgs
-    )
-
-    if (backend) {
-      return backend
-    }
-  }
-
-  // 2. Development source -- when running `npm run dev` from a checkout, the
-  //    cloned repo at SOURCE_REPO_ROOT takes precedence over ACTIVE and any
-  //    installed `hermes` on PATH so local Python edits are actually exercised.
-  //    (In dev with no checkout, SOURCE_REPO_ROOT won't pass isHermesSourceRoot.)
-  if (!IS_PACKAGED && isHermesSourceRoot(SOURCE_REPO_ROOT)) {
-    const backend: SourceBackend | null = createSourcePythonBackend(
-      SOURCE_REPO_ROOT,
-      await findPythonForRoot(SOURCE_REPO_ROOT),
-      backendArgs
-    )
-
-    if (backend) {
-      return backend
-    }
+  if (devOrOverride) {
+    return devOrOverride
   }
 
   // 3. HERMES_DESKTOP_HERMES — an explicit deployment override (the Nix wrapper), not a PATH
@@ -4924,6 +4909,13 @@ async function resolveHermesBackend(backendArgs: string[]): Promise<ResolvedHerm
       }
     }
   }
+
+  // 3b. Enclosing Hermes Slim bundle — direct OS launch of a Slim-built app.
+  const slimBackend = resolveEnclosingSlimBackend({
+    isPackaged: IS_PACKAGED, execPath: process.execPath, isWindows: IS_WINDOWS, backendArgs, isCommandScript
+  })
+
+  if (slimBackend) { return slimBackend }
 
   // 4. ACTIVE_HERMES_ROOT — the canonical install at
   //    %LOCALAPPDATA%\\hermes\\hermes-agent (Windows) or ~/.hermes/hermes-agent.
@@ -17162,7 +17154,7 @@ ipcMain.handle('hermes:version', async (_event, scope?: { connectionId?: string;
     // from a bootstrap installer script — About's Distribution row
     // disambiguates installer shells, bundles, and script installs from these.
     payload: INSTALL_STAMP?.payload,
-    installedByScript: isInstallerCreatedCheckout(),
+    installedByScript: isInstallerCreatedCheckout(resolveUpdateRoot()),
     // What this build carries and where an external backend runs from.
     // Bundled artifacts always run their payload; light artifacts have no
     // runtime and only reach remote backends. External builds classify from
@@ -17256,7 +17248,7 @@ function resolveHermesRuntime() {
   }
 
   const root = resolveUpdateRoot()
-  const canonicalStamp = readCanonicalInstallStamp()
+  const canonicalStamp = readCanonicalInstallStamp(root)
 
   // A desktop first-launch bootstrap is attested by the bootstrap-complete
   // marker, not by the stamp: the stamp is the checkout's own identity

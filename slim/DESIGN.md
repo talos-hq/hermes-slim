@@ -53,8 +53,9 @@ How a bundle is built (`slim/build_bundle.py`; natively, or on Linux for any tar
    `--no-build` is deliberate: if any package lacks a wheel for a target the
    build fails, and the fix is a wheel in hermes-slim/wheels, never a compile
    on the client.
-4. Copy the Hermes source (minus desktop app, website, tests) to `app/`, add
-   launchers that set `PYTHONPATH=app` and `HERMES_SLIM=1`.
+4. Copy the Hermes source (including `apps/desktop`, `apps/shared`, `web`, `ui-tui`,
+   and `assets`, minus website and tests) to `app/`, add launchers that set
+   `PYTHONPATH=app`, `HERMES_SLIM=1`, and the bundle's `HERMES_DESKTOP_*` runtime paths.
 5. Prebuild the tools Hermes' PM would otherwise download on first use
    (`slim/pm_tools.py`): `pm.prepare_tools` installs `node`, `npm` and `ripgrep`
    (plus `git`, i.e. PortableGit, on Windows) for the target into `pm-store/`, keeps

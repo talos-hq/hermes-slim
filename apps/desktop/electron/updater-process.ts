@@ -30,6 +30,7 @@ export function resolveVenvDir(updateRoot: string): string {
 }
 
 import { platformDefaultHermesHome } from './data-paths'
+import { slimBundleLauncherForAppRoot } from './slim-bundle'
 import { hiddenWindowsChildOptions } from './windows-child-options'
 
 /** Exact installation identity; PATH may refer to another checkout. */
@@ -84,7 +85,10 @@ export async function resolveInstallationLauncherAsync(
 function stagedInstallationLauncher(updateRoot: string, isWindows: boolean): string | null {
   const names: string[] = isWindows ? ['hermes.exe', 'hermes.cmd'] : ['hermes']
 
-  return names.map(name => path.join(updateRoot, '.hermes', 'bin', name)).find(stagedFileExists) ?? null
+  return (
+    names.map(name => path.join(updateRoot, '.hermes', 'bin', name)).find(stagedFileExists) ??
+    slimBundleLauncherForAppRoot(updateRoot, isWindows)
+  )
 }
 
 // Earlier PM installers published only to user-bin. Trust that historical
@@ -121,13 +125,26 @@ function realpathOrNull(target: string): string | null {
 const CMD_UNSAFE_PATH: RegExp = /["%&|<>^\r\n]/
 
 /** Published user-bin launchers, at fixed locations: a GUI launch's PATH may omit them. */
+function slimCurrentBinDir(isWindows: boolean): string {
+  const envDir: string | undefined = process.env.HERMES_SLIM_DIR?.trim()
+
+  const slimDir: string = envDir
+    ? path.resolve(envDir)
+    : isWindows
+      ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'hermes-slim')
+      : path.join(os.homedir(), '.hermes-slim')
+
+  return path.join(slimDir, 'current', 'bin')
+}
+
 function userBinLaunchers(isWindows: boolean, hermesHome: string, extraDirs: string[] = []): string[] {
   const names: string[] = isWindows ? ['hermes.exe', 'hermes.cmd'] : ['hermes']
   const defaultHome: string = platformDefaultHermesHome(os.homedir(), process.env, isWindows ? 'win32' : 'linux')
+  const slimBin: string = slimCurrentBinDir(isWindows)
 
   const dirs: string[] = isWindows
-    ? [path.join(hermesHome || defaultHome, 'bin'), path.join(defaultHome, 'bin'), ...extraDirs]
-    : [path.join(os.homedir(), '.local', 'bin'), path.join(hermesHome || defaultHome, 'bin'), ...extraDirs]
+    ? [path.join(hermesHome || defaultHome, 'bin'), path.join(defaultHome, 'bin'), slimBin, ...extraDirs]
+    : [path.join(os.homedir(), '.local', 'bin'), path.join(hermesHome || defaultHome, 'bin'), slimBin, ...extraDirs]
 
   return [...new Set(dirs)]
     .flatMap((dir: string): string[] => names.map((name: string): string => path.join(dir, name)))
@@ -189,6 +206,7 @@ export function launcherInstallRoot(launcher: string): Promise<string | undefine
   const cached = launcherInstallRoots.get(launcher)
 
   if (cached) {return cached}
+
   const flight = launcherInstallDirectoryAsync(launcher).then(root => {
     if (root === null) {
       launcherInstallRoots.delete(launcher)

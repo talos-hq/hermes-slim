@@ -156,6 +156,11 @@ def _desktop_argv_tail(project_root: Optional[Path]) -> list[str]:
     """
     if project_root is None:
         return ["desktop"]
+    if os.environ.get("HERMES_SLIM") == "1":
+        # A Slim bundle is replaced wholesale on `hermes update`, which drops
+        # app/apps/desktop/release/. Keep the freshness-checked `desktop` tail
+        # so clicks after an upgrade rebuild cleanly instead of failing --skip-build.
+        return ["desktop"]
     release = project_root / "apps" / "desktop" / "release"
     packaged = any(
         (release / dist / name).exists()
@@ -397,7 +402,13 @@ def _wrapper_targets_checkout(wrapper: Path, checkout_root: Path) -> bool:
     lexical_root = os.path.abspath(str(checkout_root))
     roots = {str(checkout_root), lexical_root}
     try:
-        roots.add(str(Path(lexical_root).resolve()))
+        resolved_checkout = Path(lexical_root).resolve()
+        roots.add(str(resolved_checkout))
+        # A relocatable Hermes Slim launcher (`<bundle>/bin/hermes`) computes HS_ROOT
+        # dynamically instead of embedding `<bundle>/app` in the script text.
+        resolved_wrapper = wrapper.resolve()
+        if resolved_wrapper.parent.name == "bin" and (resolved_wrapper.parent.parent / "app").resolve() == resolved_checkout:
+            return True
     except OSError:
         pass
     stripped = text.rstrip("\r\n")
@@ -408,7 +419,7 @@ def _wrapper_targets_checkout(wrapper: Path, checkout_root: Path) -> bool:
 
 
 _HERMES_CODE_MARKERS = ("hermes_cli", "workspace/hermes_cli")
-_DESKTOP_APP_ENTRIES = ("apps/desktop/package.json", "workspace/apps/desktop/package.json")
+_DESKTOP_APP_ENTRIES = ("apps/desktop/package.json", "workspace/apps/desktop/package.json", "app/apps/desktop/package.json")
 
 
 def _launcher_tree(path: Path) -> Path:
@@ -473,7 +484,14 @@ def _can_serve_desktop(candidate: str, _depth: int = 2) -> Optional[bool]:
             verdict = _can_serve_desktop(str(target), _depth - 1)
             if verdict is not None:
                 return verdict
-    return _tree_desktop_state(_launcher_tree(path))
+    verdict = _tree_desktop_state(_launcher_tree(path))
+    if verdict is not None:
+        return verdict
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return None
+    return _tree_desktop_state(_launcher_tree(resolved)) if resolved != path else None
 
 
 def _persisted_exec_serves_desktop(exec_command: str) -> Optional[bool]:

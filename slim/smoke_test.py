@@ -181,6 +181,14 @@ def main() -> int:
     step("hermes --version")
     subprocess.run([hermes, "--version"], env=env, check=True, timeout=300)
 
+    step("desktop & webapp sources included")
+    for rel in ("apps/desktop/package.json", "apps/desktop/scripts/build-webapp.mjs",
+                "apps/shared/package.json", "web/package.json", "ui-tui/package.json"):
+        assert (bundle / "app" / rel).is_file(), f"missing {rel} in installed bundle"
+    desktop_probe = subprocess.run([hermes, "desktop", "--skip-build"], env=env,
+                                   capture_output=True, text=True, timeout=120, check=False)
+    assert "Desktop GUI source not found" not in (desktop_probe.stdout + desktop_probe.stderr), desktop_probe
+
     step("validation rejects bad input")
     bad = subprocess.run([setup, "--non-interactive", "--first-name", "  ", "--last-name", "X",
                           "--openrouter-key", FAKE_KEY, "--no-gateway", "--json"],
