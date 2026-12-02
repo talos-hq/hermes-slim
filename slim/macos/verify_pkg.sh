@@ -18,12 +18,15 @@ for t in darwin-arm64 darwin-x64; do
   ls "$RUNNER_TEMP"/expanded/*.pkg/Scripts/bundles/zstd-"$t" >/dev/null || fail "package lacks the $t decompressor"
 done
 
-step "T3 signature (signed builds only)"
+step "T3 signature (signed builds only, or fail closed when REQUIRE_SIGNING=true)"
 if pkgutil --check-signature "$pkg"; then
   pkgutil --check-signature "$pkg" | grep -q "Developer ID Installer" || fail "package signature lacks Developer ID Installer"
   spctl --assess --type install -vv "$pkg" || fail "Gatekeeper rejects the signed package"
   xcrun stapler validate "$pkg" || fail "notarization ticket not stapled"
 else
+  if [ "${REQUIRE_SIGNING:-false}" = "true" ]; then
+    fail "package is unsigned (REQUIRE_SIGNING=true)"
+  fi
   echo "::warning::package is unsigned"
 fi
 
