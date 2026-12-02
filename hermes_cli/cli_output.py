@@ -8,7 +8,7 @@ from hermes_cli.secret_prompt import masked_secret_prompt
 
 
 def print_info(text: str) -> None:
-    print(color(f"  {text}", Colors.DIM))
+    print(color(f"  {text}", Colors.WHITE))
 
 
 def print_success(text: str) -> None:
@@ -24,7 +24,7 @@ def print_error(text: str) -> None:
 
 
 def print_header(text: str) -> None:
-    print(color(f"\n  {text}", Colors.YELLOW))
+    print(color(f"\n  {text}", Colors.BRIGHT_WHITE))
 
 
 def print_truncated(more: int | None, hint: str = "") -> None:
@@ -36,7 +36,7 @@ def print_truncated(more: int | None, hint: str = "") -> None:
     """
     count = t("cli.shared.n_more", count=str(more)) if more is not None else t("cli.shared.more_not_shown")
     suffix = f" ({hint})" if hint else ""
-    print(color(f"  … {count}{suffix}", Colors.DIM))
+    print(color(f"  … {count}{suffix}", Colors.WHITE))
 
 
 def line_input(prompt_text: str) -> str:

@@ -173,8 +173,14 @@ def _run_composite_ui(curses, plugin_keys, plugin_labels, plugin_selected, disab
         if curses.has_colors():
             curses.start_color()
             curses.use_default_colors()
-            gray = 8 if curses.COLORS > 8 else curses.COLOR_WHITE
-            for pair, fg in ((1, curses.COLOR_GREEN), (2, curses.COLOR_YELLOW), (3, curses.COLOR_CYAN), (4, gray)):
+            bright = getattr(curses, "COLORS", 8) >= 16
+            palette = (
+                (1, 10 if bright else curses.COLOR_GREEN),
+                (2, 11 if bright else curses.COLOR_YELLOW),
+                (3, 14 if bright else curses.COLOR_CYAN),
+                (4, 15 if bright else curses.COLOR_WHITE),
+            )
+            for pair, fg in palette:
                 curses.init_pair(pair, fg, -1)
 
     def _attr(base, pair):
@@ -183,7 +189,7 @@ def _run_composite_ui(curses, plugin_keys, plugin_labels, plugin_selected, disab
     def _row(text, idx, cursor, pair):
         """One navigable body row: arrow marker + bold color when *idx* is the cursor."""
         arrow = "\u2192" if idx == cursor else " "
-        return (f" {arrow} {text}", _attr(curses.A_BOLD, pair) if idx == cursor else curses.A_NORMAL)
+        return (f" {arrow} {text}", _attr(curses.A_BOLD, pair) if idx == cursor else _attr(curses.A_NORMAL, 4))
 
     def _configure_category(ci):
         """Leave curses, run the category's picker, refresh its row, re-enter curses."""
@@ -225,10 +231,10 @@ def _run_composite_ui(curses, plugin_keys, plugin_labels, plugin_selected, disab
         while True:
             stdscr.clear()
             max_y, max_x = stdscr.getmaxyx()
-            _addnstr(stdscr, 0, 0, "Plugins", max_x - 1, _attr(curses.A_BOLD, 2))
+            _addnstr(stdscr, 0, 0, "Plugins", max_x - 1, _attr(curses.A_BOLD, 4))
             _addnstr(
                 stdscr, 1, 0, "  ↑↓/j/k navigate  PgUp/PgDn page  SPACE toggle  ENTER configure/confirm  ESC done",
-                max_x - 1, curses.A_DIM)
+                max_x - 1, _attr(curses.A_NORMAL, 4))
             visible_rows = max_y - 4
             if cursor < scroll_offset:
                 scroll_offset = cursor
@@ -288,18 +294,18 @@ def _run_composite_ui(curses, plugin_keys, plugin_labels, plugin_selected, disab
 def _run_composite_fallback(plugin_keys, plugin_labels, plugin_selected, disabled, categories, console, *, expected_config=None):
     """Text-based fallback for the composite plugins UI."""
     from hermes_cli.colors import Colors, color
-    print(color("\n  Plugins", Colors.YELLOW))
+    print(color("\n  Plugins", Colors.BRIGHT_WHITE))
     if plugin_keys:
         chosen = set(plugin_selected)
-        print(color("\n  General Plugins", Colors.YELLOW))
-        print(color("  Toggle by number, Enter to confirm.\n", Colors.DIM))
+        print(color("\n  General Plugins", Colors.CYAN))
+        print(color("  Toggle by number, Enter to confirm.\n", Colors.WHITE))
         while True:
             for i, label in enumerate(plugin_labels):
-                marker = color("[\u2713]", Colors.GREEN) if i in chosen else "[ ]"
-                print(f"  {marker} {i + 1:>2}. {label}")
+                marker = color("[\u2713]", Colors.GREEN) if i in chosen else color("[ ]", Colors.WHITE)
+                print(f"  {marker} {color(f'{i + 1:>2}. {label}', Colors.WHITE)}")
             print()
             try:
-                val = input(color("  Toggle # (or Enter to confirm): ", Colors.DIM)).strip()
+                val = input(color("  Toggle # (or Enter to confirm): ", Colors.BRIGHT_WHITE)).strip()
                 if not val:
                     break
                 idx = int(val) - 1
@@ -311,12 +317,12 @@ def _run_composite_fallback(plugin_keys, plugin_labels, plugin_selected, disable
         _save_plugin_selection_fallback(plugin_keys, chosen, disabled, plugin_selected, expected_config=expected_config)
 
     if categories:
-        print(color("\n  Provider Plugins", Colors.YELLOW))
+        print(color("\n  Provider Plugins", Colors.CYAN))
         for ci, (cat_name, cat_current, _cat_fn) in enumerate(categories):
-            print(f"  {ci + 1}. {cat_name} [{cat_current}]")
+            print(color(f"  {ci + 1}. {cat_name} [{cat_current}]", Colors.WHITE))
         print()
         try:
-            val = input(color("  Configure # (or Enter to skip): ", Colors.DIM)).strip()
+            val = input(color("  Configure # (or Enter to skip): ", Colors.BRIGHT_WHITE)).strip()
             if val:
                 ci = int(val) - 1
                 if 0 <= ci < len(categories):

@@ -1,4 +1,4 @@
-# ============================================================================
+﻿# ============================================================================
 # Hermes Agent Setup Script (Windows) — THE dev-environment entry point.
 # ============================================================================
 # Sets up the pm-managed development environment from a fresh clone:
@@ -16,7 +16,7 @@ param([switch]$RuntimeOnly, [string]$TestExtras = '')
 $ErrorActionPreference = 'Stop'
 
 Write-Host ''
-Write-Host 'Hermes Agent Setup' -ForegroundColor Cyan
+Write-Host 'Hermes Agent Setup' -ForegroundColor White
 Write-Host ''
 
 $repo = $PSScriptRoot
@@ -77,8 +77,8 @@ if (Test-Path $uv) {
 # git is published, so every install path builds the same way.
 # Activation trusts the recorded tool digest. A direct setup re-checks it.
 # ---------------------------------------------------------------------------
-Write-Host 'Installing python + tools + dependencies via pm (hash-verified via uv.lock)...' -ForegroundColor Cyan
-Write-Host '(first run on a fresh checkout can take 1-5 minutes)'
+Write-Host 'Installing python + tools + dependencies via pm (hash-verified via uv.lock)...' -ForegroundColor White
+Write-Host '(first run on a fresh checkout can take 1-5 minutes)' -ForegroundColor White
 Push-Location $repo
 try {
     # PM can replace its uv entry only after the bootstrap uv has exited.
@@ -137,20 +137,20 @@ if ((Test-Path $sync) -and (Test-Path $venvPy)) {
 Write-Host ''
 Write-Host 'Setup complete!' -ForegroundColor Green
 Write-Host ''
-Write-Host 'Next steps:'
+Write-Host 'Next steps:' -ForegroundColor White
 Write-Host ''
-Write-Host '  1. Activate the dev environment (venv-style, in THIS session):'
-Write-Host '     .\activate.ps1'
+Write-Host '  1. Activate the dev environment (venv-style, in THIS session):' -ForegroundColor White
+Write-Host '     .\activate.ps1' -ForegroundColor White
 Write-Host ''
-Write-Host '  2. Run the setup wizard to configure API keys:'
-Write-Host '     hermes setup'
+Write-Host '  2. Run the setup wizard to configure API keys:' -ForegroundColor White
+Write-Host '     hermes setup' -ForegroundColor White
 Write-Host ''
-Write-Host '  3. Start chatting:'
-Write-Host '     hermes'
+Write-Host '  3. Start chatting:' -ForegroundColor White
+Write-Host '     hermes' -ForegroundColor White
 Write-Host ''
-Write-Host 'Other commands:'
-Write-Host '  hermes pm install     # Re-run the tool + dependency install'
-Write-Host '  hermes status         # Check configuration'
-Write-Host '  hermes doctor         # Diagnose issues'
-Write-Host '  deactivate            # Undo the activation (restore PATH etc.)'
+Write-Host 'Other commands:' -ForegroundColor White
+Write-Host '  hermes pm install     # Re-run the tool + dependency install' -ForegroundColor White
+Write-Host '  hermes status         # Check configuration' -ForegroundColor White
+Write-Host '  hermes doctor         # Diagnose issues' -ForegroundColor White
+Write-Host '  deactivate            # Undo the activation (restore PATH etc.)' -ForegroundColor White
 Write-Host ''

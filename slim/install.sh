@@ -27,6 +27,28 @@
 # never turns checksum verification off (slim/DESIGN.md, "Install entry points").
 set -eu
 
+# High-contrast bright palette (full bright white + bold bright status indicators)
+# when attached to a terminal; plain text in pipes, CI, and NO_COLOR / TERM=dumb.
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+  _esc="$(printf '\033')"
+  C_WHITE="${_esc}[97m" C_BOLD_WHITE="${_esc}[1;97m"
+  C_CYAN="${_esc}[1;96m" C_GREEN="${_esc}[1;92m" C_NC="${_esc}[0m"
+else
+  C_WHITE="" C_BOLD_WHITE="" C_CYAN="" C_GREEN="" C_NC=""
+fi
+if [ -t 2 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != "dumb" ]; then
+  _esc2="$(printf '\033')"
+  CE_WHITE="${_esc2}[97m" CE_BOLD_WHITE="${_esc2}[1;97m"
+  CE_RED="${_esc2}[1;91m" CE_YELLOW="${_esc2}[1;93m" CE_NC="${_esc2}[0m"
+else
+  CE_WHITE="" CE_BOLD_WHITE="" CE_RED="" CE_YELLOW="" CE_NC=""
+fi
+say() { printf '%s→%s %s%s%s\n' "$C_CYAN" "$C_NC" "$C_WHITE" "$1" "$C_NC"; }
+ok() { printf '%s✓%s %s%s%s\n' "$C_GREEN" "$C_NC" "$C_BOLD_WHITE" "$1" "$C_NC"; }
+note() { printf '  %s%s%s\n' "$C_WHITE" "$1" "$C_NC"; }
+warn() { printf '%s→%s %s%s%s\n' "$CE_YELLOW" "$CE_NC" "$CE_WHITE" "$1" "$CE_NC" >&2; }
+err() { printf '%shermes-slim:%s %s%s%s\n' "$CE_RED" "$CE_NC" "$CE_BOLD_WHITE" "$1" "$CE_NC" >&2; }
+
 repo="talos-hq/hermes-slim"
 version="latest"
 archive=""
@@ -46,7 +68,7 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
-case "$jobs" in ''|*[!0-9]*|0) echo "hermes-slim: --jobs needs a positive number" >&2; exit 2 ;; esac
+case "$jobs" in ''|*[!0-9]*|0) err "--jobs needs a positive number"; exit 2 ;; esac
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-x86_64) target=darwin-x64 ;;
@@ -60,20 +82,20 @@ case "$(uname -s)-$(uname -m)" in
       target=linux-x64
       glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')"
       case "$glibc" in
-        2.[0-9]|2.1[0-9]|2.2[0-7]) echo "hermes-slim: needs glibc 2.28 or newer, this system has $glibc" >&2; exit 1 ;;
+        2.[0-9]|2.1[0-9]|2.2[0-7]) err "needs glibc 2.28 or newer, this system has $glibc"; exit 1 ;;
       esac
     fi ;;
   Linux-aarch64|Linux-arm64)
     # glibc only: no musl arm64 bundle yet.
     if ls /lib/ld-musl-*.so.1 >/dev/null 2>&1; then
-      echo "hermes-slim: no bundle for musl (Alpine) on arm64 yet" >&2; exit 1
+      err "no bundle for musl (Alpine) on arm64 yet"; exit 1
     fi
     target=linux-arm64
     glibc="$(getconf GNU_LIBC_VERSION 2>/dev/null | sed 's/^glibc //')"
     case "$glibc" in
-      2.[0-9]|2.1[0-9]|2.2[0-7]) echo "hermes-slim: needs glibc 2.28 or newer, this system has $glibc" >&2; exit 1 ;;
+      2.[0-9]|2.1[0-9]|2.2[0-7]) err "needs glibc 2.28 or newer, this system has $glibc"; exit 1 ;;
     esac ;;
-  *) echo "hermes-slim: unsupported platform $(uname -s)-$(uname -m)" >&2; exit 1 ;;
+  *) err "unsupported platform $(uname -s)-$(uname -m)"; exit 1 ;;
 esac
 
 sha256() { (shasum -a 256 "$1" 2>/dev/null || sha256sum "$1") | cut -d' ' -f1; }
@@ -135,7 +157,7 @@ range_size() {
 # Bytes on disk across a download's pieces (finished bytes plus the attempt in flight).
 progress() {
   [ -t 2 ] || return 0
-  printf '\r  %3d%%  %d / %d MiB' $(($1 * 100 / $2)) $(($1 >> 20)) $(($2 >> 20)) >&2
+  printf '\r%s  %3d%%  %d / %d MiB%s' "$CE_BOLD_WHITE" $(($1 * 100 / $2)) $(($1 >> 20)) $(($2 >> 20)) "$CE_NC" >&2
 }
 
 # Called after each round of a download: stop after ~2 minutes in which no byte arrived
@@ -146,7 +168,7 @@ no_progress() {
   idle=$((idle + 1))
   if [ "$idle" -gt 7 ]; then
     [ ! -t 2 ] || printf '\n' >&2
-    echo "hermes-slim: no download progress for about two minutes ($2); check the connection and rerun to resume" >&2
+    err "no download progress for about two minutes ($2); check the connection and rerun to resume"
     exit 1
   fi
   backoff "$idle"
@@ -233,7 +255,7 @@ fetch_stream() {
     code="$(curl -fSL $show $curl_net -C - -o "$out.part" -w '%{http_code}' "$url")" || rc=$?
     if [ "$rc" = 0 ]; then mv "$out.part" "$out"; return 0; fi
     case "$code" in
-      401|403|404|410) echo "hermes-slim: $url answered HTTP $code" >&2; exit 1 ;;
+      401|403|404|410) err "$url answered HTTP $code"; exit 1 ;;
     esac
     # 33: the server cannot resume, so start this file over.
     [ "$rc" != 33 ] || rm -f "$out.part"
@@ -246,24 +268,24 @@ fetch_stream() {
 fetch() {
   url="$1" out="$2" want="${3:-}"
   if [ -n "$want" ] && [ -f "$out" ] && [ "$(sha256 "$out")" = "$want" ]; then
-    echo "→ $(basename "$out") already downloaded"
+    say "$(basename "$out") already downloaded"
     return 0
   fi
   rm -f "$out"
   size="$(range_size "$url")"
   if [ "$jobs" -gt 1 ] && [ -n "$size" ] && [ "$size" -ge 8388608 ]; then
-    echo "→ downloading $(basename "$out") ($((size >> 20)) MiB, $jobs connections)"
+    say "downloading $(basename "$out") ($((size >> 20)) MiB, $jobs connections)"
     if ! fetch_ranges "$url" "$out" "$size"; then
-      echo "→ the server sends whole files, not byte ranges; downloading as one stream"
+      say "the server sends whole files, not byte ranges; downloading as one stream"
       fetch_stream "$url" "$out"
     fi
   else
-    echo "→ downloading $(basename "$out")"
+    say "downloading $(basename "$out")"
     fetch_stream "$url" "$out"
   fi
   if [ -n "$want" ] && [ "$(sha256 "$out")" != "$want" ]; then
     rm -f "$out"
-    echo "hermes-slim: sha256 mismatch for $(basename "$out"); rerun to download it again" >&2
+    err "sha256 mismatch for $(basename "$out"); rerun to download it again"
     exit 1
   fi
 }
@@ -281,7 +303,7 @@ esac
 helper_pids=""
 start_helper() {
   if [ -z "$base" ] || [ -z "$zstd_asset" ] || command -v zstd >/dev/null 2>&1; then return 0; fi
-  echo "→ no zstd here; fetching a standalone decompressor alongside the bundle"
+  say "no zstd here; fetching a standalone decompressor alongside the bundle"
   get "$base/$zstd_asset" "$tmp/zstd" &
   helper_pids="$!"
   get "$base/$zstd_asset.sha256" "$tmp/zstd.sha256" &
@@ -319,7 +341,7 @@ have_unpacker() {
   fi
   [ -s "$tmp/unpack" ] && [ -s "$tmp/unpack.sha256" ] || return 1
   [ "$(cut -d' ' -f1 "$tmp/unpack.sha256")" = "$(sha256 "$tmp/unpack")" ] ||
-    { echo "hermes-slim: $unpack_asset sha256 mismatch" >&2; exit 1; }
+    { err "$unpack_asset sha256 mismatch"; exit 1; }
   chmod +x "$tmp/unpack"
 }
 # Download, verify and unpack in one pass: hermes-slim-unpack fetches the bundle's frames in
@@ -329,7 +351,7 @@ have_unpacker() {
 streamed=""
 stream_install() {
   [ -n "$frames_sha$expected" ] && have_unpacker "" || return 1
-  echo "→ installing to $dir (downloading and unpacking at once)"
+  say "installing to $dir (downloading and unpacking at once)"
   rm -rf "$dir/hermes-slim.new" && mkdir "$dir/hermes-slim.new"
   if "$tmp/unpack" --url "$1" ${frames_sha:+--index-sha "$frames_sha"} ${expected:+--sha256 "$expected"} \
        "$dir/hermes-slim.new" --strip 1; then
@@ -337,14 +359,14 @@ stream_install() {
     streamed=1
     return 0
   fi
-  echo "→ that did not finish; downloading the bundle first instead" >&2
+  warn "that did not finish; downloading the bundle first instead"
   rm -rf "$dir/hermes-slim.new"
   return 1
 }
 unpack() {
   if have_unpacker "$1"; then
     "$tmp/unpack" "$1" "$2" --strip 1 && return 0
-    echo "→ $unpack_asset could not unpack it; trying zstd and tar" >&2
+    warn "$unpack_asset could not unpack it; trying zstd and tar"
     rm -rf "$2" && mkdir "$2"
   fi
   if command -v zstd >/dev/null 2>&1; then
@@ -354,22 +376,22 @@ unpack() {
       # fetch_ranges' `wait` may already have reaped these; the checksum below is the real test.
       for p in $helper_pids; do wait "$p" 2>/dev/null || true; done
       if [ ! -s "$tmp/zstd" ] || [ ! -s "$tmp/zstd.sha256" ]; then
-        echo "→ fetching the standalone decompressor"
+        say "fetching the standalone decompressor"
         { get "$base/$zstd_asset" "$tmp/zstd" && get "$base/$zstd_asset.sha256" "$tmp/zstd.sha256"; } ||
-          { echo "hermes-slim: could not download $zstd_asset from $base" >&2; exit 1; }
+          { err "could not download $zstd_asset from $base"; exit 1; }
       fi
     else
       cp "$(dirname "$1")/$zstd_asset" "$tmp/zstd" 2>/dev/null &&
         cp "$(dirname "$1")/$zstd_asset.sha256" "$tmp/zstd.sha256" 2>/dev/null ||
-        { echo "hermes-slim: no zstd; install it, or put $zstd_asset(.sha256) beside the archive" >&2; exit 1; }
+        { err "no zstd; install it, or put $zstd_asset(.sha256) beside the archive"; exit 1; }
     fi
-    [ "$(cut -d' ' -f1 "$tmp/zstd.sha256")" = "$(sha256 "$tmp/zstd")" ] || { echo "hermes-slim: zstd sha256 mismatch" >&2; exit 1; }
+    [ "$(cut -d' ' -f1 "$tmp/zstd.sha256")" = "$(sha256 "$tmp/zstd")" ] || { err "zstd sha256 mismatch"; exit 1; }
     chmod +x "$tmp/zstd"
     "$tmp/zstd" -dcq "$1" | tar -xf - -C "$2" --strip-components 1
   elif tar --version 2>/dev/null | grep -q bsdtar; then
     tar -xf "$1" -C "$2" --strip-components 1
   else
-    echo "hermes-slim: unpacking needs zstd (apt install zstd / dnf install zstd / brew install zstd)" >&2
+    err "unpacking needs zstd (apt install zstd / dnf install zstd / brew install zstd)"
     exit 1
   fi
 }
@@ -400,17 +422,17 @@ case "$archive" in
     get "$archive.sha256" "$tmp/archive.sha256" || rc=$?
     case "$rc" in
       0) expected="$(cut -d' ' -f1 "$tmp/archive.sha256")" ;;
-      2) echo "→ no $archive.sha256 on this mirror; installing unverified" ;;
-      *) echo "hermes-slim: could not download $archive.sha256; check the connection and rerun" >&2; exit 1 ;;
+      2) say "no $archive.sha256 on this mirror; installing unverified" ;;
+      *) err "could not download $archive.sha256; check the connection and rerun"; exit 1 ;;
     esac
     if [ -n "$expected" ] && need_bundle && stream_install "$archive"; then :
     elif [ -z "$expected" ] || need_bundle; then fetch "$archive" "$dir/downloads/${archive##*/}" "$expected"; fi
     archive="$dir/downloads/${archive##*/}" ;;
   ?*)
-    [ -f "$archive" ] || { echo "hermes-slim: no such archive: $archive" >&2; exit 1; }
+    [ -f "$archive" ] || { err "no such archive: $archive"; exit 1; }
     if [ -f "$archive.sha256" ]; then
       expected="$(cut -d' ' -f1 "$archive.sha256")"
-      [ "$expected" = "$(sha256 "$archive")" ] || { echo "hermes-slim: sha256 mismatch" >&2; exit 1; }
+      [ "$expected" = "$(sha256 "$archive")" ] || { err "sha256 mismatch"; exit 1; }
     fi ;;
   *)
     # The release manifest (slim/release_manifest.py) is served by the release CDN, which,
@@ -431,9 +453,9 @@ case "$archive" in
       if [ "$version" = latest ]; then release_api="releases/latest"; else release_api="releases/tags/$version"; fi
       if ! curl -fsSL "https://api.github.com/repos/$repo/$release_api" >"$tmp/release.json" 2>"$tmp/api.err"; then
         if grep -qE "error: (403|429)" "$tmp/api.err"; then
-          echo "hermes-slim: GitHub's API rate limit for this network is used up; retry later, or pass --archive URL" >&2
+          err "GitHub's API rate limit for this network is used up; retry later, or pass --archive URL"
         else
-          echo "hermes-slim: could not read release $version of $repo: $(cat "$tmp/api.err")" >&2
+          err "could not read release $version of $repo: $(cat "$tmp/api.err")"
         fi
         exit 1
       fi
@@ -442,14 +464,14 @@ case "$archive" in
       asset="$(sed -n "s/.*\"name\": *\"\(hermes-slim-[^\"]*-$target\.tar\.zst\)\".*/\1/p" "$tmp/release.json" | head -1)"
       expected=""
     fi
-    [ "$version" != latest ] || { echo "hermes-slim: could not read the latest release of $repo" >&2; exit 1; }
-    [ -n "$asset" ] || { echo "hermes-slim: no $target bundle in release $version" >&2; exit 1; }
+    [ "$version" != latest ] || { err "could not read the latest release of $repo"; exit 1; }
+    [ -n "$asset" ] || { err "no $target bundle in release $version"; exit 1; }
     base="https://github.com/$repo/releases/download/$version"
     # The unpacker replaces zstd | tar, so with it listed the zstd helper is not needed.
     if [ -n "$unpack_sha" ]; then start_unpacker "$unpack_sha"; else start_helper; fi
     if [ -z "$expected" ]; then
       get "$base/$asset.sha256" "$tmp/$asset.sha256" ||
-        { echo "hermes-slim: could not download $asset.sha256; check the connection and rerun" >&2; exit 1; }
+        { err "could not download $asset.sha256; check the connection and rerun"; exit 1; }
       expected="$(cut -d' ' -f1 "$tmp/$asset.sha256")"
     fi
     if need_bundle && { [ -z "$frames_sha" ] || ! stream_install "$base/$asset"; }; then
@@ -459,18 +481,18 @@ case "$archive" in
 esac
 
 if installed "$dir/current"; then
-  echo "→ this bundle is already installed in $dir/current"
+  say "this bundle is already installed in $dir/current"
 else
   if [ -n "$streamed" ]; then :
   elif installed "$dir/hermes-slim.new"; then
-    echo "→ reusing the bundle unpacked by an earlier run"
+    say "reusing the bundle unpacked by an earlier run"
   else
-    echo "→ installing to $dir"
+    say "installing to $dir"
     rm -rf "$dir/hermes-slim.new"
     mkdir "$dir/hermes-slim.new"
     unpack "$archive" "$dir/hermes-slim.new" || {
       rm -rf "$dir/hermes-slim.new"
-      echo "hermes-slim: could not unpack $archive (incomplete or corrupt download?); the existing install is untouched" >&2
+      err "could not unpack $archive (incomplete or corrupt download?); the existing install is untouched"
       exit 1
     }
     [ -z "$expected" ] || echo "$expected" >"$dir/hermes-slim.new/.bundle-sha256"
@@ -492,7 +514,7 @@ case "$archive" in "$dir/downloads/"*) rm -f "$archive" ;; esac
 mkdir -p "$HOME/.local/bin"
 ln -sf "$dir/current/bin/hermes" "$HOME/.local/bin/hermes"
 ln -sf "$dir/current/bin/hermes-slim-setup" "$HOME/.local/bin/hermes-slim-setup"
-echo "✓ installed; 'hermes' is linked in ~/.local/bin"
+ok "installed; 'hermes' is linked in ~/.local/bin"
 case ":$PATH:" in
   *":$HOME/.local/bin:"*) ;;
   *)
@@ -504,7 +526,7 @@ case ":$PATH:" in
       { [ "$rc" = "$HOME/.profile" ] || [ -e "$rc" ] || [ "$(uname -s)" = Darwin ]; } || continue
       grep -qs "# hermes-slim" "$rc" || printf '\n%s\n' "$line" >> "$rc"
     done
-    echo "  added ~/.local/bin to PATH for new shells; in this one run: export PATH=\"\$HOME/.local/bin:\$PATH\""
+    note "added ~/.local/bin to PATH for new shells; in this one run: export PATH=\"\$HOME/.local/bin:\$PATH\""
     ;;
 esac
 

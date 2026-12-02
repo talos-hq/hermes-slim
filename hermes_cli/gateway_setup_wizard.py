@@ -502,7 +502,7 @@ def _wizard_install_service(backend: str) -> None:
 def _wizard_post_setup() -> None:
     """Offer to install/start/restart the gateway once at least one platform has progress."""
     print()
-    print(_gw().color("─" * 58, _gw().Colors.DIM))
+    print(_gw().color("─" * 58, _gw().Colors.WHITE))
     if _gw()._served_profile_needs_no_service():
         return
     service_installed = _gw()._is_service_installed()
@@ -536,7 +536,7 @@ def gateway_setup():
 
     print()
     for banner_line in _WIZARD_BANNER:
-        print(_gw().color(banner_line, _gw().Colors.MAGENTA))
+        print(_gw().color(banner_line, _gw().Colors.BRIGHT_WHITE))
 
     _wizard_service_status_block()
     _wizard_platform_loop()

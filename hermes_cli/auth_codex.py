@@ -1113,11 +1113,12 @@ def _codex_device_code_login() -> dict[str, Any]:
     user_code = device_data["user_code"]
 
     # Step 2: Show user the code
+    from hermes_cli.colors import Colors, color
     print("To continue, follow these steps:\n")
     print("  1. Open this URL in your browser:")
-    print(f"     \033[94m{issuer}/codex/device\033[0m\n")
+    print(f"     {color(f'{issuer}/codex/device', Colors.BRIGHT_WHITE)}\n")
     print("  2. Enter this code:")
-    print(f"     \033[94m{user_code}\033[0m\n")
+    print(f"     {color(user_code, Colors.BRIGHT_WHITE)}\n")
     print("Waiting for sign-in... (press Ctrl+C to cancel)")
     code_resp = _codex_poll_authorization_code(
         issuer, device_auth_id=device_data["device_auth_id"], user_code=user_code,

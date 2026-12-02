@@ -113,29 +113,29 @@ def radio_item_plain(item: RadioItem) -> str:
     return item if isinstance(item, str) else "".join(text for text, _style in item)
 
 
+def _pair_attr(curses, pair_id: int, fallback: int = 0) -> int:
+    """Return ``curses.color_pair(pair_id)`` when supported, else *fallback*."""
+    if not curses.has_colors():
+        return fallback
+    try:
+        return curses.color_pair(pair_id)
+    except curses.error:
+        return fallback
+
+
 def _curses_style_attr(curses, style: Optional[str], *, is_cursor: bool):
-    """Map a segment style to a curses attribute."""
-    has_colors = curses.has_colors()
+    """Map a segment style to a high-contrast curses attribute (never A_DIM)."""
     if is_cursor:
-        return curses.A_BOLD | (curses.color_pair(1) if has_colors else 0)
-    if style == "yellow" and has_colors:
-        return curses.color_pair(2)
-    if style == "green" and has_colors:
-        return curses.color_pair(1)
-    if style == "red" and has_colors:
-        try:
-            return curses.color_pair(4)
-        except curses.error:
-            return curses.A_BOLD
-    if style != "dim":
-        return curses.A_NORMAL
-    attr = curses.A_DIM
-    if has_colors:
-        try:
-            attr |= curses.color_pair(3)  # dim-gray status pair (extra_color_pairs)
-        except curses.error:
-            pass
-    return attr
+        return curses.A_BOLD | _pair_attr(curses, 1)
+    if style == "yellow":
+        return curses.A_BOLD | _pair_attr(curses, 2)
+    if style == "green":
+        return curses.A_BOLD | _pair_attr(curses, 1)
+    if style == "red":
+        return curses.A_BOLD | _pair_attr(curses, 4)
+    # Normal and secondary ("dim") text both render in full bright white (pair 3)
+    # so vision-impaired users never encounter faint gray text in terminal setup.
+    return _pair_attr(curses, 3, curses.A_NORMAL)
 
 
 def _addnstr(stdscr, y: int, x: int, text: str, n: int, attr) -> None:
@@ -148,11 +148,12 @@ def _addnstr(stdscr, y: int, x: int, text: str, n: int, attr) -> None:
 
 
 def _draw_title_and_hint(stdscr, title: str, hint: str, max_x: int, *, hint_row: int = 1) -> None:
-    """Bold/yellow menu title on row 0, dim key hint on ``hint_row``."""
+    """Bold full-white menu title on row 0, full-white key hint on ``hint_row``."""
     import curses
-    hattr = curses.A_BOLD | (curses.color_pair(2) if curses.has_colors() else 0)
+    hattr = curses.A_BOLD | _pair_attr(curses, 3)
+    hint_attr = _pair_attr(curses, 3, curses.A_NORMAL)
     _addnstr(stdscr, 0, 0, title, max_x - 1, hattr)
-    _addnstr(stdscr, hint_row, 0, hint, max_x - 1, curses.A_DIM)
+    _addnstr(stdscr, hint_row, 0, hint, max_x - 1, hint_attr)
 
 
 def _draw_segments(stdscr, y: int, x: int, segments, max_x: int) -> None:
@@ -168,9 +169,9 @@ def _draw_segments(stdscr, y: int, x: int, segments, max_x: int) -> None:
 
 
 def _draw_description_line(stdscr, y: int, text: str, max_x: int) -> None:
-    """Draw a description line, highlighting ★ in yellow and ``[||||    ]`` gauges by how much is used."""
+    """Draw a description line, highlighting ★ in bold bright yellow and ``[||||    ]`` gauges by how much is used."""
     import curses
-    star_attr = curses.color_pair(2) if curses.has_colors() else curses.A_NORMAL
+    star_attr = curses.A_BOLD | _pair_attr(curses, 2)
     segments = []
     for i, part in enumerate(text.split("★")):
         if i:
@@ -448,17 +449,23 @@ _RESOLVING = frozenset({NAV_SELECT, NAV_TOGGLE, NAV_CANCEL, NAV_INTERRUPT, NAV_B
 
 def _init_colors(curses, extra_color_pairs: bool) -> None:
     curses.curs_set(0)
-    if curses.has_colors():
-        curses.start_color()
-        curses.use_default_colors()
-        curses.init_pair(1, curses.COLOR_GREEN, -1)
-        curses.init_pair(2, curses.COLOR_YELLOW, -1)
+    if not curses.has_colors():
+        return
+    curses.start_color()
+    curses.use_default_colors()
+    bright = getattr(curses, "COLORS", 8) >= 16
+    pairs = (
+        (1, 10 if bright else curses.COLOR_GREEN),   # cursor / selected / green gauge
+        (2, 11 if bright else curses.COLOR_YELLOW),  # highlights / stars / yellow gauge
+        (3, 15 if bright else curses.COLOR_WHITE),   # full bright white body, hints & footers
+        (4, 9 if bright else curses.COLOR_RED),      # red gauge / warnings
+        (5, 14 if bright else curses.COLOR_CYAN),    # section headings
+    )
+    for pair_id, fg in pairs:
         try:
-            curses.init_pair(4, curses.COLOR_RED, -1)  # "red" gauge segments (usage nearly gone)
+            curses.init_pair(pair_id, fg, -1)
         except curses.error:
-            pass  # a terminal with few colour pairs keeps the menu; red gauges just render plain
-        if extra_color_pairs:
-            curses.init_pair(3, 8 if curses.COLORS > 8 else curses.COLOR_WHITE, -1)
+            pass
 
 
 def _route_key(curses, stdscr, key: int, search: _SearchState, use_search: bool):
@@ -555,7 +562,8 @@ def _run_curses_menu(
                 scroll_offset = _scroll_for_cursor(
                     scroll_offset, cursor_pos, visible_rows, len(filtered))
                 if use_search and search.query and not nav:
-                    _addnstr(stdscr, items_start, 0, "  No matches", max_x - 1, curses.A_DIM)
+                    _addnstr(stdscr, items_start, 0, "  No matches", max_x - 1,
+                             curses.A_BOLD | _pair_attr(curses, 2))
                 for draw_i, i in enumerate(filtered[scroll_offset : scroll_offset + visible_rows]):
                     y = draw_i + items_start
                     if y >= max_y - reserve_bottom:
@@ -619,7 +627,7 @@ def curses_checklist(
         status_text = status_fn(chosen)
         if status_text:  # right-aligned on the bottom row
             sx = max(0, max_x - len(status_text) - 1)
-            sattr = curses.A_DIM | (curses.color_pair(3) if curses.has_colors() else 0)
+            sattr = _pair_attr(curses, 3, curses.A_NORMAL)
             _addnstr(stdscr, max_y - 1, sx, status_text, max_x - sx - 1, sattr)
 
     def _on_action(action, cursor):
@@ -759,7 +767,8 @@ def _radiolist_with_headings(
         import curses
         kind, idx = rows[r]
         if kind == "h":
-            _addnstr(stdscr, y, 0, f"   {headings[idx]}", max_x - 1, curses.A_DIM | curses.A_BOLD)
+            _addnstr(stdscr, y, 0, f"   {headings[idx]}", max_x - 1,
+                     curses.A_BOLD | _pair_attr(curses, 5))
             return
         radio, arrow = "\u25cf" if idx == selected else "\u25cb", "\u2192" if is_cursor else " "
         prefix = f" {arrow} ({radio}) "
@@ -820,26 +829,26 @@ def colorize_gauge_bars_ansi(text: str) -> str:
 
 
 def format_radio_item_ansi(item: RadioItem) -> str:
-    """Apply ANSI colors to a rich radiolist item (numbered fallback / prints)."""
+    """Apply high-contrast ANSI colors to a rich radiolist item (numbered fallback / prints)."""
     if isinstance(item, str):
-        return item
+        return color(item, Colors.WHITE)
     return "".join(
-        color(text, _ANSI_STYLE[style]) if style in _ANSI_STYLE else text for text, style in item)
+        color(text, _ANSI_STYLE.get(style, Colors.WHITE)) for text, style in item)
 
 
 def _radio_numbered_fallback(
     title: str, items: list[RadioItem], selected: int, cancel_returns: int, *,
     headings: Optional[dict[int, str]] = None) -> int:
     """Text-based numbered fallback for radio selection (section titles printed, never numbered)."""
-    print(color(f"\n  {title}", Colors.YELLOW))
-    print(color("  Select by number, Enter to confirm.\n", Colors.DIM))
+    print(color(f"\n  {title}", Colors.BRIGHT_WHITE))
+    print(color("  Select by number, Enter to confirm.\n", Colors.WHITE))
     for i, label in enumerate(items):
         if headings and i in headings:
-            print(color(f"  {headings[i]}", Colors.DIM))
-        marker = color("(\u25cf)", Colors.GREEN) if i == selected else "(\u25cb)"
-        print(f"  {marker} {i + 1:>2}. {format_radio_item_ansi(label)}")
+            print(color(f"  {headings[i]}", Colors.CYAN))
+        marker = color("(\u25cf)", Colors.GREEN) if i == selected else color("(\u25cb)", Colors.WHITE)
+        print(f"  {marker} {color(f'{i + 1:>2}.', Colors.WHITE)} {format_radio_item_ansi(label)}")
     print()
-    idx = _read_numbered_choice(color(f"  Choice [default {selected + 1}]: ", Colors.DIM))
+    idx = _read_numbered_choice(color(f"  Choice [default {selected + 1}]: ", Colors.BRIGHT_WHITE))
     if idx is _NAV_ABORT:
         return cancel_returns
     return idx if idx is not None and 0 <= idx < len(items) else selected
@@ -875,11 +884,11 @@ def curses_single_select(
 
 def _numbered_single_fallback(title: str, items: list[str], cancel_idx: int) -> int | None:
     """Text-based numbered fallback for single-select."""
-    print(f"\n  {title}\n")
+    print(color(f"\n  {title}\n", Colors.BRIGHT_WHITE))
     for i, label in enumerate(items, 1):
-        print(f"  {i}. {label}")
+        print(color(f"  {i}. {label}", Colors.WHITE))
     print()
-    idx = _read_numbered_choice(f"  Choice [1-{len(items)}]: ")
+    idx = _read_numbered_choice(color(f"  Choice [1-{len(items)}]: ", Colors.BRIGHT_WHITE))
     return idx if isinstance(idx, int) and 0 <= idx < min(len(items), cancel_idx) else None
 
 
@@ -888,17 +897,17 @@ def _numbered_fallback(
     status_fn: Optional[Callable[[set[int]], str]] = None) -> set[int]:
     """Text-based toggle fallback for terminals without curses."""
     chosen = set(selected)
-    print(color(f"\n  {title}", Colors.YELLOW))
-    print(color("  Toggle by number, Enter to confirm.\n", Colors.DIM))
+    print(color(f"\n  {title}", Colors.BRIGHT_WHITE))
+    print(color("  Toggle by number, Enter to confirm.\n", Colors.WHITE))
     while True:
         for i, label in enumerate(items):
-            marker = color("[✓]", Colors.GREEN) if i in chosen else "[ ]"
-            print(f"  {marker} {i + 1:>2}. {label}")
+            marker = color("[✓]", Colors.GREEN) if i in chosen else color("[ ]", Colors.WHITE)
+            print(f"  {marker} {color(f'{i + 1:>2}. {label}', Colors.WHITE)}")
         status_text = status_fn(chosen) if status_fn else ""
         if status_text:
-            print(color(f"\n  {status_text}", Colors.DIM))
+            print(color(f"\n  {status_text}", Colors.WHITE))
         print()
-        idx = _read_numbered_choice(color("  Toggle # (or Enter to confirm): ", Colors.DIM))
+        idx = _read_numbered_choice(color("  Toggle # (or Enter to confirm): ", Colors.BRIGHT_WHITE))
         if idx is _NAV_ABORT:
             return cancel_returns
         if idx is None:

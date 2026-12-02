@@ -237,20 +237,20 @@ def _print_numbered_rows(rows: _ModelPickerRows, menu_title: str, ordered: list[
     """The no-curses fallback's title, numbered rows (+ custom / skip) and footnote; returns the number width."""
     from hermes_cli.curses_ui import colorize_gauge_bars_ansi, format_radio_item_ansi
     from hermes_cli.colors import Colors, color
-    n, _DIM, _RESET = len(ordered), "\033[2m", "\033[0m"
+    n = len(ordered)
     for line in menu_title.splitlines():
         if rows.window_mode:
             line = colorize_gauge_bars_ansi(line)
-        print(line.replace("★", color("★", Colors.YELLOW), 1) if "★" in line else line)
+        print(line.replace("★", color("★", Colors.YELLOW), 1) if "★" in line else color(line, Colors.BRIGHT_WHITE))
     num_width = len(str(n + 2))
     for i, mid in enumerate(ordered, 1):
         if (i - 1) in sections:
-            print(f"  {_DIM}{sections[i - 1]}{_RESET}")
-        print(f"  {i:>{num_width}}. {format_radio_item_ansi(rows.segments(mid))}")
-    print(f"  {n + 1:>{num_width}}. {_CUSTOM_LABEL}")
-    print(f"  {n + 2:>{num_width}}. {_SKIP_LABEL}")
+            print(f"  {color(sections[i - 1], Colors.CYAN)}")
+        print(f"  {color(f'{i:>{num_width}}.', Colors.WHITE)} {format_radio_item_ansi(rows.segments(mid))}")
+    print(f"  {color(f'{n + 1:>{num_width}}. {_CUSTOM_LABEL}', Colors.WHITE)}")
+    print(f"  {color(f'{n + 2:>{num_width}}. {_SKIP_LABEL}', Colors.WHITE)}")
     if footnote := rows.footnote():
-        print(f"  {_DIM}{footnote}{_RESET}")
+        print(f"  {color(footnote, Colors.WHITE)}")
     return num_width
 
 
@@ -299,8 +299,6 @@ def _prompt_model_selection(
     rows = _ModelPickerRows(
         ordered + list(_unavailable), pricing, current_model=current_model, sale_chrome=sale_chrome,
         usage=window_usage, notes=notes)
-    _DIM = "\033[2m"
-    _RESET = "\033[0m"
 
     menu_title = rows.menu_title(title)
     _upgrade_url = (portal_url or DEFAULT_NOUS_PORTAL_URL).rstrip("/")
@@ -357,13 +355,14 @@ def _prompt_model_selection(
     num_width = _print_numbered_rows(rows, menu_title, ordered, sections)
 
     if _unavailable:
+        from hermes_cli.colors import Colors, color
         unavailable_footer = unavailable_message.strip() or (
             f"Unavailable models (requires paid tier — upgrade at {_upgrade_url})"
         )
         print()
-        print(f"  {_DIM}── {unavailable_footer} ──{_RESET}")
+        print(f"  {color(f'── {unavailable_footer} ──', Colors.YELLOW)}")
         for mid in _unavailable:
-            print(f"  {'':>{num_width}}  {_DIM}{rows.label(mid)}{_RESET}")
+            print(f"  {'':>{num_width}}  {color(rows.label(mid), Colors.WHITE)}")
     print()
 
     while True:
