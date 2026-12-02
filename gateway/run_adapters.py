@@ -932,15 +932,16 @@ class GatewayAdapterLifecycleMixin:
             platform.value, exc_info=True,
         ):
             await self._redeliver_failed_obligations_for_platform(platform)
-        # Rebuild channel directory with the new adapter
         with suppress(Exception):
             from gateway.channel_directory import build_channel_directory
             await build_channel_directory(self.adapters)
-        # A platform offline at startup skipped its restart-interrupted sessions; resume them now.
         try:
             self._schedule_resume_pending_sessions(platform=platform)
         except Exception:
             logger.debug("resume-pending reschedule after %s reconnect failed", platform.value, exc_info=True)
+        with _log_suppressed(logging.DEBUG, "native session recovery after %s reconnect failed", platform.value, exc_info=True):
+            from gateway.run_runtime import recover_served_native_rows
+            await recover_served_native_rows(self)
 
     async def _cancel_secondary_profile_reconnect_tasks(self) -> None:
         """Cancel profile-scoped reconnects before tearing down their registry, so a reconnect
@@ -999,29 +1000,23 @@ class GatewayAdapterLifecycleMixin:
         profile_homes = _multiplex_profile_homes(self.config)
         self._served_profile_signatures = {}
         transient_failed = set()
-        for profile_name, profile_home in profile_homes:
-            if profile_name == active:
-                continue  # handled by the primary startup loop
-            # Preserve changes made while the initial connection is awaiting I/O.
-            scan_signature = profile_serve_signature(profile_home)
-            try:
-                connected += await self._start_one_profile_adapters(profile_name, profile_home, claimed)
-            except MultiplexConfigError:
-                raise
-            except Exception as e:
-                logger.error("Failed to start adapters for profile '%s': %s", profile_name, e, exc_info=True)
-                # Not acknowledged: the reconcile watcher retries a transiently-failed profile.
+        secondary = [(n, h, profile_serve_signature(h)) for n, h in profile_homes if n != active]
+        results = await asyncio.gather(
+            *(self._start_one_profile_adapters(n, h, claimed) for n, h, _ in secondary),
+            return_exceptions=True,
+        )
+        for (profile_name, _home, scan_sig), res in zip(secondary, results):
+            if isinstance(res, BaseException):
+                if isinstance(res, (MultiplexConfigError, asyncio.CancelledError, KeyboardInterrupt, SystemExit)):
+                    raise res
+                logger.error("Failed to start adapters for profile '%s': %s", profile_name, res, exc_info=True)
                 transient_failed.add(profile_name)
             else:
-                self._served_profile_signatures[profile_name] = scan_signature
+                connected += res
+                self._served_profile_signatures[profile_name] = scan_sig
         self._record_served_profiles(active, profile_homes)
-        # ``_note_served_profiles`` fills a missing signature with the current one; that refill
-        # would park a transiently-failed profile before the first watcher tick can retry it.
         for profile_name in transient_failed:
             self._served_profile_signatures.pop(profile_name, None)
-        # Cached configs follow the served set: a profile that failed to start (or stopped being
-        # served) keeps no home channel in the host-wide notice fan-out, where it would be owed a
-        # notice no transport can deliver and ``.restart_pending.json`` would never be unlinked.
         configs = getattr(self, "_profile_configs", None)
         if configs is not None:
             for profile_name in [p for p in configs if p not in self._served_profile_signatures]:
@@ -1492,23 +1487,32 @@ class GatewayAdapterLifecycleMixin:
                         profile_map = self._profile_adapters.setdefault(profile_name, {})
                         if platform not in profile_map:
                             profile_map[platform] = adapter
+                            installed = True
+                        else:
+                            installed = False
+                        if installed:
                             hand_over_held_inbound(predecessor, adapter)
-                            self._sync_voice_mode_state_to_adapter(adapter)
+                            with _log_suppressed(logging.DEBUG, "secondary voice sync failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                                self._sync_voice_mode_state_to_adapter(adapter)
+                            _degraded = getattr(adapter, "send_path_degraded", False)
+                            with _log_suppressed(logging.DEBUG, "secondary status update failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                                self._update_platform_runtime_status(
+                                    f"{profile_name}:{platform.value}",
+                                    platform_state="retrying" if _degraded else "connected", error_code=None,
+                                    error_message=getattr(adapter, "DEGRADED_STATUS_MESSAGE", None) if _degraded else None,
+                                    needs_attention=False, retrying_since=None,
+                                )
                             logger.info("✓ %s reconnected (profile: %s)", platform.value, profile_name)
-                            await self._redeliver_failed_obligations_for_platform(
-                                platform, profile=profile_name
-                            )
-                            # What a primary reconnect replays too: the owed notice spans served profiles' home
-                            # channels, and sessions boot skipped for this offline adapter wait for this call.
-                            self._schedule_planned_restart_replay()
-                            try:
+                            with _log_suppressed(logging.DEBUG, "secondary obligation redelivery failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                                await self._redeliver_failed_obligations_for_platform(platform, profile=profile_name)
+                            with _log_suppressed(logging.DEBUG, "planned restart replay failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                                self._schedule_planned_restart_replay()
+                            with _log_suppressed(logging.DEBUG, "resume-pending reschedule failed (%s:%s)", profile_name, platform.value, exc_info=True):
                                 self._schedule_resume_pending_sessions(platform=platform)
-                            except Exception:
-                                logger.debug("resume-pending reschedule after %s reconnect failed (profile: %s)",
-                                             platform.value, profile_name, exc_info=True)
+                            with _log_suppressed(logging.DEBUG, "native session recovery failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                                from gateway.run_runtime import recover_served_native_rows
+                                await recover_served_native_rows(self)
                             return
-                    # Not installed (newer reconnect won the slot, shutdown began, or connect failed):
-                    # release partial resources and return its held inbound; stop only for a non-retryable fatal.
                     await self._safe_adapter_disconnect(adapter, platform)
                     hand_over_held_inbound(adapter, predecessor)
                     if success or (
@@ -1518,29 +1522,24 @@ class GatewayAdapterLifecycleMixin:
                         return
                 except BaseException as exc:
                     if adapter is not None:
-                        await self._safe_adapter_disconnect(adapter, platform)
+                        if not isinstance(exc, Exception) or self._profile_adapters.get(profile_name, {}).get(platform) is not adapter:
+                            await self._safe_adapter_disconnect(adapter, platform)
                         if self._profile_adapters.get(profile_name, {}).get(platform) is not adapter:
-                            hand_over_held_inbound(adapter, predecessor)  # an installed adapter owns its queue
+                            hand_over_held_inbound(adapter, predecessor)
                     if not isinstance(exc, Exception):
-                        raise  # CancelledError (and other BaseExceptions) propagate after release
-                    logger.debug(
-                        "Secondary %s reconnect attempt failed (profile: %s)", platform.value,
-                        profile_name, exc_info=True,
-                    )
+                        raise
+                    logger.debug("Secondary %s reconnect attempt failed (profile: %s)", platform.value, profile_name, exc_info=True)
                 if not self._running:
                     return
                 attempts += 1
                 queue_info["attempts"] = attempts
-                profile_home = self._routed_profile_home(profile_name)
-                # The attempt above already hydrated this profile's secret sources off-loop.
-                with self._scope_or_null(
-                        functools.partial(_profile_runtime_scope, hydrate_secrets=False), profile_home):
-                    self._flag_reconnect_needs_attention(
-                        platform, queue_info, time.monotonic(), status_key=f"{profile_name}:{platform.value}")
+                with _log_suppressed(logging.DEBUG, "secondary needs_attention update failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                    profile_home = self._routed_profile_home(profile_name)
+                    with self._scope_or_null(functools.partial(_profile_runtime_scope, hydrate_secrets=False), profile_home):
+                        self._flag_reconnect_needs_attention(
+                            platform, queue_info, time.monotonic(), status_key=f"{profile_name}:{platform.value}")
                 backoff = _reconnect_backoff(attempts)
-                logger.info(
-                    "Secondary %s reconnect retry in %ds (profile: %s)", platform.value, backoff, profile_name
-                )
+                logger.info("Secondary %s reconnect retry in %ds (profile: %s)", platform.value, backoff, profile_name)
                 await asyncio.sleep(backoff)
         finally:
             # Release our slot unless a newer task already owns it.
@@ -1609,7 +1608,9 @@ class GatewayAdapterLifecycleMixin:
         profile_pending = pending.setdefault(profile_name, {})
         if platform in profile_pending:
             return
-        profile_pending[platform] = self._retain_background_task(asyncio.create_task(
+        # Isolate from any active secondary profile ContextVar (fatal callbacks may fire from profile-scoped tasks).
+        profile_pending[platform] = self._retain_background_task(Context().run(
+            asyncio.create_task,
             self._run_secondary_profile_reconnect(profile_name, platform, adapter),
             name=f"secondary-reconnect:{profile_name}:{platform.value}",
         ))
@@ -1623,26 +1624,22 @@ class GatewayAdapterLifecycleMixin:
     async def _handle_profile_adapter_fatal_error(
         self, profile_name: str, platform: Platform, adapter: BasePlatformAdapter
     ) -> None:
-        """Remove a failed multiplexed adapter (the primary-only fatal handler ignores them)."""
+        """Remove a failed multiplexed adapter and always schedule retryable reconnect."""
         profile_map = getattr(self, "_profile_adapters", {}).get(profile_name)
         if not isinstance(profile_map, dict) or profile_map.get(platform) is not adapter:
-            logger.debug(
-                "Ignoring stale fatal error from secondary %s adapter (profile: %s)",
-                platform.value, profile_name,
-            )
+            logger.debug("Ignoring stale fatal error from secondary %s adapter (profile: %s)", platform.value, profile_name)
             return
         profile_map.pop(platform, None)
-        # The notification may arrive outside the profile's scope: the row is that profile's.
-        if (profile_home := self._routed_profile_home(profile_name)) is not UNRESOLVED_PROFILE_HOME:
-            record_platform_disconnect(adapter, hermes_home=profile_home)
-        await self._safe_adapter_disconnect(adapter, platform)
-        if not self._running:
-            return
-        self._schedule_secondary_profile_reconnect(profile_name, platform, adapter)
-        logger.error(
-            "Fatal %s adapter error for multiplexed profile %s (%s)", platform.value, profile_name,
-            adapter.fatal_error_code or "unknown",
-        )
+        try:
+            with _log_suppressed(logging.DEBUG, "secondary disconnect record failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                if (profile_home := self._routed_profile_home(profile_name)) is not UNRESOLVED_PROFILE_HOME:
+                    record_platform_disconnect(adapter, hermes_home=profile_home)
+            with _log_suppressed(logging.DEBUG, "secondary adapter disconnect failed (%s:%s)", profile_name, platform.value, exc_info=True):
+                await self._safe_adapter_disconnect(adapter, platform)
+        finally:
+            if self._running:
+                self._schedule_secondary_profile_reconnect(profile_name, platform, adapter)
+        logger.error("Fatal %s adapter error for multiplexed profile %s (%s)", platform.value, profile_name, adapter.fatal_error_code or "unknown")
 
     @staticmethod
     def _routed_profile_home(profile_name: str):

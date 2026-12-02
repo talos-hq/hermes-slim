@@ -762,14 +762,15 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
         return not bool(getattr(self, "_fatal_error_retryable", True))
 
     def _replacement_telegram_adapter(self) -> "Optional[TelegramAdapter]":
-        """Live adapter if the reconnect watcher replaced us in ``runner.adapters`` (an in-flight
-        ``send()`` still holds the old instance whose ``_bot`` stays None)."""
+        """Live replacement adapter for this profile (never cross-profile)."""
         runner = getattr(self, "gateway_runner", None)
-        adapters = getattr(runner, "adapters", None) or {}
+        owner = getattr(self, "_owner_profile", None) or getattr(self, "_hermes_profile_name", None)
+        if owner and owner != "default":
+            adapters = (getattr(runner, "_profile_adapters", None) or {}).get(owner) or {}
+        else:
+            adapters = getattr(runner, "adapters", None) or {}
         live = adapters.get(self.platform)
-        if live is not None and live is not self and getattr(live, "_bot", None):
-            return live
-        return None
+        return live if (live is not None and live is not self and getattr(live, "_bot", None)) else None
 
     async def _wait_for_reconnection(self) -> bool:
         """Wait for ``_bot`` or a replacement adapter; False on expiry or permanent fatal."""
@@ -2427,33 +2428,28 @@ class TelegramAdapter(TelegramHeldInboundMixin, TelegramTopicRoutingMixin, BaseP
             expected_generation = self._polling_generation + 1
             if not app:
                 raise RuntimeError("Telegram application was torn down during conflict reconnect")
-            # drop_pending_updates=True makes Telegram terminate any other getUpdates session for this
-            # token (zombie or our own prior retry); without it each retry is immediately 409'd.
-            # The competing session is either a zombie from the previous gateway process (whose long-poll
-            # hasn't expired server-side yet) or our own previous retry's still-expiring session. Without
-            # this, each retry starts a new getUpdates session that immediately gets 409'd by the previous
-            # one, creating the very conflict we are trying to recover from (#75017).
+            # drop_pending_updates=True terminates any competing getUpdates session (#75017).
             self._polling_conflict_recovery_generation = expected_generation
             try:
                 await self._start_polling_once(app, drop_pending_updates=True, error_callback=self._polling_error_callback_ref)
-                logger.info(
-                    "[%s] Telegram polling restarted after conflict retry %d/%d; health pending getUpdates progress",
-                    self.name, self._polling_conflict_count, MAX_CONFLICT_RETRIES)
+                logger.info("[%s] Telegram polling restarted after conflict retry %d/%d; health pending getUpdates progress",
+                            self.name, self._polling_conflict_count, MAX_CONFLICT_RETRIES)
                 return
             except _PollingLifecycleAbort:
                 return
             except Exception as retry_err:
                 if self._teardown_started:
                     return
-                logger.warning(
-                    "[%s] Telegram polling retry %d/%d failed: %s. Scheduling next attempt.", self.name,
-                    self._polling_conflict_count, MAX_CONFLICT_RETRIES, _redact_telegram_error_text(retry_err))
-                # Never return silently: alive-and-"connected" with no polling is limbo.
+                if not self._looks_like_polling_conflict(retry_err) and (
+                        self._looks_like_network_error(retry_err) or isinstance(retry_err, (TimeoutError, OSError))):
+                    # Transient outage during conflict recovery stays retryable; never burn into retryable=False (#91).
+                    self._restart_polling_in_task(self._handle_polling_network_error(retry_err))
+                    return
+                logger.warning("[%s] Telegram polling retry %d/%d failed: %s. Scheduling next attempt.",
+                               self.name, self._polling_conflict_count, MAX_CONFLICT_RETRIES, _redact_telegram_error_text(retry_err))
                 if self._polling_conflict_count < MAX_CONFLICT_RETRIES and not self._teardown_started:
-                    # get_running_loop(): get_event_loop() raises on 3.10+ from PTB's callback context.
                     self._restart_polling_in_task(self._handle_polling_conflict(retry_err))
                     return
-                # Fall through to fatal on the last retry.
             finally:
                 if self._polling_conflict_recovery_generation == expected_generation:
                     self._polling_conflict_recovery_generation = None
