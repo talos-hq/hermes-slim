@@ -680,6 +680,8 @@ import {
   bindGeometryPersistence,
   computeWindowOptions,
   debounce,
+  effectiveMinWindowSize,
+  installDisplayBoundsGuard,
   sanitizeWindowState,
   MIN_HEIGHT as WINDOW_MIN_HEIGHT,
   MIN_WIDTH as WINDOW_MIN_WIDTH,
@@ -6544,6 +6546,7 @@ function installPreviewShortcut(window) {
 import {
   applyZoomLevel,
   DEFAULT_ZOOM_LEVEL,
+  installZoomReassertOnDisplayMetrics,
   installZoomReassertOnNavigation,
   installZoomReassertOnWindowEvents,
   percentToZoomLevel,
@@ -12042,16 +12045,12 @@ function wireCommonWindowHandlers(win, { zoom = true }: { zoom?: boolean } = {})
 
   if (zoom) {
     installZoomShortcuts(win)
-    // Re-apply persisted zoom on show/restore/resize/cross-display move
-    // (Chromium can drop webContents zoom after these window transitions), on
-    // EVERY full load — not once, since crash recovery reloads and would
-    // outlive a spent `once` listener (#46429) — and after in-page navigation,
-    // where Chromium applies the target hash route's own per-URL zoom record
-    // (see installZoomReassertOnNavigation; #48658, #38854, #79863).
+    // Re-apply persisted zoom on window transitions, display scale changes, full loads (#46429), and in-page hash navigation (#48658).
     const reassertZoom = () => restorePersistedZoomLevel(win)
-
     installZoomReassertOnWindowEvents(win, reassertZoom)
     installZoomReassertOnNavigation(win.webContents, reassertZoom)
+    installZoomReassertOnDisplayMetrics(screen, win, reassertZoom)
+    installDisplayBoundsGuard(screen, win, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT)
   }
 
   installContextMenuBridge(win)
@@ -12236,23 +12235,23 @@ function spawnSecondaryWindow({
 }: { connectionId?: null | string; sessionId?: string; profile?: null | string; watch?: boolean } = {}) {
   const icon = getAppIconPath()
 
+  const secondaryMin = effectiveMinWindowSize(
+    screen.getPrimaryDisplay().workArea,
+    SESSION_WINDOW_MIN_WIDTH,
+    SESSION_WINDOW_MIN_HEIGHT
+  )
+
   const win = new BrowserWindow({
-    width: SESSION_WINDOW_MIN_WIDTH,
-    height: SESSION_WINDOW_MIN_HEIGHT,
-    minWidth: SESSION_WINDOW_MIN_WIDTH,
-    minHeight: SESSION_WINDOW_MIN_HEIGHT,
+    width: secondaryMin.minWidth,
+    height: secondaryMin.minHeight,
+    ...secondaryMin,
     title: 'Hermes',
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
     trafficLightPosition: IS_MAC ? WINDOW_BUTTON_POSITION : undefined,
     ...chatWindowSurfaceOptions(),
     icon,
-    // Don't show until the renderer's first themed paint is ready. macOS
-    // `vibrancy` ignores `backgroundColor` and paints a translucent OS
-    // material (which follows the OS appearance, not the app theme), so a
-    // dark-themed app on a light-mode Mac flashes white until the renderer
-    // covers it. ready-to-show fires after the boot-time paint in
-    // themes/context.tsx, so the window appears already themed.
+    // Hidden until the renderer's first themed paint (see ready-to-show / themes/context.tsx).
     show: false,
     webPreferences: chatWindowWebPreferences(PRELOAD_PATH)
   })
@@ -12456,8 +12455,7 @@ function createInstanceWindow(
 
   const win = new BrowserWindow({
     ...nextInstanceBounds(source),
-    minWidth: WINDOW_MIN_WIDTH,
-    minHeight: WINDOW_MIN_HEIGHT,
+    ...effectiveMinWindowSize(screen.getPrimaryDisplay().workArea, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT),
     title: 'Hermes',
     titleBarStyle: 'hidden',
     titleBarOverlay: getTitleBarOverlayOptions(),
@@ -13536,13 +13534,11 @@ function closeQuickEntryWindow() {
 function createWindow() {
   const icon = getAppIconPath()
   const savedWindowState = readWindowState()
+  const primaryWorkArea = screen.getPrimaryDisplay().workArea
+  const initialOpts = computeWindowOptions(savedWindowState ?? windowSize('normal', primaryWorkArea), screen.getAllDisplays())
   mainWindow = new BrowserWindow({
-    ...computeWindowOptions(
-      savedWindowState ?? windowSize('normal', screen.getPrimaryDisplay().workArea),
-      screen.getAllDisplays()
-    ),
-    minWidth: WINDOW_MIN_WIDTH,
-    minHeight: WINDOW_MIN_HEIGHT,
+    ...initialOpts,
+    ...effectiveMinWindowSize(primaryWorkArea, WINDOW_MIN_WIDTH, WINDOW_MIN_HEIGHT),
     title: 'Hermes',
     // Frameless title bar on every platform so the renderer can paint the
     // "hide sidebar" button (and other left-side titlebar tools) flush with

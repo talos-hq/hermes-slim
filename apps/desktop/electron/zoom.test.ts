@@ -12,6 +12,7 @@ import {
   applyZoomLevel,
   clampZoomLevel,
   DEFAULT_ZOOM_LEVEL,
+  installZoomReassertOnDisplayMetrics,
   installZoomReassertOnNavigation,
   installZoomReassertOnWindowEvents,
   isDebouncedReassertEvent,
@@ -298,6 +299,53 @@ test('installZoomReassertOnNavigation covers full loads and main-frame in-page r
   destroyed = true
   handlers.get('did-navigate-in-page')({}, 'file:///app/index.html#/session/next', true)
   assert.equal(calls, 2)
+})
+
+test('installZoomReassertOnDisplayMetrics reasserts on scaleFactor/workArea changes and unsubscribes on close', () => {
+  const listeners = new Set<(...args: unknown[]) => void>()
+  let closedHandler: (() => void) | null = null
+  let calls = 0
+
+  const screenEmitter = {
+    on(event: string, fn: (...args: unknown[]) => void) {
+      if (event === 'display-metrics-changed') {
+        listeners.add(fn)
+      }
+    },
+    removeListener(event: string, fn: (...args: unknown[]) => void) {
+      if (event === 'display-metrics-changed') {
+        listeners.delete(fn)
+      }
+    }
+  }
+
+  const win = {
+    isDestroyed: () => false,
+    once(event: string, fn: () => void) {
+      if (event === 'closed') {
+        closedHandler = fn
+      }
+    }
+  }
+
+  installZoomReassertOnDisplayMetrics(screenEmitter, win, () => {
+    calls += 1
+  })
+
+  for (const fn of listeners) {
+    fn({}, {}, ['rotation'])
+  }
+
+  assert.equal(calls, 0)
+
+  for (const fn of listeners) {
+    fn({}, {}, ['scaleFactor'])
+  }
+
+  assert.equal(calls, 1)
+
+  closedHandler?.()
+  assert.equal(listeners.size, 0)
 })
 
 // Zoom-wiring contract: chat windows keep global UI zoom while fixed-size

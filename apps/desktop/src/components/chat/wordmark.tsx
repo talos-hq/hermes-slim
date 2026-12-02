@@ -14,11 +14,14 @@ import { cn } from '@/lib/utils'
  */
 export function Wordmark({
   className,
-  fitMin = '2.75rem',
+  fitMax = 'min(5.5rem, 14dvh)',
+  fitMin = 'clamp(1.5rem, 6dvh, 2.75rem)',
   text,
   width = 'calc(100% - 1rem)'
 }: {
   className?: string
+  /** Ceiling for the fitted font size so wide/HiDPI viewports never push controls off-screen. */
+  fitMax?: string
   /** Floor for the fitted font size, as a CSS length. */
   fitMin?: string
   text: string
@@ -34,7 +37,7 @@ export function Wordmark({
         'wordmark fit-text mx-auto text-midground mix-blend-plus-lighter dark:text-foreground/90',
         className
       )}
-      style={{ '--fit-min': fitMin, width } as CSSProperties}
+      style={{ '--fit-max': fitMax, '--fit-min': fitMin, width } as CSSProperties}
     >
       <span>
         <span>{text}</span>

@@ -196,6 +196,36 @@ export function installZoomReassertOnNavigation(webContents, reassert) {
   })
 }
 
+const ZOOM_REASSERT_DISPLAY_METRICS = new Set(['bounds', 'scaleFactor', 'workArea'])
+
+/**
+ * Re-assert persisted zoom when a display's scale factor or work area changes
+ * (e.g. switching OS scaling 100% -> 150% -> 200% without moving the window),
+ * cleaning up on window close so listeners never leak.
+ */
+export function installZoomReassertOnDisplayMetrics(screenEmitter, win, reassert) {
+  if (!screenEmitter?.on || !win?.once) {
+    return
+  }
+
+  const onMetrics = (_event, _display, changedMetrics?: string[]) => {
+    if (win.isDestroyed?.()) {
+      return
+    }
+
+    if (Array.isArray(changedMetrics) && !changedMetrics.some(metric => ZOOM_REASSERT_DISPLAY_METRICS.has(metric))) {
+      return
+    }
+
+    reassert()
+  }
+
+  screenEmitter.on('display-metrics-changed', onMetrics)
+  win.once('closed', () => {
+    screenEmitter.removeListener?.('display-metrics-changed', onMetrics)
+  })
+}
+
 /**
  * Zoom-wiring decision per window kind. Chat windows (main + session + the HUD)
  * keep global UI zoom; the pet overlay and the Quick Entry composer opt out

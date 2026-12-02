@@ -1987,7 +1987,7 @@ body.guest-pointer-lock :is(webview, iframe) {
 }
 
 [data-slot='aui_intro'] > div {
-  max-width: var(--composer-width);
+  max-width: min(var(--composer-width), 48rem);
 }
 
 [data-slot='aui_intro'] p:last-child {
@@ -2021,6 +2021,7 @@ body.guest-pointer-lock :is(webview, iframe) {
 
 .fit-text > [aria-hidden] {
   visibility: hidden;
+  white-space: nowrap;
 }
 
 .fit-text > :not([aria-hidden]) {
@@ -2041,7 +2042,7 @@ body.guest-pointer-lock :is(webview, iframe) {
   font-size: clamp(
     var(--fit-min, 1em),
     1em * var(--fit-ratio),
-    var(--fit-max, infinity * 1px) - var(--fit-support-sentinel)
+    var(--fit-max, min(5.5rem, 14dvh)) - var(--fit-support-sentinel)
   );
 }
 
@@ -2615,6 +2616,10 @@ button[data-slot='aui_msg-reactions'] svg {
    surface-vars.ts. */
 [data-chat-surface] {
   --thread-last-message-clearance: calc(var(--composer-measured-height) + 2rem);
+  --thread-viewport-height: max(
+    0rem,
+    calc(100% - var(--composer-measured-height) + var(--composer-surface-measured-height))
+  );
 }
 
 /* A live tool run, shown as one line. `ToolRunTicker` stacks the run's rows

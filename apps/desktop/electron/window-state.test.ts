@@ -11,8 +11,11 @@ import { test, vi } from 'vitest'
 
 import {
   bindGeometryPersistence,
+  clampBoundsToWorkArea,
   computeWindowOptions,
   debounce,
+  effectiveMinWindowSize,
+  installDisplayBoundsGuard,
   matchingWorkArea,
   MIN_HEIGHT,
   MIN_WIDTH,
@@ -129,10 +132,20 @@ test('computeWindowOptions clamps a size larger than the only display', () => {
   assert.deepEqual(computeWindowOptions(saved, LAPTOP), { width: 1366, height: 728 })
 })
 
-test('computeWindowOptions keeps the MIN floor on a sub-minimum display', () => {
+test('computeWindowOptions caps to the display workArea on HiDPI / sub-minimum displays so the bottom composer never clips off-screen', () => {
+  // 1920x1080 @ 200% OS scale -> ~960x500 logical DIP workArea; height must not exceed 500
+  const hidpi200 = [{ workArea: { x: 0, y: 0, width: 960, height: 500 } }]
+  const saved = sanitizeWindowState({ x: 0, y: 0, width: 1400, height: 900 })
+  assert.deepEqual(computeWindowOptions(saved, hidpi200), { width: 960, height: 500, x: 0, y: 0 })
+
+  // 1366x768 @ 125% OS scale -> ~1093x574 logical DIP workArea
+  const hidpi125 = [{ workArea: { x: 0, y: 0, width: 1093, height: 574 } }]
+  assert.deepEqual(computeWindowOptions(saved, hidpi125), { width: 1093, height: 574, x: 0, y: 0 })
+
+  // Very compact display smaller than nominal MIN_WIDTH x MIN_HEIGHT still stays within workArea
   const tiny = [{ workArea: { x: 0, y: 0, width: 360, height: 480 } }]
-  const saved = sanitizeWindowState({ width: 2000, height: 1500 })
-  assert.deepEqual(computeWindowOptions(saved, tiny), { width: MIN_WIDTH, height: MIN_HEIGHT })
+  const huge = sanitizeWindowState({ width: 2000, height: 1500 })
+  assert.deepEqual(computeWindowOptions(huge, tiny), { width: 360, height: 480 })
 })
 
 test('computeWindowOptions does not clamp when displays are unknown', () => {
@@ -271,4 +284,60 @@ test('a window that never emits moved/resized still saves its geometry', () => {
 
   win.emit('move')
   assert.ok(saves > 0)
+})
+
+test('effectiveMinWindowSize and clampBoundsToWorkArea keep chat windows inside HiDPI workAreas', () => {
+  assert.deepEqual(effectiveMinWindowSize({ width: 960, height: 500 }), { minWidth: 400, minHeight: 500 })
+  assert.deepEqual(effectiveMinWindowSize({ width: 1920, height: 1040 }), {
+    minWidth: MIN_WIDTH,
+    minHeight: MIN_HEIGHT
+  })
+  assert.deepEqual(
+    clampBoundsToWorkArea({ x: 50, y: 120, width: 1200, height: 800 }, { x: 0, y: 0, width: 960, height: 500 }),
+    { x: 0, y: 0, width: 960, height: 500 }
+  )
+})
+
+test('installDisplayBoundsGuard shrinks minSize and re-clamps bounds on HiDPI scaleFactor change, cleaning up on close', () => {
+  const screenEmitter = new EventEmitter()
+  const win = new EventEmitter()
+  let bounds = { x: 40, y: 40, width: 1280, height: 820 }
+  let minSize: [number, number] | null = null
+  let workArea = { x: 0, y: 0, width: 960, height: 500 }
+
+  Object.assign(win, {
+    getBounds: () => bounds,
+    isDestroyed: () => false,
+    isFullScreen: () => false,
+    isMaximized: () => false,
+    setBounds: (next: typeof bounds) => {
+      bounds = next
+    },
+    setMinimumSize: (w: number, h: number) => {
+      minSize = [w, h]
+    }
+  })
+
+  const screenApi = Object.assign(screenEmitter, {
+    getDisplayMatching: () => ({ workArea }),
+    getPrimaryDisplay: () => ({ workArea })
+  })
+
+  installDisplayBoundsGuard(screenApi, win)
+
+  // Unrelated metric does nothing
+  screenEmitter.emit('display-metrics-changed', {}, {}, ['rotation'])
+  assert.equal(minSize, null)
+  assert.equal(bounds.height, 820)
+
+  // OS scale jumps to 200% -> 960x500 logical workArea
+  screenEmitter.emit('display-metrics-changed', {}, {}, ['scaleFactor', 'workArea'])
+  assert.deepEqual(minSize, [400, 500])
+  assert.deepEqual(bounds, { x: 0, y: 0, width: 960, height: 500 })
+
+  // Listener cleans up on close
+  win.emit('closed')
+  workArea = { x: 0, y: 0, width: 800, height: 420 }
+  screenEmitter.emit('display-metrics-changed', {}, {}, ['scaleFactor'])
+  assert.deepEqual(bounds, { x: 0, y: 0, width: 960, height: 500 })
 })
