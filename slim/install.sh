@@ -294,7 +294,7 @@ fetch() {
 # published beside the bundles rather than assuming a bsdtar has built-in support.
 case "$target" in
   linux-x64|linux-x64-musl) zstd_asset=zstd-linux-x64 ;;
-  darwin-arm64|darwin-x64) zstd_asset="zstd-$target" ;;
+  linux-arm64|darwin-arm64|darwin-x64) zstd_asset="zstd-$target" ;;
   *) zstd_asset="" ;;
 esac
 # Without a zstd here, start fetching the standalone decompressor (and its checksum) in the
