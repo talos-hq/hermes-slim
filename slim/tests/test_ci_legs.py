@@ -44,6 +44,12 @@ class LegTests(unittest.TestCase):
         legs, _ = c.select_legs("workflow_dispatch", [], "macos-26")
         self.assertEqual(self.targets(legs)["darwin-arm64"], "macos-26")
 
+    def test_dell_linux_runner_selection_for_same_repo_runs(self):
+        hosted, _ = c.select_legs("pull_request", [], "", use_dell_linux=False)
+        self.assertEqual(self.targets(hosted)["linux-x64"], "ubuntu-latest")
+        dell, _ = c.select_legs("pull_request", [], "", use_dell_linux=True)
+        self.assertEqual(self.targets(dell)["linux-x64"], c.DELL_LINUX_X64_RUNNER)
+
 
 class ClassifyTests(unittest.TestCase):
     def test_zero_step_not_acquired_cancel_is_capacity_not_failure(self):
@@ -65,6 +71,29 @@ class ClassifyTests(unittest.TestCase):
                             {"bundle (darwin-arm64, macos-15)": ["Canceling since a higher priority waiting request exists"]})
         self.assertEqual(report["not_acquired"], [])
         self.assertEqual(report["superseded"], ["bundle (darwin-arm64, macos-15)"])
+
+
+class PmToolsEnvTests(unittest.TestCase):
+    def test_strips_http_npm_mirror_and_keeps_https_mirror(self):
+        from pathlib import Path
+
+        import build_bundle
+
+        env = build_bundle._pm_tools_env(
+            Path("/tmp/bundle"),
+            Path("/tmp/home"),
+            {"npm_config_registry": "http://172.17.0.1:7879/npm/", "NPM_CONFIG_REGISTRY": "http://mirror/npm/"},
+        )
+        self.assertEqual(env["npm_config_registry"], "https://registry.npmjs.org/")
+        self.assertNotIn("NPM_CONFIG_REGISTRY", env)
+
+        https_env = build_bundle._pm_tools_env(
+            Path("/tmp/bundle"),
+            Path("/tmp/home"),
+            {"NPM_CONFIG_REGISTRY": "https://corp.example/npm/"},
+        )
+        self.assertEqual(https_env["npm_config_registry"], "https://corp.example/npm/")
+        self.assertNotIn("NPM_CONFIG_REGISTRY", https_env)
 
 
 if __name__ == "__main__":

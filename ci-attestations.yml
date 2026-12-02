@@ -1,0 +1,32 @@
+# prooft attestation policy (forge-ci/prooft, GATE-010 format).
+#
+# `./push` runs `python -m slim.attest` locally on a clean, committed HEAD and
+# stamps the commit message with one `Ci-Attestation:` trailer per passing gate.
+# Rust crates (slim/unpack) pair with `soldr lint` porcelain output; Python and
+# TypeScript gates run the repo's health/lint/unit/typecheck suites.
+#
+# Hosted CI reads THIS FILE FROM THE PR BASE (a PR cannot loosen it) through
+# hash-pinned prooft==0.2.0. Only same-repo `pull_request` runs consult it;
+# pushes to main, tags, releases, forks, or PRs touching this file / .github/
+# always run every job remotely.
+version: 1
+mode: shadow
+lanes:
+  python-check:
+    inputs: ["slim/**/*.py", "hermes_cli/**/*.py", "gateway/**/*.py", "agent/**/*.py", "tools/**/*.py", "pm/**/*.py", "scripts/**", "pyproject.toml", "uv.lock", "ci-attestations.yml"]
+  slim-unit:
+    inputs: ["slim/**", "pm/lock.json", "pyproject.toml", "uv.lock", "ci-attestations.yml"]
+  rust-unpack:
+    inputs: ["slim/unpack/**", "ci-attestations.yml"]
+  desktop-types:
+    inputs: ["apps/desktop/**", "apps/shared/**", "package.json", "package-lock.json", "ci-attestations.yml"]
+gates:
+  python/all/check: {lane: python-check}
+  python/all/test: {lane: slim-unit}
+  rust/all/fmt: {lane: rust-unpack}
+  rust/x86_64-unknown-linux-gnu/clippy: {lane: rust-unpack}
+  rust/x86_64-unknown-linux-gnu/test: {lane: rust-unpack}
+  general/all/types: {lane: desktop-types}
+jobs:
+  slim-bundle.yml:unit: [python/all/test, rust/all/fmt, rust/x86_64-unknown-linux-gnu/clippy, rust/x86_64-unknown-linux-gnu/test]
+  slim-bundle.yml:checks: [python/all/check, general/all/types]
