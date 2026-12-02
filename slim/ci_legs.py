@@ -93,24 +93,33 @@ def _matrix():
     return 0
 
 
+def format_report(report):
+    lines = ["## Bundle & verify legs", ""]
+    for name in report["not_acquired"]:
+        kind = "verify miss" if name.startswith("verify (") else "runner not acquired"
+        lines.append(f"- VERIFY MISS (GitHub capacity, no step ran): {name}" if kind == "verify miss"
+                     else f"- RUNNER NOT ACQUIRED (GitHub capacity, no step ran): {name}")
+    lines += [f"- superseded before start: {n}" for n in report["superseded"]]
+    lines += [f"- BUILD FAILURE: {n}" for n in report["failed"]]
+    if not any(report.values()):
+        lines.append("- every leg ran and passed")
+    return lines
+
+
 def _report():
     repo, run = os.environ["GH_REPO"], os.environ["RUN_ID"]
     jobs = [j for j in _gh(f"repos/{repo}/actions/runs/{run}/jobs?per_page=100", ".jobs[] | tojson")
-            if j["name"].startswith("bundle (")]
+            if j["name"].startswith(("bundle (", "verify ("))]
     annotations = {}
     for j in jobs:
         if j.get("conclusion") == "cancelled":
             annotations[j["name"]] = _gh(f"repos/{repo}/check-runs/{j['id']}/annotations", ".[].message | tojson")
     report = classify(jobs, annotations)
-    lines = ["## Bundle legs", ""]
     for name in report["not_acquired"]:
-        print(f"::warning title=Runner not acquired::{name} never got a GitHub-hosted runner "
+        label = "Verify miss (runner not acquired)" if name.startswith("verify (") else "Runner not acquired"
+        print(f"::warning title={label}::{name} never got a GitHub-hosted runner "
               "(cancelled with zero steps). This is GitHub capacity, not a build failure.")
-        lines.append(f"- RUNNER NOT ACQUIRED (GitHub capacity, no step ran): {name}")
-    lines += [f"- superseded before start: {n}" for n in report["superseded"]]
-    lines += [f"- BUILD FAILURE: {n}" for n in report["failed"]]
-    if not any(report.values()):
-        lines.append("- every leg ran and passed")
+    lines = format_report(report)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
