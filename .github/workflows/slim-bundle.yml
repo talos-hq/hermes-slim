@@ -847,12 +847,62 @@ jobs:
             (cd "$smoke" && sha256sum zstd-win32-x64.exe > zstd-win32-x64.exe.sha256)
             archive="$smoke/$(basename "$archive")"
           fi
-          ${{ steps.py.outputs.bin }} slim/smoke_test.py "$archive"
+          ${{ steps.py.outputs.bin }} slim/smoke_test.py "$archive" --record-imports "$RUNNER_TEMP/imports-${{ matrix.target }}.txt"
       - uses: actions/upload-artifact@v4
         with:
           name: hermes-slim-${{ matrix.target }}
           path: dist/
           retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imports-${{ matrix.target }}
+          path: ${{ runner.temp }}/imports-${{ matrix.target }}.txt
+          retention-days: 3
+          if-no-files-found: ignore
+
+  # Temporary cross-vs-native parity gate (#131): during the single-Linux switch-over,
+  # cross-build darwin-arm64 and win32-x64 on Linux and diff them against the native
+  # bundle artifacts. Fails on any file difference outside slim/parity_diff.py's allowlist.
+  parity-gate:
+    if: github.event_name != 'pull_request' && needs.bundle.result == 'success'
+    needs: [bundle]
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Fetch hermes-slim/wheels
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/wheels"
+          gh release download latest -R hermes-slim/wheels -D "$RUNNER_TEMP/wheels" --pattern '*.whl' || echo "no extra wheels"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hermes-slim-darwin-arm64
+          path: ${{ runner.temp }}/native/darwin-arm64
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hermes-slim-win32-x64
+          path: ${{ runner.temp }}/native/win32-x64
+      - name: Cross-build and diff against native bundles
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          host_work="$RUNNER_TEMP/cross-host"
+          for target in darwin-arm64 win32-x64; do
+            native_archive="$(ls "$RUNNER_TEMP/native/$target"/hermes-slim-*-"$target".tar.zst 2>/dev/null | head -n 1 || true)"
+            if [ -z "$native_archive" ]; then
+              echo "::warning::native artifact for $target unavailable; skipping parity diff"
+              continue
+            fi
+            work="$RUNNER_TEMP/cross-$target"
+            out="$RUNNER_TEMP/cross-out-$target"
+            python3 slim/build_bundle.py --target "$target" --wheels "$RUNNER_TEMP/wheels" \
+              --work "$work" --host-work "$host_work" --out "$out"
+            cross_archive="$(ls "$out"/hermes-slim-*-"$target".tar.zst | head -n 1)"
+            python3 slim/parity_diff.py "$native_archive" "$cross_archive"
+          done
 
   bundle-report:
     if: always() && needs.legs.result == 'success'
