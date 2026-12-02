@@ -22,6 +22,7 @@ import sys
 DEFAULT_ARM_IMAGE = "macos-26"
 OPT_IN_LABEL = "ci:bundle-macos"
 NOT_ACQUIRED = "not acquired by Runner"
+DELL_LINUX_X64_RUNNER = ["self-hosted", "dell-jw22zc3"]
 
 LEGS = (
     {"target": "win32-x64", "os": "windows-latest"},
@@ -34,10 +35,17 @@ LEGS = (
 )
 
 
-def select_legs(event, labels, arm_image):
+def select_legs(event, labels, arm_image, *, use_dell_linux=False):
     """Return (legs, skipped). Unlabelled PRs skip darwin-arm64, and the reason is returned."""
     image = arm_image or DEFAULT_ARM_IMAGE
-    legs = [dict(leg, os=image) if leg["target"] == "darwin-arm64" else dict(leg) for leg in LEGS]
+    legs = []
+    for leg in LEGS:
+        entry = dict(leg)
+        if entry["target"] == "darwin-arm64":
+            entry["os"] = image
+        elif entry["target"] == "linux-x64" and use_dell_linux:
+            entry["os"] = list(DELL_LINUX_X64_RUNNER)
+        legs.append(entry)
     if event == "pull_request" and OPT_IN_LABEL not in labels:
         reason = (f"darwin-arm64 not built on this PR: GitHub's macOS arm64 pool often cancels "
                   f"jobs without assigning a runner. Add the {OPT_IN_LABEL} label to build it.")
@@ -72,7 +80,11 @@ def _gh(path, jq):
 
 def _matrix():
     labels = [x for x in os.environ.get("LABELS", "").split(",") if x]
-    legs, skipped = select_legs(os.environ.get("EVENT", ""), labels, os.environ.get("ARM_IMAGE", ""))
+    use_dell = os.environ.get("USE_DELL_LINUX", "").lower() in ("1", "true", "yes")
+    legs, skipped = select_legs(
+        os.environ.get("EVENT", ""), labels, os.environ.get("ARM_IMAGE", ""),
+        use_dell_linux=use_dell,
+    )
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         out.write("include=" + json.dumps(legs) + "\n")
     for leg in skipped:

@@ -44,6 +44,12 @@ class LegTests(unittest.TestCase):
         legs, _ = c.select_legs("workflow_dispatch", [], "macos-26")
         self.assertEqual(self.targets(legs)["darwin-arm64"], "macos-26")
 
+    def test_dell_linux_runner_selection_for_same_repo_runs(self):
+        hosted, _ = c.select_legs("pull_request", [], "", use_dell_linux=False)
+        self.assertEqual(self.targets(hosted)["linux-x64"], "ubuntu-latest")
+        dell, _ = c.select_legs("pull_request", [], "", use_dell_linux=True)
+        self.assertEqual(self.targets(dell)["linux-x64"], c.DELL_LINUX_X64_RUNNER)
+
 
 class ClassifyTests(unittest.TestCase):
     def test_zero_step_not_acquired_cancel_is_capacity_not_failure(self):
