@@ -531,13 +531,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p wheels
-          gh release download latest -R hermes-slim/wheels -D wheels --pattern '*.whl' || echo "no extra wheels"
-          ls -l wheels
+          mkdir -p "$RUNNER_TEMP/wheels"
+          gh release download latest -R hermes-slim/wheels -D "$RUNNER_TEMP/wheels" --pattern '*.whl' || echo "no extra wheels"
+          ls -l "$RUNNER_TEMP/wheels"
       - name: Stage bundle
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          ${{ steps.py.outputs.bin }} slim/build_bundle.py --target ${{ matrix.target }} --wheels wheels --work "$RUNNER_TEMP/hs-work" --stage-only
+          ${{ steps.py.outputs.bin }} slim/build_bundle.py --target ${{ matrix.target }} --wheels "$RUNNER_TEMP/wheels" --work "$RUNNER_TEMP/hs-work" --stage-only
       # Built before signing so the macOS helper is signed and notarized with the bundle.
       - name: Standalone zstd for clients without one
         if: matrix.target == 'linux-x64-musl' || startsWith(matrix.target, 'darwin-')
