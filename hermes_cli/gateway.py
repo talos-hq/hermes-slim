@@ -20,7 +20,7 @@ import textwrap
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from hermes_cli import gateway_service_owner, setup_platforms
+from hermes_cli import gateway_service_owner, gateway_service_unit_owner, setup_platforms
 
 # UV's bundled Python ships a minimal PATH; ensure launchctl/systemctl are discoverable.
 if os.name == "posix":
@@ -5311,7 +5311,7 @@ def _cmd_stop(args):
     # Under s6 a bare pkill is seen as a crash and restarted; go through the supervisor.
     if stop_all and _dispatch_all_via_service_manager_if_s6("stop"):
         return
-    if not stop_all and _dispatch_via_service_manager_if_s6("stop"):
+    if not stop_all and (_dispatch_via_service_manager_if_s6("stop") or gateway_service_unit_owner.route_to_owner_unit("stop")):
         return
 
     if stop_all:
@@ -5426,7 +5426,7 @@ def _cmd_restart(args):
     refuse_while_sessions_live("restart", args)
     if restart_all and _dispatch_all_via_service_manager_if_s6("restart"):
         return
-    if not restart_all and _dispatch_via_service_manager_if_s6("restart"):
+    if not restart_all and (_dispatch_via_service_manager_if_s6("restart") or gateway_service_unit_owner.route_to_owner_unit("restart")):
         return
     if restart_all:
         _restart_all(system, getattr(args, "detach", False))
