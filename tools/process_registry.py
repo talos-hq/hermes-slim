@@ -35,6 +35,14 @@ from hermes_cli.config import get_hermes_home
 from tools.process_registry_notifications import (
     format_process_notification, heartbeat_output_tail, is_child_process_notification, should_surface_notification)
 from tools.process_registry_checkpoint import ProcessCheckpointMixin
+from tools.process_registry_memory import (
+    DEFAULT_WORKER_MEMORY_MAX_BYTES as _DEFAULT_WORKER_MEMORY_MAX_BYTES,
+    MIN_WORKER_MEMORY_MAX_BYTES as _MIN_WORKER_MEMORY_MAX_BYTES,
+    RUST_BUILD_MEMORY_MAX_CAP_BYTES as _RUST_BUILD_MEMORY_MAX_CAP_BYTES,
+    WORKER_MEMORY_MAX_CAP_BYTES as _WORKER_MEMORY_MAX_CAP_BYTES,
+    is_rust_build_command as _is_rust_build_command,
+    worker_memory_max_bytes as _worker_memory_max_bytes_for,
+)
 from tools.process_registry_output_log import ProcessOutputLogMixin, open_output_log, record_exit_command, worker_output_log
 from tools.process_registry_ownership import ProcessOwnershipMixin
 from tools.process_registry_termination import ProcessTerminationMixin
@@ -118,63 +126,18 @@ _SYSTEMD_SCOPE_PROBE_TTL_SECONDS = 60.0
 # systemd >= 254 expands ``$$``/``${X}`` in a ``--scope`` command line itself unless told not to;
 # older systemd-run rejects the option (and never expanded there), so the probe drops it on rejection.
 _SYSTEMD_RUN_NO_EXPAND = True
-_MIN_WORKER_MEMORY_MAX_BYTES = 64 * 1024 * 1024
-_DEFAULT_WORKER_MEMORY_MAX_BYTES = 1024 * 1024 * 1024
-_WORKER_MEMORY_MAX_CAP_BYTES = 4 * 1024 * 1024 * 1024
 
 
-def _worker_memory_max_bytes() -> int:
-    """Finite per-worker cgroup limit that can never widen host risk.
-    ``TERMINAL_LOCAL_MEMORY_MAX_MB`` is honored only when it *tightens* the safe
-    bound (min of the gateway's cgroup-v2 ``memory.max`` and half of physical RAM,
-    capped at 4 GiB), so an oversized override cannot exceed the enclosing slice.
+def _worker_memory_max_bytes(command: Any = None) -> int:
+    """Per-worker cgroup ``MemoryMax`` for *command*, in bytes.
 
-    The proposed local-memory-guard environment override is honored when it tightens the safe bound, so this
-    isolation composes with PR #57121 instead of inventing a second knob.
+    Thin facade: the policy (default cap vs. the larger Rust-build cap, the
+    enclosing-cgroup and half-of-RAM bounds, the tightening-only env override)
+    lives in :mod:`tools.process_registry_memory`, because a rustc compile that
+    needs more than the 4 GiB default was being OOM-killed by its own scope on a
+    host with plenty of free RAM.
     """
-    override_bound: Optional[int] = None
-    override = os.getenv("TERMINAL_LOCAL_MEMORY_MAX_MB", "").strip()
-    if override:
-        try:
-            parsed = int(override) * 1024 * 1024
-        except ValueError:
-            parsed = -1
-        if parsed >= _MIN_WORKER_MEMORY_MAX_BYTES:
-            override_bound = parsed
-        else:
-            logger.warning(
-                "Ignoring invalid TERMINAL_LOCAL_MEMORY_MAX_MB=%r; "
-                "expected an integer representing at least %d MiB",
-                override, _MIN_WORKER_MEMORY_MAX_BYTES // (1024 * 1024))
-    candidates: list[int] = []
-    try:
-        for line in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
-            if line.startswith("0::"):
-                relative = line.partition("::")[2].lstrip("/")
-                raw_limit = (
-                    Path("/sys/fs/cgroup") / relative / "memory.max"
-                ).read_text(encoding="utf-8-sig").strip()
-                if raw_limit.isdigit():
-                    cgroup_limit = int(raw_limit)
-                    if cgroup_limit >= _MIN_WORKER_MEMORY_MAX_BYTES:
-                        candidates.append(cgroup_limit)
-                break
-    except (OSError, ValueError):
-        pass
-
-    try:
-        physical_bytes = int(os.sysconf("SC_PHYS_PAGES")) * int(
-            os.sysconf("SC_PAGE_SIZE")
-        )
-        physical_bound = min(
-            _WORKER_MEMORY_MAX_CAP_BYTES,
-            max(_MIN_WORKER_MEMORY_MAX_BYTES, physical_bytes // 2),
-        )
-        candidates.append(physical_bound)
-    except (OSError, ValueError, TypeError):
-        pass
-    safe_bound = min(candidates) if candidates else _DEFAULT_WORKER_MEMORY_MAX_BYTES
-    return min(override_bound, safe_bound) if override_bound else safe_bound
+    return _worker_memory_max_bytes_for(command)
 
 
 def _systemd_scope_argv(binary: str, unit_name: str, *argv: str) -> list[str]:
@@ -186,7 +149,9 @@ def _systemd_scope_argv(binary: str, unit_name: str, *argv: str) -> list[str]:
     return [
         binary, "--user", "--scope", "--quiet", *no_expand, "--unit", unit_name, "--collect",
         "--property", "MemoryAccounting=yes",
-        "--property", f"MemoryMax={_worker_memory_max_bytes()}",
+        # The cap depends on what the worker will run: a rustc/cargo compile gets
+        # the larger Rust-build cap, everything else the 4 GiB default.
+        "--property", f"MemoryMax={_worker_memory_max_bytes(argv)}",
         "--", *argv,
     ]
 
