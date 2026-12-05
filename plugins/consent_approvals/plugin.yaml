@@ -1,0 +1,4 @@
+name: consent_approvals
+version: "0.1.0"
+description: "Gateway half of consent-gated sudo (the hermes-sudo-consent skill): announces each pending <HERMES_HOME>/consent/<id>.json request to the approver named in /etc/hermes-consent/config.json as a Telegram card, and records the approver's tap as <id>.approved / <id>.denied carrying the callback's real update_id and message_id. Inert without that root config."
+author: "Zach Vorhies (salvaged from zackees/hermes-agent#3)"
