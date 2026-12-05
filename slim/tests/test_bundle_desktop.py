@@ -6,6 +6,7 @@ to the bundle's own runtime so `hermes desktop` and `hermes webapp` work after i
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -90,6 +91,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             _stage_app_like_build_bundle(app)
             env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
             env.update(PYTHONPATH=str(app), HERMES_SLIM="1", HERMES_HOME=str(root / "home"))
+            self._skip_without_runtime_deps(app, env)
             # --skip-build avoids downloading npm/Electron in this unit test, while still exercising
             # cmd_gui's source discovery gate before the skip-build check.
             proc = subprocess.run(
@@ -99,6 +101,22 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             combined = proc.stdout + proc.stderr
             self.assertNotIn("Desktop GUI source not found", combined)
             self.assertIn("no packaged desktop app was found", combined)
+
+    def _skip_without_runtime_deps(self, app: Path, env: dict) -> None:
+        """slim/tests run on a bare runner python; the CLI's third-party deps ship in the bundle.
+
+        Skip only when the missing module is third-party; a missing first-party module is a
+        staging regression and must fail.
+        """
+        probe = subprocess.run(
+            [sys.executable, "-c", "import hermes_cli.main"],
+            env=env, capture_output=True, text=True, timeout=60, check=False,
+        )
+        if probe.returncode == 0:
+            return
+        missing = re.search(r"No module named '([^'.]+)", probe.stderr)
+        if missing and not (app / missing.group(1)).exists() and not (app / f"{missing.group(1)}.py").exists():
+            self.skipTest(f"{sys.executable} lacks Hermes runtime dependency {missing.group(1)!r}")
 
     def test_launchers_bind_desktop_backend_to_slim_bundle(self):
         with tempfile.TemporaryDirectory(prefix="hs-desktop-launcher-") as tmp:

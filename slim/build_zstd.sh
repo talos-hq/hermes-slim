@@ -65,9 +65,13 @@ build_with_soldr() {
   src="$work/src-$target"
   mkdir -p "$src"
   tar -xzf "$work/zstd.tar.gz" -C "$src"
+  # win32: the MSVC-target headers declare SSE2 intrinsics as external functions, so zstd's
+  # SSE2 copy path leaves _mm_loadu_si128/_mm_storeu_si128 undefined at lld-link time (#213).
+  # ZSTD_NO_INTRINSICS selects zstd's scalar path; decompressor speed is irrelevant here.
+  moreflags=""
   case "$target" in
     linux-*) ldflags="-static"; ext="" ;;
-    win32-*) ldflags=""; ext=".exe" ;;
+    win32-*) ldflags=""; ext=".exe"; moreflags="-DZSTD_NO_INTRINSICS" ;;
     darwin-*) ldflags=""; ext="" ;;
   esac
   # Wrapper script so `make` passes a single CC token without word-splitting flags.
@@ -78,7 +82,7 @@ exec soldr cc --target "$triple" "\$@"
 EOF
   chmod +x "$cc_wrap"
   make -C "$src/zstd-$version/programs" -j"$jobs" zstd-decompress \
-    CC="$cc_wrap" LDFLAGS="$ldflags" EXT="$ext" \
+    CC="$cc_wrap" LDFLAGS="$ldflags" EXT="$ext" MOREFLAGS="$moreflags" \
     HAVE_ZLIB=0 HAVE_LZMA=0 HAVE_LZ4=0 >/dev/null
   built="$src/zstd-$version/programs/zstd-decompress$ext"
   [ -f "$built" ] || built="$src/zstd-$version/programs/zstd-decompress"
