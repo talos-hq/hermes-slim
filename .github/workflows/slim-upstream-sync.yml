@@ -1,10 +1,18 @@
 name: slim-upstream-sync
 
-# Mirror NousResearch/hermes-agent@main onto our `upstream` branch, then open
-# (or refresh) a PR merging `upstream` into `main`. slim-bundle runs on that PR.
+# Open (or report on) a PR merging NousResearch/hermes-agent@main into main.
 #
-# Needs secret SYNC_TOKEN: a token with `repo` + `workflow` scope. GITHUB_TOKEN
-# cannot push commits that touch .github/workflows, and upstream's do.
+# This repo is a fork of NousResearch/hermes-agent, so the PR head is the
+# parent's branch itself (`NousResearch:main`): nothing is pushed here, and the
+# default GITHUB_TOKEN is enough. A PAT would only be needed to push upstream's
+# .github/workflows changes into this repo, which this design avoids.
+#
+# A PR opened by GITHUB_TOKEN does not trigger pull_request workflows, and main
+# usually conflicts with upstream. So the PR is the signal, not the vehicle:
+# whoever lands the sync merges `nous/main` into a branch of this repo, resolves
+# the conflicts listed in the job summary, and opens that PR from their own
+# account (which runs slim-bundle). Merge with a merge commit, not squash, so
+# the next sync stays incremental.
 
 on:
   schedule:
@@ -12,7 +20,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
 
 jobs:
@@ -21,22 +29,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: upstream
+          ref: main
           fetch-depth: 0
-          token: ${{ secrets.SYNC_TOKEN }}
-      - name: Fast-forward upstream
+      - name: Open or refresh the sync PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
         run: |
           git remote add nous https://github.com/NousResearch/hermes-agent
           git fetch --quiet nous main
-          git merge --ff-only nous/main
-          git push origin HEAD:upstream
-      - name: Open sync PR
-        env:
-          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
-        run: |
-          git fetch --quiet origin main
-          if [ "$(git rev-list --count origin/main..HEAD)" = 0 ]; then echo "main is up to date"; exit 0; fi
-          if [ -z "$(gh pr list --head upstream --base main --json number --jq '.[0].number')" ]; then
-            gh pr create --head upstream --base main --title "Sync upstream $(date -u +%F)" \
-              --body "Merges NousResearch/hermes-agent@main ($(git rev-parse --short HEAD)) into main. Merge with a merge commit, not squash, so the next sync stays incremental."
+          behind=$(git rev-list --count HEAD..nous/main)
+          if [ "$behind" = 0 ]; then echo "main is up to date with nous/main"; exit 0; fi
+          short=$(git rev-parse --short nous/main)
+          conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD nous/main | tail -n +2 || true)
+          {
+            echo "## nous/main ($short) is $behind commits ahead of main"
+            if [ -n "$conflicts" ]; then
+              echo "Conflicting files ($(echo "$conflicts" | wc -l)):"
+              echo '```'; echo "$conflicts"; echo '```'
+            else
+              echo "Merges cleanly."
+            fi
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          pr=$(gh api "repos/$REPO/pulls?state=open&base=main&head=NousResearch:main" --jq '.[0].number // empty')
+          if [ -z "$pr" ]; then
+            pr=$(gh api "repos/$REPO/pulls" -f head=NousResearch:main -f base=main \
+              -f title="Sync upstream nous/main" \
+              -f body="Tracks NousResearch/hermes-agent@main against main; the head moves with upstream. Opened by slim-upstream-sync, whose job summary lists conflicting files. To land it: merge \`nous/main\` into a branch here, resolve conflicts, open that PR from your account so slim-bundle runs, and merge with a merge commit." \
+              --jq .number)
+            echo "Opened #$pr"
+          else
+            echo "Sync PR #$pr already open (its head follows nous/main)"
           fi
