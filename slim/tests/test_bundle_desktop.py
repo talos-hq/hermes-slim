@@ -120,7 +120,8 @@ class BundleDesktopInclusionTests(unittest.TestCase):
 
     def test_launchers_bind_desktop_backend_to_slim_bundle(self):
         with tempfile.TemporaryDirectory(prefix="hs-desktop-launcher-") as tmp:
-            bundle = Path(tmp) / "hermes-slim"
+            # Resolve up front: macOS tmp is /var -> /private/var and the launcher keeps the path it was run by.
+            bundle = Path(tmp).resolve() / "hermes-slim"
             (bundle / "python" / "bin").mkdir(parents=True)
             (bundle / "app").mkdir(parents=True)
             build_bundle.write_launchers(bundle, windows=False)
