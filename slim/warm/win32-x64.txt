@@ -177,8 +177,6 @@ app/cron/scheduler_authority.py
 app/cron/scheduler_provider.py
 app/cron/scheduler_thread.py
 app/cron/scheduler_worktree_maintenance.py
-app/gateway/push_delivery.py
-app/gateway/push_store.py
 app/gateway/run_delivery_queue_watch.py
 app/gateway/run_housekeeping_disk.py
 app/gateway/runtime_bootstrap_windows.py
@@ -186,7 +184,6 @@ app/gateway/status_served.py
 app/hermes_cli/_install_repair.py
 app/hermes_cli/backend_retirement.py
 app/hermes_cli/browser_credential.py
-app/hermes_cli/connector_tokens.py
 app/hermes_cli/dashboard_auth/audit.py
 app/hermes_cli/dashboard_auth/body_limit.py
 app/hermes_cli/dashboard_auth/cookies.py
@@ -233,7 +230,6 @@ app/hermes_cli/plugins_provenance.py
 app/hermes_cli/plugins_updates.py
 app/hermes_cli/prune_advisor.py
 app/hermes_cli/pty_session.py
-app/hermes_cli/push_rate_limit.py
 app/hermes_cli/session_listing.py
 app/hermes_cli/setup_hidden_env.py
 app/hermes_cli/staged_uploads.py
@@ -266,8 +262,6 @@ app/hermes_cli/web_routers/models.py
 app/hermes_cli/web_routers/oauth.py
 app/hermes_cli/web_routers/ops.py
 app/hermes_cli/web_routers/profiles.py
-app/hermes_cli/web_routers/push.py
-app/hermes_cli/web_routers/push_contract.py
 app/hermes_cli/web_routers/sessions.py
 app/hermes_cli/web_routers/shared_metrics.py
 app/hermes_cli/web_routers/skills.py
@@ -297,7 +291,6 @@ app/hermes_cli/web_server_session_token.py
 app/hermes_cli/web_server_sessions.py
 app/hermes_cli/web_server_static_assets.py
 app/hermes_cli/web_server_surface.py
-app/hermes_cli/web_server_talos_messaging.py
 app/hermes_cli/web_session_sockets.py
 app/hermes_cli/web_upload_limit.py
 app/hermes_cli/web_whatsapp_session.py
