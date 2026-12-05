@@ -27,17 +27,16 @@ jobs:
   sync:
     runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          fetch-depth: 0
       - name: Open or refresh the sync PR
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          git remote add nous https://github.com/NousResearch/hermes-agent
-          git fetch --quiet nous main
+          # Only the two branches: a full checkout fetches every branch and tag here.
+          git init --quiet sync && cd sync
+          git fetch --quiet "https://github.com/$REPO" main
+          git checkout --quiet --detach FETCH_HEAD
+          git fetch --quiet https://github.com/NousResearch/hermes-agent main:refs/remotes/nous/main
           behind=$(git rev-list --count HEAD..nous/main)
           if [ "$behind" = 0 ]; then echo "main is up to date with nous/main"; exit 0; fi
           short=$(git rev-parse --short nous/main)
