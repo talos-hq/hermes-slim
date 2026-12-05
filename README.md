@@ -1,3 +1,26 @@
+<div align="center">
+
+<a href="https://hermes-slim.com"><img src="https://raw.githubusercontent.com/talos-hq/hermes-slim.com/HEAD/assets/icon-512.jpg" alt="Hermes Slim" width="160"></a>
+
+# [Hermes Slim](https://hermes-slim.com)
+
+**A slim fork of Hermes Agent by Nous Research, with our fixes on top and upstream merged in.**
+
+</div>
+
+```bash
+git clone https://github.com/talos-hq/hermes-slim && cd hermes-slim && source ./activate
+```
+
+`source ./activate` sets up a pinned uv, Python and the locked dependencies (hash-checked against `uv.lock`), then puts `hermes` on your PATH inside the checkout; `deactivate` undoes it. Fish and PowerShell use `activate.fish` and `activate.ps1`. Installers: [hermes-slim.com](https://hermes-slim.com).
+
+> [!NOTE]
+> The **Quick Install** below is upstream's: `hermes-agent.nousresearch.com/install.sh` installs upstream Hermes Agent, not this fork.
+
+<sub>The Hermes Slim header ends here. The upstream Hermes Agent README follows unchanged.</sub>
+
+---
+
 <p align="center">
   <img src="assets/banner.png" alt="Hermes Agent" width="100%">
 </p>
