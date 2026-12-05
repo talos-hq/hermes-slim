@@ -56,6 +56,9 @@ class MacosPkgLinuxTests(unittest.TestCase):
             self.assertTrue(out.is_file())
 
             toc, heap = _read_xar_toc(out)
+            # rcodesign (apple-xar) rejects a TOC without these required elements.
+            self.assertRegex(toc.findtext("toc/creation-time") or "", r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+            self.assertIsNotNone(toc.find("toc/checksum"))
             names = [f.findtext("name") for f in toc.findall(".//file")]
             self.assertIn("Distribution", names)
             self.assertIn("conclusion.txt", names)

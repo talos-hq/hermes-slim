@@ -24,6 +24,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 import zlib
 from pathlib import Path
@@ -133,6 +134,8 @@ def _write_xar(tree: list[dict[str, object]], out_path: Path) -> None:
     toc_xml = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<xar><toc>'
+        # rcodesign's apple-xar parser requires creation-time; fixed for reproducible output.
+        f'<creation-time>{time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(DEFAULT_MTIME))}</creation-time>'
         '<checksum style="sha1"><offset>0</offset><size>20</size></checksum>'
         f'{files_xml}'
         '</toc></xar>\n'
