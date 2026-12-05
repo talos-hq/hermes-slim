@@ -9,7 +9,7 @@
 - [x] `slim/smoke_test.py` end-to-end client test
 - [x] Unit tests (`slim/tests`)
 - [x] `slim-bundle.yml`: build + smoke on win32-x64, darwin-x64, darwin-arm64, linux-x64-musl; release on `v*` tags
-- [x] `slim-upstream-sync.yml`: daily `NousResearch:main` → `main` sync PR (GITHUB_TOKEN only, no `SYNC_TOKEN`)
+- [x] `slim-upstream-sync.yml`: daily `NousResearch:main` vs `main` status comment on the "Upstream sync status" issue (GITHUB_TOKEN only, no `SYNC_TOKEN`, no PR)
 - [x] `install.sh` / `install.ps1` client installers
 - [x] Green CI on all four targets (PR #1)
 - [x] Disable upstream's own workflows in the fork (57 disabled via the Actions API)

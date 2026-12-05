@@ -9,7 +9,7 @@ Telegram bot provisioning comes in a later phase.
 ## Repos (org: github.com/hermes-slim)
 - `talos-hq/hermes-slim` — fork of `NousResearch/hermes-agent`.
   - `upstream` branch: old mirror of `NousResearch/hermes-agent@main`, no longer
-    updated (the sync PR uses `NousResearch:main` directly). Never edited.
+    updated (the sync job compares against `NousResearch:main` directly). Never edited.
   - `main` branch: `upstream` + our patches. All our code lives under `slim/`
     and `.github/workflows/slim-*.yml`; upstream files are touched only by small,
     clearly marked hooks to keep merges trivial.
@@ -138,12 +138,14 @@ touch points, 5 lines total:
 `nous.guest: false` in config disables the Nous free-tier fallback.
 
 ## Upstream sync
-`slim-upstream-sync.yml` (scheduled + manual) opens a PR whose head is
-`NousResearch:main` itself (this repo is its fork), using only `GITHUB_TOKEN`,
-and lists the conflicting files in its job summary. A `GITHUB_TOKEN` PR runs no
-workflows, so the sync lands through a branch here that merges `nous/main`,
-resolves conflicts and is opened from a person's account (the bundle matrix
-runs on that PR); merge with a merge commit. The `upstream` branch is no longer
+`slim-upstream-sync.yml` (scheduled + manual), using only `GITHUB_TOKEN`
+(`contents: read`, `issues: write`), reports how many commits `nous/main` is
+ahead of `main` and which files a merge would conflict on, with a link to the
+run. It edits one comment in place on the open issue titled "Upstream sync
+status" (created if missing) rather than posting daily; org policy forbids
+Actions from opening PRs. The sync lands through a branch here that merges
+`nous/main`, resolves conflicts and is opened from a person's account (the
+bundle matrix runs on that PR); merge with a merge commit. The `upstream` branch is no longer
 updated.
 Upstream's own workflows are disabled in this fork via the Actions API
 (`gh workflow disable`), which survives merges without editing their files.

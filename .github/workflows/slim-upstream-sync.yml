@@ -1,18 +1,14 @@
 name: slim-upstream-sync
 
-# Open (or report on) a PR merging NousResearch/hermes-agent@main into main.
+# Report how far main trails NousResearch/hermes-agent@main.
 #
-# This repo is a fork of NousResearch/hermes-agent, so the PR head is the
-# parent's branch itself (`NousResearch:main`): nothing is pushed here, and the
-# default GITHUB_TOKEN is enough. A PAT would only be needed to push upstream's
-# .github/workflows changes into this repo, which this design avoids.
-#
-# A PR opened by GITHUB_TOKEN does not trigger pull_request workflows, and main
-# usually conflicts with upstream. So the PR is the signal, not the vehicle:
-# whoever lands the sync merges `nous/main` into a branch of this repo, resolves
-# the conflicts listed in the job summary, and opens that PR from their own
-# account (which runs slim-bundle). Merge with a merge commit, not squash, so
-# the next sync stays incremental.
+# The default GITHUB_TOKEN is enough: nothing is pushed and no PR is opened
+# (org policy forbids Actions from creating PRs). The status lands in one
+# comment on a single tracking issue, edited in place on every run so the
+# daily schedule does not spam. Whoever lands the sync merges `nous/main` into
+# a branch of this repo, resolves the conflicts listed in that comment, and
+# opens the PR from their own account (which runs slim-bundle). Merge with a
+# merge commit, not squash, so the next sync stays incremental.
 
 on:
   schedule:
@@ -21,16 +17,19 @@ on:
 
 permissions:
   contents: read
-  pull-requests: write
+  issues: write
 
 jobs:
   sync:
     runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
     steps:
-      - name: Open or refresh the sync PR
+      - name: Report upstream sync status on the tracking issue
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          TITLE: Upstream sync status
+          MARKER: "<!-- slim-upstream-sync -->"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           # Only the two branches: a full checkout fetches every branch and tag here.
           git init --quiet sync && cd sync
@@ -38,25 +37,40 @@ jobs:
           git checkout --quiet --detach FETCH_HEAD
           git fetch --quiet https://github.com/NousResearch/hermes-agent main:refs/remotes/nous/main
           behind=$(git rev-list --count HEAD..nous/main)
-          if [ "$behind" = 0 ]; then echo "main is up to date with nous/main"; exit 0; fi
           short=$(git rev-parse --short nous/main)
           conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD nous/main | tail -n +2 || true)
           {
-            echo "## nous/main ($short) is $behind commits ahead of main"
-            if [ -n "$conflicts" ]; then
-              echo "Conflicting files ($(echo "$conflicts" | wc -l)):"
-              echo '```'; echo "$conflicts"; echo '```'
+            echo "$MARKER"
+            if [ "$behind" = 0 ]; then
+              echo "## main is up to date with nous/main ($short)"
             else
-              echo "Merges cleanly."
+              echo "## nous/main ($short) is $behind commits ahead of main"
+              if [ -n "$conflicts" ]; then
+                echo "Conflicting files ($(echo "$conflicts" | wc -l)):"
+                echo '```'; echo "$conflicts"; echo '```'
+              else
+                echo "Merges cleanly."
+              fi
             fi
-          } | tee -a "$GITHUB_STEP_SUMMARY"
-          pr=$(gh api "repos/$REPO/pulls?state=open&base=main&head=NousResearch:main" --jq '.[0].number // empty')
-          if [ -z "$pr" ]; then
-            pr=$(gh api "repos/$REPO/pulls" -f head=NousResearch:main -f base=main \
-              -f title="Sync upstream nous/main" \
-              -f body="Tracks NousResearch/hermes-agent@main against main; the head moves with upstream. Opened by slim-upstream-sync, whose job summary lists conflicting files. To land it: merge \`nous/main\` into a branch here, resolve conflicts, open that PR from your account so slim-bundle runs, and merge with a merge commit." \
-              --jq .number)
-            echo "Opened #$pr"
+            echo
+            echo "Updated $(date -u +%Y-%m-%dT%H:%MZ) by [this run]($RUN_URL)."
+          } > report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+
+          issue=$(gh issue list -R "$REPO" --state open --search "\"$TITLE\" in:title" \
+            --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -z "$issue" ]; then
+            issue=$(gh issue create -R "$REPO" --title "$TITLE" \
+              --body "Tracks main against NousResearch/hermes-agent@main. slim-upstream-sync edits one comment here daily." \
+              | grep -o '[0-9]*$')
+            echo "Opened tracking issue #$issue"
+          fi
+          comment=$(gh api --paginate "repos/$REPO/issues/$issue/comments" \
+            --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))))[0].id // empty" | head -n1)
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment" -F body=@report.md --silent
+            echo "Updated comment $comment on #$issue"
           else
-            echo "Sync PR #$pr already open (its head follows nous/main)"
+            gh api "repos/$REPO/issues/$issue/comments" -F body=@report.md --silent
+            echo "Commented on #$issue"
           fi
