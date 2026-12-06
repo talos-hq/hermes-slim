@@ -81,12 +81,3 @@ def rotate(credential: str, *, home=None) -> dict[str, int]:
     finally:
         if scope is not None:
             reset_hermes_home_override(scope)
-
-
-def _revoke_connectors():
-    # Offline sign-out also reaches this hook, before any push router has been loaded.
-    from hermes_cli.connector_tokens import revoke_all
-    return revoke_all()
-
-
-on_rotate('talos-connectors', _revoke_connectors)

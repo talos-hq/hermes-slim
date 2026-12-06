@@ -308,18 +308,6 @@ def _has_valid_session_token(request: Request) -> bool:
     return hmac.compare_digest(auth.encode(), f"Bearer {_SESSION_TOKEN}".encode())
 
 
-#: The one route a Talos Messaging key may reach. The route itself validates the
-#: key and narrows it to ``socket=gateway``; this list only lets the request past
-#: the blanket /api/ gate so that check can run.
-_MESSAGING_KEY_PATHS: frozenset[str] = frozenset({"/api/webapp/socket-ticket"})
-_MESSAGING_KEY_HEADER = "X-Talos-Messaging-Key"
-
-
-def _messaging_key_carried(request: Request, path: str) -> bool:
-    """True when the caller presents a Talos Messaging key on the one route it may reach."""
-    return path in _MESSAGING_KEY_PATHS and bool(request.headers.get(_MESSAGING_KEY_HEADER, ""))
-
-
 # Routes that may also authenticate via ``?token=`` for Electron's remote
 # "open externally" download link. Browser pages use path-bound file tickets
 # instead (``web_server_file_tickets``), so the session token never lands in
@@ -481,7 +469,6 @@ async def auth_middleware(request: Request, call_next):
         and not path.startswith("/api/mcp/oauth/callback/")
         and not _has_valid_session_token(request)
         and not _has_valid_query_token(request, path)
-        and not _messaging_key_carried(request, path)
     ):
         return JSONResponse(status_code=401, content={"detail": "Unauthorized"})
     return await call_next(request)
@@ -806,7 +793,6 @@ from hermes_cli.web_routers import (
     chat_workspaces as _chat_workspaces_routes,
     dashboard_ui as _dashboard_ui_routes,
     webapp as _webapp_routes,
-    push as _push_routes,
     shared_metrics as _shared_metrics_routes,
     delegation as _delegation_routes,
     webapp_access as _webapp_access_routes,
@@ -852,9 +838,6 @@ app.include_router(_chat_ws_routes.router)
 app.include_router(_chat_workspaces_routes.router)
 app.include_router(_dashboard_ui_routes.router)
 app.include_router(_webapp_routes.router)
-app.include_router(_push_routes.router, prefix='/api/push/v1')
-app.include_router(_push_routes.router, prefix='/api/push', deprecated=True)
-app.add_middleware(_push_routes.LegacyPushHeaders)
 app.include_router(_shared_metrics_routes.router)
 app.include_router(_delegation_routes.router)
 app.include_router(_webapp_access_routes.router, dependencies=[_Depends(_route_on("web_access"))])
@@ -867,11 +850,6 @@ _mount_plugin_api_routes()
 from hermes_cli.dashboard_auth.routes import router as _dashboard_auth_router
 
 app.include_router(_dashboard_auth_router)
-# Talos Messaging (the phone PWA) mounts before the dashboard's catch-all, so
-# /talos/... never falls into the desktop SPA.
-from hermes_cli.web_server_talos_messaging import mount_talos_messaging
-
-mount_talos_messaging(app)
 mount_spa(app)
 
 

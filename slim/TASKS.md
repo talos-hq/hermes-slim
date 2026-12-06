@@ -9,11 +9,11 @@
 - [x] `slim/smoke_test.py` end-to-end client test
 - [x] Unit tests (`slim/tests`)
 - [x] `slim-bundle.yml`: build + smoke on win32-x64, darwin-x64, darwin-arm64, linux-x64-musl; release on `v*` tags
-- [x] `slim-upstream-sync.yml`: daily fast-forward of `upstream` + sync PR
+- [x] `slim-upstream-sync.yml`: daily `NousResearch:main` vs `main` status comment on the "Upstream sync status" issue (GITHUB_TOKEN only, no `SYNC_TOKEN`, no PR)
 - [x] `install.sh` / `install.ps1` client installers
 - [x] Green CI on all four targets (PR #1)
 - [x] Disable upstream's own workflows in the fork (57 disabled via the Actions API)
-- [ ] Add repo secrets: `SYNC_TOKEN` (repo+workflow), optional `OPENROUTER_API_KEY` for the live test
+- [ ] Add repo secret: optional `OPENROUTER_API_KEY` for the live test
 - [x] First release tag `v0.1.0`
 - [x] Pass `HERMES_SLIM=1` into the gateway service environment (written to `~/.hermes/.env`)
 

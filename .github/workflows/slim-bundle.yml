@@ -416,7 +416,8 @@ jobs:
     if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
     # Runs on the Dell forge-pool rather than forge-quick (256 MiB cap pre-kills git fetch).
     runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
-    timeout-minutes: 5
+    # 5 min cancelled the blob:none fetch on a loaded pool (#208, #217), failing the whole run.
+    timeout-minutes: 15
     permissions:
       contents: read
     outputs:

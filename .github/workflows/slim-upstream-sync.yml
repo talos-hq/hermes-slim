@@ -1,10 +1,14 @@
 name: slim-upstream-sync
 
-# Mirror NousResearch/hermes-agent@main onto our `upstream` branch, then open
-# (or refresh) a PR merging `upstream` into `main`. slim-bundle runs on that PR.
+# Report how far main trails NousResearch/hermes-agent@main.
 #
-# Needs secret SYNC_TOKEN: a token with `repo` + `workflow` scope. GITHUB_TOKEN
-# cannot push commits that touch .github/workflows, and upstream's do.
+# The default GITHUB_TOKEN is enough: nothing is pushed and no PR is opened
+# (org policy forbids Actions from creating PRs). The status lands in one
+# comment on a single tracking issue, edited in place on every run so the
+# daily schedule does not spam. Whoever lands the sync merges `nous/main` into
+# a branch of this repo, resolves the conflicts listed in that comment, and
+# opens the PR from their own account (which runs slim-bundle). Merge with a
+# merge commit, not squash, so the next sync stays incremental.
 
 on:
   schedule:
@@ -12,31 +16,61 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+  issues: write
 
 jobs:
   sync:
     runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: upstream
-          fetch-depth: 0
-          token: ${{ secrets.SYNC_TOKEN }}
-      - name: Fast-forward upstream
-        run: |
-          git remote add nous https://github.com/NousResearch/hermes-agent
-          git fetch --quiet nous main
-          git merge --ff-only nous/main
-          git push origin HEAD:upstream
-      - name: Open sync PR
+      - name: Report upstream sync status on the tracking issue
         env:
-          GH_TOKEN: ${{ secrets.SYNC_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TITLE: Upstream sync status
+          MARKER: "<!-- slim-upstream-sync -->"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          git fetch --quiet origin main
-          if [ "$(git rev-list --count origin/main..HEAD)" = 0 ]; then echo "main is up to date"; exit 0; fi
-          if [ -z "$(gh pr list --head upstream --base main --json number --jq '.[0].number')" ]; then
-            gh pr create --head upstream --base main --title "Sync upstream $(date -u +%F)" \
-              --body "Merges NousResearch/hermes-agent@main ($(git rev-parse --short HEAD)) into main. Merge with a merge commit, not squash, so the next sync stays incremental."
+          # Only the two branches: a full checkout fetches every branch and tag here.
+          git init --quiet sync && cd sync
+          git fetch --quiet "https://github.com/$REPO" main
+          git checkout --quiet --detach FETCH_HEAD
+          git fetch --quiet https://github.com/NousResearch/hermes-agent main:refs/remotes/nous/main
+          behind=$(git rev-list --count HEAD..nous/main)
+          short=$(git rev-parse --short nous/main)
+          conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD nous/main | tail -n +2 || true)
+          {
+            echo "$MARKER"
+            if [ "$behind" = 0 ]; then
+              echo "## main is up to date with nous/main ($short)"
+            else
+              echo "## nous/main ($short) is $behind commits ahead of main"
+              if [ -n "$conflicts" ]; then
+                echo "Conflicting files ($(echo "$conflicts" | wc -l)):"
+                echo '```'; echo "$conflicts"; echo '```'
+              else
+                echo "Merges cleanly."
+              fi
+            fi
+            echo
+            echo "Updated $(date -u +%Y-%m-%dT%H:%MZ) by [this run]($RUN_URL)."
+          } > report.md
+          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+
+          issue=$(gh issue list -R "$REPO" --state open --search "\"$TITLE\" in:title" \
+            --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
+          if [ -z "$issue" ]; then
+            issue=$(gh issue create -R "$REPO" --title "$TITLE" \
+              --body "Tracks main against NousResearch/hermes-agent@main. slim-upstream-sync edits one comment here daily." \
+              | grep -o '[0-9]*$')
+            echo "Opened tracking issue #$issue"
+          fi
+          comment=$(gh api --paginate "repos/$REPO/issues/$issue/comments" \
+            --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))))[0].id // empty" | head -n1)
+          if [ -n "$comment" ]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment" -F body=@report.md --silent
+            echo "Updated comment $comment on #$issue"
+          else
+            gh api "repos/$REPO/issues/$issue/comments" -F body=@report.md --silent
+            echo "Commented on #$issue"
           fi
