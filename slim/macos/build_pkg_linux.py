@@ -225,6 +225,34 @@ def has_xar_signature(pkg: Path) -> bool:
     return root.find(".//signature") is not None or root.find(".//x-signature") is not None
 
 
+def _openssl_pkcs12(*args: str) -> subprocess.CompletedProcess[bytes]:
+    """Run `openssl pkcs12`, retrying with OpenSSL 3's -legacy for RC2/3DES-encoded p12s."""
+    proc = subprocess.run(["openssl", "pkcs12", "-legacy", *args], capture_output=True, timeout=60)
+    if proc.returncode:
+        proc = subprocess.run(["openssl", "pkcs12", *args], capture_output=True, check=True, timeout=60)
+    return proc
+
+
+def write_leaf_only_p12(p12: Path, password_file: Path, out_p12: Path) -> None:
+    """Re-pack the p12 with only the signing key and its own (leaf) certificate.
+
+    rcodesign 0.29's `parse_pfx_data` keeps the LAST certificate bag as the signing
+    certificate. A Developer ID Installer p12 that carries the Developer ID CA G2 after the
+    leaf therefore makes rcodesign name the CA as signer: macOS then checks the
+    leaf-key signature against the CA's public key ("Status: invalid signature").
+    rcodesign appends the Apple issuing chain itself, so the leaf alone is sufficient.
+    """
+    pem = out_p12.with_suffix(".leaf.pem")
+    pass_in = f"file:{password_file}"
+    try:
+        _openssl_pkcs12("-in", str(p12), "-clcerts", "-nodes", "-passin", pass_in, "-out", str(pem))
+        os.chmod(pem, 0o600)
+        _openssl_pkcs12("-export", "-in", str(pem), "-passout", pass_in, "-out", str(out_p12))
+    finally:
+        pem.unlink(missing_ok=True)
+    os.chmod(out_p12, 0o600)
+
+
 def write_notary_api_key_json(path: Path, *, issuer_id: str, key_id: str, private_key_pem: str) -> None:
     payload = {
         "issuer_id": issuer_id.strip(),
@@ -301,8 +329,11 @@ def main(argv: list[str] | None = None) -> int:
         os.chmod(p12_path, 0o600)
         os.chmod(pw_path, 0o600)
 
+        leaf_p12 = work / "leaf.p12"
+        write_leaf_only_p12(p12_path, pw_path, leaf_p12)
+
         subprocess.run(
-            build_rcodesign_sign_command(unsigned, args.out, p12_file=p12_path, p12_password_file=pw_path),
+            build_rcodesign_sign_command(unsigned, args.out, p12_file=leaf_p12, p12_password_file=pw_path),
             check=True, timeout=300,
         )
         if not has_xar_signature(args.out):

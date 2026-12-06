@@ -5,6 +5,8 @@ from __future__ import annotations
 import gzip
 import hashlib
 import json
+import shutil
+import subprocess
 import struct
 import sys
 import tempfile
@@ -124,3 +126,34 @@ class MacosPkgLinuxTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which("openssl"), "openssl required")
+class LeafOnlyP12Tests(unittest.TestCase):
+    def test_rcodesign_p12_carries_only_the_leaf_even_when_ca_bag_is_last(self):
+        """rcodesign takes the LAST cert bag as signer; an intermediate there broke the pkg signature."""
+        import build_pkg_linux as bpl
+
+        def ossl(*args: str) -> bytes:
+            return subprocess.run(["openssl", *args], check=True, capture_output=True, cwd=td).stdout
+
+        with tempfile.TemporaryDirectory() as td:
+            t = Path(td)
+            ossl("req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem",
+                 "-days", "2", "-subj", "/CN=Developer ID Certification Authority/OU=G2")
+            ossl("req", "-newkey", "rsa:2048", "-nodes", "-keyout", "leaf.key", "-out", "leaf.csr",
+                 "-subj", "/CN=Developer ID Installer: Test (ABCDE12345)")
+            ossl("x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-out", "leaf.pem",
+                 "-days", "2", "-set_serial", "2")
+            (t / "pw").write_text("s3cret")
+            ossl("pkcs12", "-export", "-inkey", "leaf.key", "-in", "leaf.pem", "-certfile", "ca.pem",
+                 "-passout", "file:pw", "-out", "in.p12")
+
+            bpl.write_leaf_only_p12(t / "in.p12", t / "pw", t / "out.p12")
+
+            dump = ossl("pkcs12", "-legacy", "-in", "out.p12", "-nokeys", "-passin", "file:pw").decode()
+            self.assertEqual(dump.count("BEGIN CERTIFICATE"), 1)
+            self.assertIn("Developer ID Installer: Test", dump)
+            self.assertIn("PRIVATE KEY", ossl("pkcs12", "-legacy", "-in", "out.p12", "-nocerts", "-nodes",
+                                              "-passin", "file:pw").decode())
+            self.assertEqual(list(t.glob("*.leaf.pem")), [])
