@@ -151,9 +151,10 @@ class LeafOnlyP12Tests(unittest.TestCase):
 
             bpl.write_leaf_only_p12(t / "in.p12", t / "pw", t / "out.p12")
 
-            dump = ossl("pkcs12", "-legacy", "-in", "out.p12", "-nokeys", "-passin", "file:pw").decode()
+            out, pw = str(t / "out.p12"), f"file:{t / 'pw'}"
+            dump = bpl._openssl_pkcs12("-in", out, "-nokeys", "-passin", pw).stdout.decode()
             self.assertEqual(dump.count("BEGIN CERTIFICATE"), 1)
             self.assertIn("Developer ID Installer: Test", dump)
-            self.assertIn("PRIVATE KEY", ossl("pkcs12", "-legacy", "-in", "out.p12", "-nocerts", "-nodes",
-                                              "-passin", "file:pw").decode())
+            keys = bpl._openssl_pkcs12("-in", out, "-nocerts", "-nodes", "-passin", pw).stdout.decode()
+            self.assertIn("PRIVATE KEY", keys)
             self.assertEqual(list(t.glob("*.leaf.pem")), [])
