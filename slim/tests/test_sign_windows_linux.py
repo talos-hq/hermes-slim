@@ -60,7 +60,8 @@ class SignWindowsLinuxTests(unittest.TestCase):
         import sign_windows_linux as swl
 
         with tempfile.TemporaryDirectory() as td:
-            work = Path(td)
+            # read_catalog returns resolved paths; macOS tmp is a /var -> /private/var symlink.
+            work = Path(td).resolve()
             target = work / "hermes-slim" / "pm-store" / "git" / "usr" / "bin" / "[.exe"
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(_make_minimal_pe(signed=False))
