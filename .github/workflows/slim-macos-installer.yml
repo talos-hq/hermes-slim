@@ -37,8 +37,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: darwin-arm64, os: macos-15 }
-          - { target: darwin-x64, os: macos-15-intel }
+          - { target: darwin-arm64, os: ubuntu-latest, cross: true }
+          - { target: darwin-x64, os: macos-15-intel, cross: false }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
@@ -49,6 +49,11 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
+      - name: Set up soldr for cross zstd helper
+        if: matrix.cross
+        uses: forge-ci/setup-soldr@271d19234f51ed1a908ee6ecdd721a75dff1dbb6 # v0
+        env:
+          SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - name: Fetch hermes-slim/wheels
         env:
           GH_TOKEN: ${{ github.token }}
@@ -59,10 +64,13 @@ jobs:
         run: |
           python3 -m unittest discover -s slim/tests -v
           uname -m
-          if [ '${{ matrix.target }}' = darwin-arm64 ]; then test "$(uname -m)" = arm64; fi
           python3 slim/build_bundle.py --target ${{ matrix.target }} --wheels "$RUNNER_TEMP/wheels" --work "$RUNNER_TEMP/hs-work" --stage-only
           python3 slim/build_bundle.py --target ${{ matrix.target }} --out dist --work "$RUNNER_TEMP/hs-work" --package-only
-          sh slim/build_zstd.sh dist
+          if [ '${{ matrix.cross }}' = true ]; then
+            sh slim/build_zstd.sh dist ${{ matrix.target }}
+          else
+            sh slim/build_zstd.sh dist
+          fi
           ls -l dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -148,7 +156,8 @@ jobs:
     needs: pkg
     # rcodesign notarizes on Linux only with an App Store Connect API key; with just the
     # Apple ID + app-specific password, notarize and staple here with Apple's notarytool.
-    runs-on: macos-15
+    # Run on macos-15-intel to avoid GitHub's Apple Silicon runner capacity droughts (#122).
+    runs-on: macos-15-intel
     environment: release-signing
     timeout-minutes: 60
     defaults: { run: { shell: bash } }
@@ -203,8 +212,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, arch: arm64, target: darwin-arm64 }
-          - { os: macos-15-intel, arch: x86_64, target: darwin-x64 }
+          - { os: macos-15-intel, arch: x86_64, target: darwin-x64, pr: true }
+          - { os: macos-26, arch: arm64, target: darwin-arm64, pr: false }
+    if: matrix.pr || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:bundle-macos')
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
