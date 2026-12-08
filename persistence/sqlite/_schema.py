@@ -26,9 +26,9 @@ from hermes_startup_watchdog import report_startup_progress
 from utils import safe_json_loads
 from persistence.sqlite._state.common import (
     TITLE_SOURCE_DERIVED as _TITLE_SOURCE_DERIVED, TITLE_SOURCE_LLM as _TITLE_SOURCE_LLM,
-    TITLE_SOURCE_USER as _TITLE_SOURCE_USER,
-    escape_like as _escape_like, fts_rebuild_admission,
+    TITLE_SOURCE_USER as _TITLE_SOURCE_USER, escape_like as _escape_like, fts_rebuild_admission,
 )
+from .housekeeping._bloat import trigram_fts_enabled
 from persistence.sqlite._state.holders import _read_proc_argv
 from storage_errors import is_fts_scoped_corruption_error, is_sqlite_lock_error
 
@@ -333,7 +333,8 @@ def _migrate_broad_fts_update_triggers(holder: StoreHolder, cursor: sqlite3.Curs
     # Re-apply current DDL (legacy vs v23 as _init_schema does) so CREATE TRIGGER installs OF variants.
     base_sql, trigram_sql = _FTS_DDL[legacy_layout]
     _ensure_fts_schema(holder, cursor, "messages_fts", base_sql)
-    _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
+    if trigram_fts_enabled(holder, cursor):
+        _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
     logger.info("Migrated %d broad FTS UPDATE trigger(s) to AFTER UPDATE OF (no rebuild required)", len(to_drop))
     return len(to_drop)
 
@@ -734,7 +735,7 @@ def _recover_stale_fts_locked(holder: StoreHolder, cursor: sqlite3.Cursor, *, le
         # A corrupt vtable may fail even a LIMIT 0 probe; still include it in the drop-and-recreate.
         include_trigram = True
     else:
-        include_trigram = trigram_present or (not legacy and _trigram_tokenizer_available(holder, cursor))
+        include_trigram = trigram_present or (not legacy and trigram_fts_enabled(holder, cursor) and _trigram_tokenizer_available(holder, cursor))
 
     drop_sql = "".join(f"DROP TRIGGER IF EXISTS {trigger};" for trigger in _FTS_TRIGGERS)
     if include_trigram:
@@ -1492,10 +1493,8 @@ def _init_fts(holder: StoreHolder, cursor: sqlite3.Cursor) -> None:
             holder._fts_enabled = _ensure_fts_schema(holder, cursor, "messages_fts", base_sql)
             if not holder._fts_enabled:
                 return
-            holder._trigram_available = _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
-            _rebuild_fts_indexes(
-                cursor, legacy=legacy_fts, include_trigram=holder._trigram_available,
-            )
+            holder._trigram_available = trigram_fts_enabled(holder, cursor) and _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
+            _rebuild_fts_indexes(cursor, legacy=legacy_fts, include_trigram=holder._trigram_available)
 
         if base_triggers_missing:
             # The authority covers the whole first-publication sequence, not merely the final rebuild.
@@ -1506,15 +1505,10 @@ def _init_fts(holder: StoreHolder, cursor: sqlite3.Cursor) -> None:
             holder._fts_enabled = _ensure_fts_schema(holder, cursor, "messages_fts", base_sql)
             if holder._fts_enabled:
                 # Trigram is optional; without it CJK search falls back to LIKE.
-                trigram_enabled = _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
+                trigram_enabled = trigram_fts_enabled(holder, cursor) and _ensure_fts_schema(holder, cursor, "messages_fts_trigram", trigram_sql)
                 holder._trigram_available = trigram_enabled
                 if trigram_enabled and trigram_triggers_missing:
-                    _run_admitted_startup_rebuild(holder,
-                        cursor,
-                        lambda: _rebuild_fts_indexes(
-                            cursor, legacy=legacy_fts, include_trigram=trigram_enabled,
-                        ),
-                    )
+                    _run_admitted_startup_rebuild(holder, cursor, lambda: _rebuild_fts_indexes(cursor, legacy=legacy_fts, include_trigram=trigram_enabled))
     # IF NOT EXISTS cannot rewrite pre-existing broad AFTER UPDATE triggers.
     if holder._fts_enabled:
         _migrate_broad_fts_update_triggers(holder, cursor)

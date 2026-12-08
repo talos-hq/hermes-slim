@@ -39,6 +39,7 @@ def _trigram_supported() -> bool:
 
 def test_fresh_fts_bootstrap_does_not_publish_schema_without_admission(tmp_path, monkeypatch):
     """A fresh opener that loses admission leaves no partially initialized FTS surface."""
+    (tmp_path / "config.yaml").write_text("sessions:\n  fts_trigram: true\n", encoding="utf-8")
     db_path = tmp_path / "state.db"
     proc = subprocess.Popen(
         [sys.executable, "-c", _HOLD_ADMISSION_SCRIPT, str(db_path)],
