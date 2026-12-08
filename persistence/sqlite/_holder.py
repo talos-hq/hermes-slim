@@ -70,6 +70,7 @@ from ._schema import (
     _enter_fts_fail_open, _fts_table_probe, _init_schema, _is_fts_write_corruption_error,
     _try_incremental_merge_fts, declared_schema_drift,
 )
+from .housekeeping._bloat import run_reasoning_dedupe_migration_once
 
 # Pre-split logger identity so log filtering/capture is unchanged.
 logger = logging.getLogger("hermes_state")
@@ -574,6 +575,7 @@ class StoreHolder:
         _secure_state_db_files(self.db_path, create_main=True)
         self._conn = self._open_writer_conn()
         _init_schema(self)
+        run_reasoning_dedupe_migration_once(self._conn)
 
     def _connect_and_init_with_lock_patience(self) -> None:
         """Open + init, waiting out a sibling's write lock with jittered patience:
