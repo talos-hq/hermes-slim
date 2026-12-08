@@ -69,6 +69,29 @@ def _add_browse(sessions_subparsers) -> None:
     _flag(browse, "--all", help=_ALL_HELP)
 
 
+def _add_maintain_parser(sessions_subparsers) -> None:
+    p = sessions_subparsers.add_parser(
+        "maintain",
+        help="Prune old sessions/receipts, deduplicate reasoning, VACUUM INTO, and rotate backups",
+        description="Run full offline maintenance on state.db: optionally prune ended sessions "
+            "past retention, deduplicate redundant reasoning columns, prune expired "
+            "gateway.admission.result.v1.* rows, optionally drop the secondary trigram FTS index, "
+            "and compact atomically via VACUUM INTO + PRAGMA quick_check with rotated backups.")
+    p.add_argument("--older-than-days", type=float, default=None, metavar="DAYS",
+        help="Prune ended sessions inactive for more than DAYS days before compacting")
+    p.add_argument("--result-ttl-days", type=float, default=None, metavar="DAYS",
+        help="Override sessions.admission_result_ttl_days when pruning expired admission receipts (0 disables)")
+    _flag(p, "--drop-trigram", default=False,
+        help="Drop the optional messages_fts_trigram index and persist opt-out (CJK falls back to LIKE)")
+    _flag(p, "--no-vacuum", default=False, help="Skip atomic VACUUM INTO compaction and backup rotation")
+    p.add_argument("--keep-backups", type=int, default=3, metavar="N",
+        help="Number of state.db.bak.* backups to keep after rotation (default: 3)")
+    _flag(p, "--dry-run", default=False,
+        help="Report reclaimable sessions, duplicate reasoning, and expired receipts without writing")
+    _flag(p, "--yes", "-y", default=False, help="Run without interactive confirmation")
+    _flag(p, "--force", default=False, help="Run even while another Hermes process holds state.db")
+
+
 def build_sessions_parser(subparsers, *, cmd_sessions: Callable) -> None:
     """Attach the ``sessions`` subcommand to ``subparsers``."""
     sessions_parser = subparsers.add_parser(
@@ -222,6 +245,7 @@ def build_sessions_parser(subparsers, *, cmd_sessions: Callable) -> None:
         help="Skip the disk-space confirmation prompt")
     _flag(sessions_optimize_storage, "--force",
         help="Run even while another Hermes process (gateway, Desktop, dashboard, cron) holds state.db — rewriting the store under a live writer can leave every agent refusing turns until all writers are stopped; the rebuild then paces itself so that process stays responsive (much slower)")
+    _add_maintain_parser(sessions_subparsers)
 
     sessions_repair = sessions_subparsers.add_parser(
         "repair", help="Repair a malformed state.db schema so hidden sessions reappear",

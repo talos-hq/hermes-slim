@@ -1476,11 +1476,102 @@ def _cmd_install_convo_safe(args):
     return 0
 
 
+def _cmd_maintain(args):
+    from hermes_constants import get_hermes_home
+    from persistence.core.admin import AdminUnsupported
+    from persistence_assembly import open_persistence, open_persistence_reader, open_store_admin, profile_scope
+
+    path = get_hermes_home() / "state.db"
+    if not path.exists():
+        print("No session database found.")
+        return 0
+
+    dry_run = bool(getattr(args, "dry_run", False))
+    force = bool(getattr(args, "force", False))
+    older_than_days = getattr(args, "older_than_days", None)
+    result_ttl_days = getattr(args, "result_ttl_days", None)
+    result_ttl_seconds = None if result_ttl_days is None else float(result_ttl_days) * 86400.0
+    drop_trigram = bool(getattr(args, "drop_trigram", False))
+    vacuum = not bool(getattr(args, "no_vacuum", False))
+    keep_backups = int(getattr(args, "keep_backups", 3))
+
+    admin = open_store_admin(path, read_only=dry_run)
+    if isinstance(admin, AdminUnsupported):
+        print("Storage maintenance is not supported for this backend.", file=sys.stderr)
+        return 1
+    if not dry_run and not force:
+        refusal = admin.held_refusal(command="maintain")
+        if refusal:
+            print(refusal)
+            return 1
+
+    sessions_pruned = 0
+    if older_than_days is not None and older_than_days > 0:
+        if dry_run:
+            with open_persistence_reader(path) as persistence:
+                candidates = persistence.maintenance.list_prune_candidates(
+                    older_than_days=older_than_days, whole_lineages=True
+                )
+                sessions_pruned = len(candidates)
+        else:
+            from session_retention import after_sessions_removed
+
+            with open_persistence(profile_scope(home=path.parent), eager=True) as persistence:
+                outcome = persistence.maintenance.prune_sessions(
+                    older_than_days=older_than_days,
+                    exclude_active_write_guards=True,
+                    media_root=_media_root(),
+                )
+                after_sessions_removed(
+                    persistence,
+                    persistence.scope.profile_dir,
+                    outcome.deleted_ids,
+                    reason="maintain",
+                    sessions_dir=_sessions_dir(),
+                )
+                sessions_pruned = outcome.count
+
+    summary = admin.maintain_storage(
+        result_ttl_seconds=result_ttl_seconds,
+        drop_trigram=drop_trigram,
+        vacuum=vacuum,
+        keep_backups=keep_backups,
+        dry_run=dry_run,
+    )
+    if dry_run:
+        print(
+            f"Dry run on {path} ({summary['size_before']:,} bytes):\n"
+            f"  sessions to prune:                {sessions_pruned}\n"
+            f"  duplicate reasoning rows:         {summary['duplicate_reasoning_rows']}\n"
+            f"  duplicate reasoning_details rows: {summary['duplicate_reasoning_details_rows']}\n"
+            f"  expired admission results:        {summary['expired_admission_results']}\n"
+            f"  trigram FTS index present:        {summary['has_trigram_fts']}"
+        )
+        return 0
+
+    reclaimed = max(0, summary["size_before"] - summary["size_after"])
+    print(
+        f"Maintained {path}: {summary['size_before']:,} -> {summary['size_after']:,} bytes "
+        f"(reclaimed {reclaimed:,} bytes)\n"
+        f"  sessions pruned:             {sessions_pruned}\n"
+        f"  reasoning cleared:           {summary['reasoning_cleared']}\n"
+        f"  reasoning_details cleared:   {summary['reasoning_details_cleared']}\n"
+        f"  admission results pruned:    {summary['admission_results_pruned']}\n"
+        f"  trigram FTS dropped:         {summary['trigram_dropped']}\n"
+        f"  vacuumed (VACUUM INTO):      {summary['vacuumed']}\n"
+        f"  backup rotated/removed:      {len(summary['backups_removed'])}"
+    )
+    if summary.get("backup_path"):
+        print(f"  backup saved:                {summary['backup_path']}")
+    return 0
+
+
 _PRE_DB_HANDLERS = {
     "install-convo-safe": _cmd_install_convo_safe,
     "repair": _cmd_repair, "recover": _cmd_recover, "import": _cmd_import,
     "repair-profiles": _cmd_repair_profiles,  # opens every profile's store itself
     "set-journal-mode": _cmd_set_journal_mode,  # offline: must not open the store it converts
+    "maintain": _cmd_maintain,  # offline: closes handles before VACUUM INTO swap
     "discard": _cmd_discard,  # a gateway control (prompt.resolve_unknown), never a direct store write
     "adopt": _cmd_adopt,  # native resumes on the owner; reads its own store read-only
 }

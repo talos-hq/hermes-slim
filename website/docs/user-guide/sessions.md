@@ -1331,6 +1331,10 @@ hermes sessions delete <session_id>
 # Export before pruning (backup)
 hermes sessions export backup.jsonl
 hermes sessions prune --older-than 30 --yes
+
+# Full offline maintenance (retention + reasoning dedupe + admission TTL + VACUUM INTO + backup rotation)
+hermes sessions maintain --dry-run
+hermes sessions maintain --older-than-days 90 --drop-trigram --keep-backups 3
 ```
 
 :::tip

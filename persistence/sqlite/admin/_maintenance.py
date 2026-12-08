@@ -665,6 +665,76 @@ class MaintenanceAdmin(AdminFile):
                 holder._record_db_file_identity()
             return optimized
 
+    def maintain_storage(
+        self,
+        *,
+        result_ttl_seconds: Optional[float] = None,
+        drop_trigram: bool = False,
+        vacuum: bool = True,
+        keep_backups: int = 3,
+        dry_run: bool = False,
+        now: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Deduplicate reasoning, prune expired admission results, optionally drop trigram FTS,
+        and atomically compact ``state.db`` via ``VACUUM INTO`` + ``PRAGMA quick_check`` + rotation."""
+        from ..housekeeping._bloat import (
+            admission_result_ttl_seconds,
+            deduplicate_reasoning_rows,
+            drop_trigram_fts,
+            probe_storage_bloat,
+            prune_expired_admission_results,
+            vacuum_into_and_rotate,
+        )
+
+        ttl = admission_result_ttl_seconds(self.db_path) if result_ttl_seconds is None else result_ttl_seconds
+        size_before = self.db_path.stat().st_size if self.db_path.exists() else 0
+        if dry_run:
+            with self._reader() as holder, holder._read_ctx() as conn:
+                probe = probe_storage_bloat(conn, ttl_seconds=ttl, now=now)
+            return {
+                "dry_run": True,
+                "size_before": int(size_before),
+                **probe,
+            }
+
+        with self._writer("maintain") as holder:
+            holder._raise_if_db_corrupt()
+            dedup = holder._execute_write(deduplicate_reasoning_rows)
+            pruned_results = 0
+            while True:
+                batch = holder._execute_write(
+                    lambda conn: prune_expired_admission_results(
+                        conn, ttl_seconds=ttl, now=now, max_rows=10_000, prune_retired=True
+                    )
+                )
+                pruned_results += int(batch or 0)
+                if not batch or batch < 10_000:
+                    break
+            trigram_dropped = drop_trigram_fts(holder) if drop_trigram else False
+            if vacuum:
+                try:
+                    _optimize_fts(holder)
+                except Exception as exc:  # health: allow BLE001 -- FTS merge failure should not block VACUUM INTO
+                    logger.warning("FTS optimize before VACUUM INTO failed: %s", exc)
+
+        summary: dict[str, Any] = {
+            "dry_run": False,
+            "size_before": int(size_before),
+            "size_after": int(self.db_path.stat().st_size if self.db_path.exists() else 0),
+            "reasoning_cleared": int(dedup.get("reasoning_cleared", 0)),
+            "reasoning_details_cleared": int(dedup.get("reasoning_details_cleared", 0)),
+            "admission_results_pruned": int(pruned_results),
+            "trigram_dropped": bool(trigram_dropped),
+            "vacuumed": False,
+            "backup_path": None,
+            "backups_removed": [],
+        }
+        if vacuum:
+            vac = vacuum_into_and_rotate(self.db_path, keep_backups=keep_backups, now=now)
+            summary.update(vac)
+            summary["size_before"] = int(size_before)
+        return summary
+
     def _page_pragmas(self, names: tuple[str, ...], fail_msg: str) -> Optional[list]:
         """Integer PRAGMAs over the store's connection (never a byte probe); None + debug log on failure."""
         try:
