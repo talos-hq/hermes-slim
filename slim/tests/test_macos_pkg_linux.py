@@ -42,7 +42,7 @@ def _read_xar_toc(pkg: Path) -> tuple[ET.Element, bytes]:
     toc_xml = zlib.decompress(raw[header_size : header_size + toc_comp_len])
     assert len(toc_xml) == toc_uncomp_len
     heap = raw[header_size + toc_comp_len :]
-    return ET.fromstring(toc_xml), heap
+    return ET.fromstring(toc_xml), heap  # noqa: S314 -- test parses XAR TOC it just generated
 
 
 class MacosPkgLinuxTests(unittest.TestCase):
@@ -77,7 +77,7 @@ class MacosPkgLinuxTests(unittest.TestCase):
             pinfo_bytes = heap[p_off : p_off + p_len]
             if pinfo_node.find("data/encoding").attrib.get("style") == "application/x-gzip":
                 pinfo_bytes = zlib.decompress(pinfo_bytes)
-            pinfo_xml = ET.fromstring(pinfo_bytes)
+            pinfo_xml = ET.fromstring(pinfo_bytes)  # noqa: S314 -- test parses PackageInfo it just generated
             payload_elem = pinfo_xml.find("payload")
             self.assertIsNotNone(payload_elem)
             self.assertEqual(payload_elem.attrib["numberOfFiles"], "3")  # ".", zstd-darwin-arm64, zstd-darwin-x64
