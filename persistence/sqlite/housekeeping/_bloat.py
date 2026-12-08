@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -420,3 +422,160 @@ def enable_trigram_fts(holder: Any) -> bool:
     enabled = bool(holder._execute_write(_enable))
     holder._trigram_available = enabled
     return enabled
+
+
+def probe_storage_bloat(
+    conn: sqlite3.Connection,
+    *,
+    ttl_seconds: float | None = DEFAULT_ADMISSION_RESULT_TTL_S,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Read-only summary of reclaimable bloat in ``state.db``."""
+    dup_reasoning = conn.execute(
+        "SELECT COUNT(*) FROM messages "
+        "WHERE reasoning IS NOT NULL AND reasoning_content IS NOT NULL AND reasoning = reasoning_content"
+    ).fetchone()[0]
+    dup_details = 0
+    for row in conn.execute(
+        "SELECT COALESCE(reasoning_content, reasoning) AS primary_text, reasoning_details "
+        "FROM messages "
+        "WHERE reasoning_details IS NOT NULL AND COALESCE(reasoning_content, reasoning) IS NOT NULL"
+    ).fetchall():
+        primary_text, raw_details = row[0], row[1]
+        if not isinstance(primary_text, str) or not isinstance(raw_details, str):
+            continue
+        try:
+            parsed = json.loads(raw_details)
+        except ValueError:
+            continue
+        if is_redundant_text_reasoning_details(parsed, primary_text):
+            dup_details += 1
+    expired_results = 0
+    if ttl_seconds is not None and ttl_seconds > 0:
+        ts = time.time() if now is None else float(now)
+        state = _load_prune_state(conn)
+        _, aged = _prune_due_mark(state, ts, ttl_seconds)
+        aged_seq = int(aged[1]) if aged is not None else None
+        expired_results = len(
+            _expired_result_keys(
+                conn,
+                cutoff=ts - ttl_seconds,
+                aged_seq=aged_seq,
+                waiting=state["waiting"],
+                limit=100_000,
+                prune_retired=True,
+            )
+        )
+    has_trigram = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts_trigram'"
+        ).fetchone()
+        is not None
+    )
+    return {
+        "duplicate_reasoning_rows": int(dup_reasoning),
+        "duplicate_reasoning_details_rows": int(dup_details),
+        "expired_admission_results": int(expired_results),
+        "has_trigram_fts": has_trigram,
+    }
+
+
+def _unique_backup_path(db_path: Path, ts: float) -> Path:
+    stamp = datetime.fromtimestamp(ts, tz=UTC).strftime("%Y%m%d-%H%M%S")
+    base = db_path.parent / f"{db_path.name}.bak.{stamp}"
+    if not base.exists():
+        return base
+    suffix = 1
+    while True:
+        candidate = db_path.parent / f"{db_path.name}.bak.{stamp}.{suffix}"
+        if not candidate.exists():
+            return candidate
+        suffix += 1
+
+
+def rotate_state_db_backups(db_path: Path, *, keep_backups: int = 3) -> list[str]:
+    """Keep the *keep_backups* newest ``<db_name>.bak.*`` files and remove older ones."""
+    keep = max(0, int(keep_backups))
+    prefix = f"{db_path.name}.bak."
+    backups = sorted(
+        (p for p in db_path.parent.iterdir() if p.is_file() and p.name.startswith(prefix)),
+        key=lambda p: (p.stat().st_mtime, p.name),
+        reverse=True,
+    )
+    removed: list[str] = []
+    for stale in backups[keep:]:
+        try:
+            stale.unlink()
+            removed.append(str(stale))
+        except OSError:
+            continue
+    return removed
+
+
+def vacuum_into_and_rotate(
+    db_path: Path,
+    *,
+    keep_backups: int = 3,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Compact *db_path* atomically via ``VACUUM INTO``, verify with ``PRAGMA quick_check``,
+    swap into place with a timestamped backup of the pre-compaction file, and rotate backups.
+
+    Callers MUST close all in-process SQLite handles to *db_path* before calling this function.
+    """
+    db_path = Path(db_path)
+    ts = time.time() if now is None else float(now)
+    size_before = db_path.stat().st_size if db_path.exists() else 0
+    staged_path = db_path.parent / f"{db_path.name}.vacuum.{int(ts)}.{os.getpid()}.tmp"
+    if staged_path.exists():
+        staged_path.unlink()
+
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=30.0)
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("VACUUM INTO ?", (str(staged_path),))
+        finally:
+            conn.close()
+
+        check_conn = sqlite3.connect(f"file:{staged_path}?mode=ro", uri=True)
+        try:
+            rows = check_conn.execute("PRAGMA quick_check").fetchall()
+        finally:
+            check_conn.close()
+        if not rows or any(str(r[0]).lower() != "ok" for r in rows):
+            raise RuntimeError(f"Compacted state.db failed PRAGMA quick_check: {rows!r}")
+
+        backup_path = _unique_backup_path(db_path, ts)
+        if db_path.exists():
+            os.replace(db_path, backup_path)
+        for sidecar_suffix in ("-wal", "-shm"):
+            sidecar = db_path.with_name(db_path.name + sidecar_suffix)
+            if sidecar.exists():
+                try:
+                    sidecar.unlink()
+                except OSError:
+                    pass
+        os.replace(staged_path, db_path)
+        if os.name != "nt":
+            try:
+                os.chmod(db_path, 0o600)
+            except OSError:
+                pass
+    except BaseException:
+        if staged_path.exists():
+            try:
+                staged_path.unlink()
+            except OSError:
+                pass
+        raise
+
+    removed = rotate_state_db_backups(db_path, keep_backups=keep_backups)
+    size_after = db_path.stat().st_size if db_path.exists() else 0
+    return {
+        "vacuumed": True,
+        "size_before": int(size_before),
+        "size_after": int(size_after),
+        "backup_path": str(backup_path) if backup_path.exists() else None,
+        "backups_removed": removed,
+    }

@@ -155,6 +155,20 @@ class StoreAdmin(Protocol):
         """Rewrite the file to reclaim free pages; returns the number of search indexes optimized first."""
         ...
 
+    def maintain_storage(
+        self,
+        *,
+        result_ttl_seconds: Optional[float] = None,
+        drop_trigram: bool = False,
+        vacuum: bool = True,
+        keep_backups: int = 3,
+        dry_run: bool = False,
+        now: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Deduplicate reasoning columns, prune expired admission results, optionally drop the
+        secondary trigram FTS index, and compact atomically via ``VACUUM INTO`` with backup rotation."""
+        ...
+
     def freelist_ratio(self) -> Optional[float]:
         """Fraction of pages a vacuum would give back; None when it cannot be read."""
         ...
