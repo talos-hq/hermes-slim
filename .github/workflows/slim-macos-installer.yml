@@ -211,10 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: macos-15-intel, arch: x86_64, target: darwin-x64, pr: true }
-          - { os: macos-26, arch: arm64, target: darwin-arm64, pr: false }
-    if: matrix.pr || github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:bundle-macos')
+        include: ${{ fromJSON((github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'ci:bundle-macos')) && '[{"os":"macos-15-intel","arch":"x86_64","target":"darwin-x64"},{"os":"macos-26","arch":"arm64","target":"darwin-arm64"}]' || '[{"os":"macos-15-intel","arch":"x86_64","target":"darwin-x64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults: { run: { shell: bash } }
