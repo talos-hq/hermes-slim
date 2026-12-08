@@ -10,6 +10,8 @@ Parses PE32 / PE32+ direct and delay-load import directories using Python stdlib
 from __future__ import annotations
 
 import argparse
+import fnmatch
+import json
 import struct
 import sys
 from dataclasses import dataclass
@@ -154,37 +156,144 @@ def parse_pe_imports(path: Path) -> list[tuple[str, str, bool]]:
     return imports
 
 
+def _has_clean_bundled_shim(
+    pe_path: Path,
+    dll_name: str,
+    *,
+    forbidden: frozenset[str],
+    shim_cache: dict[Path, bool],
+) -> bool:
+    """True when *dll_name* is shipped alongside *pe_path* (e.g. CPython's
+    ``api-ms-win-core-path-l1-1-0.dll`` next to ``python314.dll``) and the shim
+    itself carries no forbidden hard imports."""
+    target_lower = dll_name.lower()
+    if not target_lower.endswith(".dll"):
+        return False
+    sibling = next(
+        (p for p in pe_path.parent.iterdir() if p.is_file() and p.name.lower() == target_lower),
+        None,
+    )
+    if sibling is None or sibling == pe_path:
+        return False
+    if sibling not in shim_cache:
+        shim_cache[sibling] = not any(
+            not is_delay and sym in forbidden for _d, sym, is_delay in parse_pe_imports(sibling)
+        )
+    return shim_cache[sibling]
+
+
 def audit_tree(
     root: Path,
     *,
     forbidden: frozenset[str] = WIN7_FORBIDDEN_IMPORTS,
     include_delay_load: bool = False,
+    respect_bundled_shims: bool = True,
 ) -> list[ImportFinding]:
     findings: list[ImportFinding] = []
+    shim_cache: dict[Path, bool] = {}
     for path in sorted(root.rglob("*")):
         if path.suffix.lower() not in PE_SUFFIXES or not path.is_file():
             continue
         for dll, sym, is_delay in parse_pe_imports(path):
             if is_delay and not include_delay_load:
                 continue
-            if sym in forbidden:
-                findings.append(ImportFinding(path=path, dll=dll, symbol=sym, delay_load=is_delay))
+            if sym not in forbidden:
+                continue
+            if respect_bundled_shims and _has_clean_bundled_shim(
+                path, dll, forbidden=forbidden, shim_cache=shim_cache
+            ):
+                continue
+            findings.append(ImportFinding(path=path, dll=dll, symbol=sym, delay_load=is_delay))
     return findings
+
+
+def load_allowlist(path: Path) -> list[str]:
+    """Load relative POSIX path glob patterns for tracked non-core Win7 blockers."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(raw, dict):
+        patterns = raw.get("allowed_patterns", [])
+    elif isinstance(raw, list):
+        patterns = raw
+    else:
+        raise ValueError(f"invalid allowlist format in {path}")
+    return [str(p) for p in patterns]
+
+
+def partition_findings(
+    root: Path,
+    findings: list[ImportFinding],
+    allowlist_patterns: list[str] | None = None,
+) -> tuple[list[ImportFinding], list[ImportFinding]]:
+    """Split *findings* into ``(unexpected, allowlisted)`` using POSIX glob patterns."""
+    if not allowlist_patterns:
+        return list(findings), []
+    unexpected: list[ImportFinding] = []
+    allowlisted: list[ImportFinding] = []
+    for finding in findings:
+        rel = (
+            finding.path.relative_to(root).as_posix()
+            if finding.path.is_relative_to(root)
+            else finding.path.as_posix()
+        )
+        if any(fnmatch.fnmatch(rel, pat) for pat in allowlist_patterns):
+            allowlisted.append(finding)
+        else:
+            unexpected.append(finding)
+    return unexpected, allowlisted
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("root", type=Path, help="Staged Windows bundle or directory to scan")
-    ap.add_argument("--fail", action="store_true", help="Exit 1 if any Win8+/Win10+ hard import is found")
+    ap.add_argument("--fail", action="store_true", help="Exit 1 if any unexpected Win8+/Win10+ hard import is found")
     ap.add_argument("--include-delay-load", action="store_true")
+    ap.add_argument("--no-bundled-shims", action="store_true", help="Do not ignore imports satisfied by clean sibling DLL shims")
+    ap.add_argument("--allowlist", type=Path, default=None, help="JSON file listing tracked optional-tool path globs")
+    ap.add_argument("--json", type=Path, default=None, help="Write structured audit report JSON to this path")
     args = ap.parse_args(argv)
-    findings = audit_tree(args.root, include_delay_load=args.include_delay_load)
-    for f in findings:
+    findings = audit_tree(
+        args.root,
+        include_delay_load=args.include_delay_load,
+        respect_bundled_shims=not args.no_bundled_shims,
+    )
+    patterns = load_allowlist(args.allowlist) if args.allowlist else None
+    unexpected, allowlisted = partition_findings(args.root, findings, patterns)
+    for f in unexpected:
         kind = "delay" if f.delay_load else "hard"
-        rel = f.path.relative_to(args.root) if f.path.is_relative_to(args.root) else f.path
+        rel = f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path)
         print(f"WIN7-BLOCKER [{kind}] {rel}: {f.dll}!{f.symbol}")
-    print(f"win7 import audit: {len(findings)} finding(s)")
-    return 1 if args.fail and findings else 0
+    for f in allowlisted:
+        kind = "delay" if f.delay_load else "hard"
+        rel = f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path)
+        print(f"WIN7-TRACKED [{kind}] {rel}: {f.dll}!{f.symbol}")
+    if args.json is not None:
+        by_binary: dict[str, list[str]] = {}
+        for f in findings:
+            rel = f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path)
+            by_binary.setdefault(rel, []).append(f"{f.dll}!{f.symbol}")
+        report = {
+            "total_findings": len(findings),
+            "unexpected_findings": len(unexpected),
+            "allowlisted_findings": len(allowlisted),
+            "binaries_with_findings": len(by_binary),
+            "unexpected": [
+                {
+                    "path": f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path),
+                    "dll": f.dll,
+                    "symbol": f.symbol,
+                    "delay_load": f.delay_load,
+                }
+                for f in unexpected
+            ],
+            "by_binary": by_binary,
+        }
+        args.json.parent.mkdir(parents=True, exist_ok=True)
+        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(
+        f"win7 import audit: {len(findings)} total finding(s) "
+        f"({len(unexpected)} unexpected, {len(allowlisted)} tracked)"
+    )
+    return 1 if args.fail and unexpected else 0
 
 
 if __name__ == "__main__":

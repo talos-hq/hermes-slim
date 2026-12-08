@@ -295,6 +295,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & (Join-Path $root 'bin/hermes.cmd') --version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python slim/win7_import_audit.py $root --allowlist slim/win7_audit_allowlist.json --json (Join-Path $out 'win7-import-audit.json') --fail
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: hermes-slim-win7-x64-unsigned-candidate
@@ -395,6 +397,16 @@ jobs:
               $signature.SignerCertificate.Subject -ne $env:EXPECTED_PUBLISHER) {
             throw "Installer publisher, signature or timestamp did not verify"
           }
+          # Negative signing-gate proof: an altered copy MUST fail Authenticode verification with HashMismatch.
+          $tampered = Join-Path $work 'tampered-setup.exe'
+          $bytes = [IO.File]::ReadAllBytes($installer)
+          $bytes[0x40] = $bytes[0x40] -bxor 0xFF
+          [IO.File]::WriteAllBytes($tampered, $bytes)
+          $tamperedSig = Get-AuthenticodeSignature -LiteralPath $tampered
+          Remove-Item -LiteralPath $tampered -Force
+          if ($tamperedSig.Status -eq 'Valid') {
+            throw "Signing gate failed to reject a tampered PE binary (status=$($tamperedSig.Status))"
+          }
           $root = Join-Path $work 'installed'
           & $installer --install-dir $root --no-setup
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -403,6 +415,8 @@ jobs:
           if ((Get-Content -LiteralPath (Join-Path $root '.bundle-sha256') -Raw).Trim() -ne
               (Get-FileHash -LiteralPath $zip.FullName).Hash) { throw "Installer did not use the signed ZIP" }
           & (Join-Path $root 'bin/hermes.cmd') --version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python slim/win7_import_audit.py $root --allowlist slim/win7_audit_allowlist.json --json (Join-Path $out 'win7-import-audit.json') --fail
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $hash = Get-FileHash -LiteralPath $installer
           "$($hash.Hash)  Hermes-Setup.exe" | Set-Content "$installer.sha256"
