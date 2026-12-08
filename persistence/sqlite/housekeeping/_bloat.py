@@ -1,12 +1,25 @@
-"""Storage bloat mitigation for SQLite ``state.db`` (#210): reasoning deduplication."""
+"""Storage bloat mitigation for SQLite ``state.db`` (#210): reasoning deduplication and admission-result TTL."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import time
+from pathlib import Path
 from typing import Any
 
+import hermes_yaml as yaml
+
+from persistence.authority.vocabulary import RETRY_HORIZON_S, STEERING
+
+from ..conversation._store.terminal import ADMISSION_PREFIX, RESULT_PREFIX
+
 REASONING_DEDUPE_MIGRATION_KEY = "migration.reasoning_dedupe.v1"
+ADMISSION_PRUNE_STATE_KEY = "gateway.admission.result_prune.v1"
+DEFAULT_ADMISSION_RESULT_TTL_DAYS = 30
+DEFAULT_ADMISSION_RESULT_TTL_S = DEFAULT_ADMISSION_RESULT_TTL_DAYS * 86400.0
+_PRUNE_MARK_INTERVAL_S = 3600.0
+_PRUNE_MAX_ROWS = 256
 
 
 def is_redundant_text_reasoning_details(reasoning_details: Any, primary_text: str) -> bool:
@@ -87,3 +100,250 @@ def run_reasoning_dedupe_migration_once(conn: sqlite3.Connection) -> dict[str, i
     )
     conn.commit()
     return counts
+
+
+def _read_profile_sessions_config(db_path: Path | None) -> dict[str, Any]:
+    """Read the profile-local ``sessions`` dict from ``<db_dir>/config.yaml`` without process globals."""
+    if db_path is None:
+        return {}
+    cfg_path = Path(db_path).parent / "config.yaml"
+    if not cfg_path.is_file():
+        return {}
+    try:
+        raw = yaml.safe_load(cfg_path.read_text(encoding="utf-8"))
+    except Exception:  # health: allow BLE001 -- invalid user config falls back to defaults
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    sessions_cfg = raw.get("sessions")
+    return sessions_cfg if isinstance(sessions_cfg, dict) else {}
+
+
+def admission_result_ttl_seconds(db_path: Path | None) -> float | None:
+    """Resolve ``sessions.admission_result_ttl_days`` in seconds (clamped >= ``RETRY_HORIZON_S``).
+
+    Returns ``None`` when explicitly disabled (``0``, ``false``, or ``null``).
+    """
+    cfg = _read_profile_sessions_config(db_path)
+    if "admission_result_ttl_days" not in cfg:
+        return DEFAULT_ADMISSION_RESULT_TTL_S
+    val = cfg["admission_result_ttl_days"]
+    if val is None or val is False:
+        return None
+    try:
+        days = float(val)
+    except (TypeError, ValueError):
+        return DEFAULT_ADMISSION_RESULT_TTL_S
+    if days <= 0:
+        return None
+    return max(days * 86400.0, float(RETRY_HORIZON_S))
+
+
+def _load_prune_state(conn: sqlite3.Connection) -> dict[str, Any]:
+    saved = conn.execute("SELECT value FROM state_meta WHERE key = ?", (ADMISSION_PRUNE_STATE_KEY,)).fetchone()
+    if saved is not None:
+        try:
+            state = json.loads(saved[0])
+            waiting = state.get("waiting", {})
+            if (
+                isinstance(state, dict)
+                and type(state.get("seq")) is int
+                and isinstance(state.get("marks"), list)
+                and isinstance(waiting, dict)
+                and all(
+                    isinstance(m, list)
+                    and len(m) == 2
+                    and isinstance(m[0], (int, float))
+                    and type(m[1]) is int
+                    for m in state["marks"]
+                )
+                and all(
+                    isinstance(k, str) and k.isdecimal() and (v is None or isinstance(v, (int, float)))
+                    for k, v in waiting.items()
+                )
+            ):
+                return {"marks": state["marks"], "seq": state["seq"], "waiting": waiting}
+        except (TypeError, ValueError):
+            pass
+    return {"marks": [], "seq": 0, "waiting": {}}
+
+
+def _record_prune_mark(conn: sqlite3.Connection, state: dict[str, Any], now: float) -> None:
+    unsettled = {
+        str(seq)
+        for (seq,) in conn.execute(
+            "SELECT seq FROM session_admissions WHERE status != 'terminal' OR outcome = ?",
+            (STEERING,),
+        )
+    }
+    waiting = state["waiting"]
+    for key, at in list(waiting.items()):
+        if key in unsettled:
+            waiting[key] = None
+        elif at is None:
+            if conn.execute("SELECT 1 FROM session_admissions WHERE seq = ?", (int(key),)).fetchone():
+                waiting[key] = now
+            else:
+                del waiting[key]
+    waiting.update(dict.fromkeys(unsettled - waiting.keys()))
+    max_seq = conn.execute("SELECT COALESCE(MAX(seq), 0) FROM session_admissions").fetchone()[0]
+    state["marks"].append([now, int(max_seq)])
+
+
+def _prune_due_mark(state: dict[str, Any], now: float, ttl_seconds: float) -> tuple[bool, list[Any] | None]:
+    marks = state["marks"]
+    aged = [m for m in marks if m[0] <= now - ttl_seconds]
+    mark_due = not marks or (now - marks[-1][0] >= _PRUNE_MARK_INTERVAL_S)
+    return mark_due, aged[-1] if aged else None
+
+
+def _expired_result_keys(
+    conn: sqlite3.Connection,
+    *,
+    cutoff: float,
+    aged_seq: int | None,
+    waiting: dict[str, float | None],
+    limit: int,
+    prune_retired: bool = False,
+) -> list[tuple[str, int | None]]:
+    """Return up to *limit* ``(state_meta.key, seq_or_none)`` pairs that are safe to delete."""
+    prefix_glob = RESULT_PREFIX + "*"
+    rows = conn.execute(
+        "SELECT sm.key, sa.seq, sa.status, sa.outcome, sa.target_session_id, "
+        "       s.ended_at, s.started_at, "
+        "       (SELECT MAX(m.timestamp) FROM messages m WHERE m.session_id = sa.target_session_id) AS last_msg_ts "
+        "FROM state_meta sm "
+        "LEFT JOIN session_admissions sa ON sa.admission_id = substr(sm.key, ?) "
+        "LEFT JOIN sessions s ON s.id = sa.target_session_id "
+        "WHERE sm.key GLOB ?",
+        (len(RESULT_PREFIX) + 1, prefix_glob),
+    ).fetchall()
+    victims: list[tuple[str, int | None]] = []
+    for row in rows:
+        if len(victims) >= limit:
+            break
+        key: str = row[0]
+        seq, status, outcome = row[1], row[2], row[3]
+        if seq is not None:
+            # Live admission row: never delete unsettled or steering admissions.
+            if status != "terminal" or outcome == STEERING:
+                continue
+            seq_key = str(seq)
+            if seq_key in waiting:
+                settled_at = waiting[seq_key]
+                if settled_at is not None and settled_at <= cutoff:
+                    victims.append((key, int(seq)))
+                continue
+            if aged_seq is not None and seq <= aged_seq:
+                victims.append((key, int(seq)))
+                continue
+            ended_at, started_at, last_msg_ts = row[5], row[6], row[7]
+            activity_ts = max(
+                (t for t in (ended_at, started_at, last_msg_ts) if isinstance(t, (int, float))),
+                default=None,
+            )
+            if ended_at is not None and activity_ts is not None and activity_ts <= cutoff:
+                victims.append((key, int(seq)))
+            continue
+
+        # No live session_admissions row: check retired tombstone or orphan.
+        admission_id = key[len(RESULT_PREFIX):]
+        retired = conn.execute(
+            "SELECT value FROM state_meta WHERE key = ?",
+            (ADMISSION_PREFIX + admission_id,),
+        ).fetchone()
+        if retired is None:
+            victims.append((key, None))
+            continue
+        if not prune_retired:
+            continue
+        try:
+            retired_at = json.loads(retired[0]).get("retired_at")
+        except (AttributeError, TypeError, ValueError):
+            retired_at = None
+        if isinstance(retired_at, (int, float)) and retired_at <= cutoff:
+            victims.append((key, None))
+    return victims
+
+
+def expired_admission_results_due(
+    conn: sqlite3.Connection,
+    *,
+    ttl_seconds: float | None = DEFAULT_ADMISSION_RESULT_TTL_S,
+    now: float | None = None,
+) -> bool:
+    """Read-only probe: True when pruning has expired rows to delete or a new mark to record."""
+    if ttl_seconds is None or ttl_seconds <= 0:
+        return False
+    has_results = conn.execute(
+        "SELECT 1 FROM state_meta WHERE key GLOB ? LIMIT 1",
+        (RESULT_PREFIX + "*",),
+    ).fetchone()
+    if has_results is None:
+        return False
+    ts = time.time() if now is None else float(now)
+    state = _load_prune_state(conn)
+    mark_due, aged = _prune_due_mark(state, ts, ttl_seconds)
+    if mark_due:
+        return True
+    aged_seq = int(aged[1]) if aged is not None else None
+    return bool(
+        _expired_result_keys(conn, cutoff=ts - ttl_seconds, aged_seq=aged_seq, waiting=state["waiting"], limit=1)
+    )
+
+
+def prune_expired_admission_results(
+    conn: sqlite3.Connection,
+    *,
+    ttl_seconds: float | None = DEFAULT_ADMISSION_RESULT_TTL_S,
+    now: float | None = None,
+    max_rows: int = _PRUNE_MAX_ROWS,
+    prune_retired: bool = False,
+) -> int:
+    """Delete expired terminal, retired, and orphaned ``gateway.admission.result.v1.*`` rows.
+
+    Returns the number of deleted ``state_meta`` rows. Unsettled/steering admissions and rows
+    within *ttl_seconds* are never deleted.
+    """
+    if ttl_seconds is None or ttl_seconds <= 0:
+        return 0
+    has_results = conn.execute(
+        "SELECT 1 FROM state_meta WHERE key GLOB ? LIMIT 1",
+        (RESULT_PREFIX + "*",),
+    ).fetchone()
+    if has_results is None:
+        return 0
+    ts = time.time() if now is None else float(now)
+    state = _load_prune_state(conn)
+    before = json.dumps(state)
+    mark_due, aged = _prune_due_mark(state, ts, ttl_seconds)
+    if mark_due:
+        _record_prune_mark(conn, state, ts)
+        _, aged = _prune_due_mark(state, ts, ttl_seconds)
+    aged_seq: int | None = None
+    if aged is not None:
+        state["marks"] = state["marks"][state["marks"].index(aged):]
+        aged_seq = int(aged[1])
+    victims = _expired_result_keys(
+        conn,
+        cutoff=ts - ttl_seconds,
+        aged_seq=aged_seq,
+        waiting=state["waiting"],
+        limit=max_rows,
+        prune_retired=prune_retired,
+    )
+    if victims:
+        conn.executemany("DELETE FROM state_meta WHERE key = ?", ((key,) for key, _ in victims))
+        for _, seq in victims:
+            if seq is not None:
+                state["waiting"].pop(str(seq), None)
+    if aged_seq is not None and len(victims) < max_rows:
+        state["seq"] = max(int(state["seq"]), aged_seq)
+    after = json.dumps(state)
+    if after != before:
+        conn.execute(
+            "INSERT INTO state_meta(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (ADMISSION_PRUNE_STATE_KEY, after),
+        )
+    return len(victims)

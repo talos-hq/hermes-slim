@@ -10,6 +10,11 @@ from persistence.authority.vocabulary import RETRY_HORIZON_S, STEERING
 
 from ..conversation._store.retirement import _compact_result
 from ..conversation._store.terminal import RESULT_PREFIX
+from ._bloat import (
+    DEFAULT_ADMISSION_RESULT_TTL_S,
+    expired_admission_results_due,
+    prune_expired_admission_results,
+)
 
 __all__ = ["compact_settled_results", "settled_results_due"]
 
@@ -48,11 +53,13 @@ def _ready_waiting(state, now, older_than):
                   if at is not None and at <= now - older_than and int(key) <= state['seq'])
 
 
-def settled_results_due(conn, older_than=RETRY_HORIZON_S):
-    """True when :func:`compact_settled_results` has a mark to record or a result to visit."""
+def settled_results_due(conn, older_than=RETRY_HORIZON_S, *, ttl_seconds=DEFAULT_ADMISSION_RESULT_TTL_S):
+    """True when :func:`compact_settled_results` has a mark to record, a result to compact, or an expired row to prune."""
     state, now = _state(conn), time.time()
     mark_due, aged = _due(state, now, older_than)
-    return mark_due or (aged is not None and state['seq'] < aged[1]) or bool(_ready_waiting(state, now, older_than))
+    if mark_due or (aged is not None and state['seq'] < aged[1]) or bool(_ready_waiting(state, now, older_than)):
+        return True
+    return expired_admission_results_due(conn, ttl_seconds=ttl_seconds, now=now)
 
 
 def _record_mark(conn, state, now):
@@ -85,7 +92,14 @@ def _compact(conn, admission_id):
     return size[0]
 
 
-def compact_settled_results(conn, older_than=RETRY_HORIZON_S, *, max_rows=MAX_ROWS, max_chars=MAX_CHARS):
+def compact_settled_results(
+    conn,
+    older_than=RETRY_HORIZON_S,
+    *,
+    max_rows=MAX_ROWS,
+    max_chars=MAX_CHARS,
+    ttl_seconds=DEFAULT_ADMISSION_RESULT_TTL_S,
+):
     """Compact the stored results of live sessions' admissions settled more than *older_than* seconds
     ago, as retirement compacts a deleted session's: the reply, flags and usage stay, the transcript
     copies go. Returns the number compacted: at most *max_rows*, stopping once *max_chars* of stored
@@ -139,4 +153,5 @@ def compact_settled_results(conn, older_than=RETRY_HORIZON_S, *, max_rows=MAX_RO
     if after != before:
         conn.execute('INSERT INTO state_meta(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
                      (STATE_KEY, after))
+    prune_expired_admission_results(conn, ttl_seconds=ttl_seconds, now=now)
     return compacted

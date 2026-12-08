@@ -39,6 +39,7 @@ from ..conversation._store.write_guards import _guarded_ids, _write_guards_rejec
 from ..gateway._routes import _sql_session_last_active
 from ._portability import SessionPortability
 from ._retirement import prune_retired_tombstones
+from ._bloat import admission_result_ttl_seconds
 from ._settled_results import compact_settled_results, settled_results_due
 
 __all__ = ["SQLiteSessionMaintenance"]
@@ -565,10 +566,13 @@ class SQLiteSessionMaintenance(SessionPortability):
     def compact_settled_results(self) -> int:
         with translated():
             holder = self._store.holder()
+            ttl_seconds = admission_result_ttl_seconds(holder.db_path)
             with holder._read_ctx() as conn:
-                if not settled_results_due(conn):
+                if not settled_results_due(conn, ttl_seconds=ttl_seconds):
                     return 0
-            return holder._execute_write(compact_settled_results)
+            return holder._execute_write(
+                lambda conn: compact_settled_results(conn, ttl_seconds=ttl_seconds)
+            )
 
     # ── selection reads and the idle archive ──────────────────────────────
 

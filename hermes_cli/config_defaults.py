@@ -2232,14 +2232,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # List delegate_task subagent runs in session lists (desktop sidebar, dashboard, session.list),
         # nested under their parent. Off by default: they are machinery, not conversations.
         "show_subagents": False,
-        # VACUUM after a prune that deleted rows (SQLite never reclaims disk on DELETE, #54189). It blocks
-        # writes (~seconds per 100MB): only at startup, only when ≥1 session went AND freelist/page_count > 25%.
-        "vacuum_after_prune": True,
-        # Minimum days between VACUUM rewrites; pruning keeps its normal cadence.
-        "min_vacuum_interval_days": 30,
-        # Minimum hours between auto-maintenance runs (tracked in state.db state_meta, shared across
-        # processes).
-        "min_interval_hours": 24,
+        "vacuum_after_prune": True,  # VACUUM after a prune when ≥1 session went AND freelist/page_count > 25%.
+        "min_vacuum_interval_days": 30,  # Minimum days between VACUUM rewrites; pruning keeps its normal cadence.
+        "min_interval_hours": 24,  # Minimum hours between auto-maintenance runs (tracked in state_meta).
+        "admission_result_ttl_days": 30,  # Days before pruning settled gateway.admission.result.v1.* (>=7d; 0=off).
 
         # Notice about the compact FTS layout (reclaims ~60%+ of state.db). OPT-IN: legacy indexes
         # stay until `hermes sessions optimize-storage` runs, since the rebuild is disk-heavy on

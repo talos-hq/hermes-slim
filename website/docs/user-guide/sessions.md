@@ -1335,4 +1335,6 @@ hermes sessions prune --older-than 30 --yes
 
 :::tip
 Auto-prune is **off by default**, and Hermes asks you once when the disk holding `state.db` runs low (see [Automatic Cleanup](#automatic-cleanup) above). When on, ended sessions inactive for `sessions.retention_days` (default 90) are removed at startup and active sessions are never touched. Session history powers `session_search` recall across past conversations, so the choice is yours: `/autoprune on|off`, or `sessions.auto_prune` in `config.yaml`. With auto-prune off, `hermes sessions prune` remains available for one-off cleanup (observed failure mode without any pruning: a 384 MB `state.db` with ~1000 sessions slowing down FTS5 inserts and `/resume` listing).
+
+Gateway admission receipts (`gateway.admission.result.v1.*` in `state_meta`) have their transcript copies compacted after the 7-day exact-retry horizon and are automatically pruned after `sessions.admission_result_ttl_days` (default `30`; set to `0` or `null` to disable deletion).
 :::
