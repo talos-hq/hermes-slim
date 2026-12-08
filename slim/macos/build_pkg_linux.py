@@ -417,7 +417,14 @@ def build_unsigned_product_pkg(
         payload_cpio_gz = build_cpio_gz(payload)
         scripts_cpio_gz = build_scripts_cpio_gz(scripts)
         distribution_xml = (
-            (HERE / "distribution.xml.in").read_text(encoding="utf-8").replace("@VERSION@", version).encode("utf-8")
+            (HERE / "distribution.xml.in")
+            .read_text(encoding="utf-8")
+            .replace("@VERSION@", version)
+            .replace(
+                'onConclusion="none">hermes-slim-component.pkg</pkg-ref>',
+                f'installKBytes="{install_kbytes}" auth="Root" onConclusion="none">#hermes-slim-component.pkg</pkg-ref>',
+            )
+            .encode("utf-8")
         )
         conclusion_txt = (HERE / "conclusion.txt").read_bytes()
         package_info_xml = _package_info_xml(version, num_files=num_files, install_kbytes=install_kbytes)

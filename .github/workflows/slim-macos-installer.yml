@@ -165,6 +165,15 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: Hermes-Slim-pkg
+      - name: Inspect package structure and Mach-O signatures
+        run: |
+          rm -rf "$RUNNER_TEMP/pkg-inspect"
+          pkgutil --expand-full Hermes-Slim.pkg "$RUNNER_TEMP/pkg-inspect"
+          lsbom "$RUNNER_TEMP/pkg-inspect/hermes-slim-component.pkg/Bom"
+          for bin in zstd-darwin-arm64 zstd-darwin-x64; do
+            codesign -dvvv --strict "$RUNNER_TEMP/pkg-inspect/hermes-slim-component.pkg/Payload/$bin"
+          done
+          rm -rf "$RUNNER_TEMP/pkg-inspect"
       - name: Notarize and staple
         id: notarize
         env:

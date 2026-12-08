@@ -126,6 +126,8 @@ class MacosPkgLinuxTests(unittest.TestCase):
             dist_text = dist_bytes.decode("utf-8")
             self.assertIn('hostArchitectures="arm64,x86_64"', dist_text)
             self.assertIn('version="0.2.1"', dist_text)
+            self.assertIn('>#hermes-slim-component.pkg</pkg-ref>', dist_text)
+            self.assertIn('installKBytes="', dist_text)
 
             # Extract Scripts (gzipped odc cpio) and confirm both bundles + postinstall + install.sh
             scripts_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Scripts")
