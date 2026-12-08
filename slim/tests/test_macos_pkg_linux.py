@@ -65,8 +65,56 @@ class MacosPkgLinuxTests(unittest.TestCase):
             self.assertIn("Distribution", names)
             self.assertIn("conclusion.txt", names)
             self.assertIn("hermes-slim-component.pkg", names)
+            self.assertIn("Bom", names)
             self.assertIn("PackageInfo", names)
+            self.assertIn("Payload", names)
             self.assertIn("Scripts", names)
+
+            # Extract PackageInfo and confirm it declares the component Payload + install-location.
+            pinfo_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "PackageInfo")
+            p_off = int(pinfo_node.findtext("data/offset"))
+            p_len = int(pinfo_node.findtext("data/length"))
+            pinfo_bytes = heap[p_off : p_off + p_len]
+            if pinfo_node.find("data/encoding").attrib.get("style") == "application/x-gzip":
+                pinfo_bytes = zlib.decompress(pinfo_bytes)
+            pinfo_xml = ET.fromstring(pinfo_bytes)
+            payload_elem = pinfo_xml.find("payload")
+            self.assertIsNotNone(payload_elem)
+            self.assertEqual(payload_elem.attrib["numberOfFiles"], "3")  # ".", zstd-darwin-arm64, zstd-darwin-x64
+            self.assertGreaterEqual(int(payload_elem.attrib["installKBytes"]), 1)
+
+            # Extract Payload (gzipped odc cpio) and confirm both zstd Mach-Os are present.
+            payload_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Payload")
+            pl_off = int(payload_node.findtext("data/offset"))
+            pl_len = int(payload_node.findtext("data/length"))
+            payload_cpio = gzip.decompress(heap[pl_off : pl_off + pl_len])
+            self.assertIn(b"./zstd-darwin-arm64", payload_cpio)
+            self.assertIn(b"./zstd-darwin-x64", payload_cpio)
+
+            # Extract Bom and verify BOMStore header + block table + vars integrity.
+            bom_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Bom")
+            b_off = int(bom_node.findtext("data/offset"))
+            b_len = int(bom_node.findtext("data/length"))
+            bom_raw = heap[b_off : b_off + b_len]
+            magic, ver, num_blocks, idx_off, idx_len, vars_off, vars_len = struct.unpack_from(">8sIIIIII", bom_raw, 0)
+            self.assertEqual(magic, b"BOMStore")
+            self.assertEqual(ver, 1)
+            self.assertEqual(idx_off + idx_len, len(bom_raw))
+            self.assertEqual(vars_off, 512)
+            self.assertGreater(num_blocks, 0)
+            # Parse variable names from BOMVars
+            var_count = struct.unpack_from(">I", bom_raw, vars_off)[0]
+            pos = vars_off + 4
+            var_names = []
+            for _ in range(var_count):
+                _bid, nlen = struct.unpack_from(">IB", bom_raw, pos)
+                pos += 5
+                var_names.append(bom_raw[pos : pos + nlen].decode("ascii"))
+                pos += nlen
+            self.assertEqual(pos - vars_off, vars_len)
+            self.assertEqual(set(var_names), {"BomInfo", "Paths", "HLIndex", "VIndex", "Size64"})
+            self.assertIn(b"zstd-darwin-arm64\x00", bom_raw)
+            self.assertIn(b"zstd-darwin-x64\x00", bom_raw)
 
             # Extract Distribution XML and verify hostArchitectures + version
             dist_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Distribution")
@@ -78,6 +126,8 @@ class MacosPkgLinuxTests(unittest.TestCase):
             dist_text = dist_bytes.decode("utf-8")
             self.assertIn('hostArchitectures="arm64,x86_64"', dist_text)
             self.assertIn('version="0.2.1"', dist_text)
+            self.assertIn('>#hermes-slim-component.pkg</pkg-ref>', dist_text)
+            self.assertIn('installKBytes="', dist_text)
 
             # Extract Scripts (gzipped odc cpio) and confirm both bundles + postinstall + install.sh
             scripts_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Scripts")
@@ -118,10 +168,70 @@ class MacosPkgLinuxTests(unittest.TestCase):
             self.assertIn("--p12-file", sign_cmd)
             self.assertIn("--p12-password-file", sign_cmd)
 
+            macho_cmd = bpl.build_rcodesign_macho_sign_command(
+                Path(td) / "zstd-raw",
+                Path(td) / "zstd-signed",
+                p12_file=Path(td) / "app.p12",
+                p12_password_file=Path(td) / "app.pw",
+                binary_identifier="com.talos-hq.hermes-slim.zstd-darwin-arm64",
+            )
+            self.assertEqual(macho_cmd[:2], ["rcodesign", "sign"])
+            self.assertIn("--for-notarization", macho_cmd)
+            self.assertIn("--code-signature-flags", macho_cmd)
+            self.assertIn("runtime", macho_cmd)
+            self.assertIn("--timestamp-url", macho_cmd)
+            self.assertIn("--binary-identifier", macho_cmd)
+
             notary_cmd = bpl.build_rcodesign_notary_command(Path(td) / "out.pkg", api_key_file=key_json)
             self.assertEqual(notary_cmd[:2], ["rcodesign", "notary-submit"])
             self.assertIn("--staple", notary_cmd)
             self.assertIn("--api-key-file", notary_cmd)
+
+    def test_sign_macho_updates_payload_scripts_and_sha256(self):
+        import build_pkg_linux as bpl
+
+        with tempfile.TemporaryDirectory() as td:
+            dist = Path(td) / "dist"
+            _populate_dist(dist, version="0.2.1")
+            out = Path(td) / "Hermes-Slim.pkg"
+            signed_ids: list[str] = []
+
+            def fake_sign(src: Path, dst: Path, ident: str) -> None:
+                signed_ids.append(ident)
+                dst.write_bytes(src.read_bytes() + b"-SIGNED")
+
+            bpl.build_unsigned_product_pkg(dist, out, sign_macho=fake_sign)
+            self.assertEqual(
+                signed_ids,
+                [
+                    "com.talos-hq.hermes-slim.zstd-darwin-arm64",
+                    "com.talos-hq.hermes-slim.zstd-darwin-x64",
+                ],
+            )
+            toc, heap = _read_xar_toc(out)
+            payload_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Payload")
+            payload_cpio = gzip.decompress(
+                heap[int(payload_node.findtext("data/offset")) : int(payload_node.findtext("data/offset")) + int(payload_node.findtext("data/length"))]
+            )
+            scripts_node = next(f for f in toc.findall(".//file") if f.findtext("name") == "Scripts")
+            scripts_cpio = gzip.decompress(
+                heap[int(scripts_node.findtext("data/offset")) : int(scripts_node.findtext("data/offset")) + int(scripts_node.findtext("data/length"))]
+            )
+            expected_bytes = b"zstd-darwin-arm64-SIGNED"
+            expected_sha = hashlib.sha256(expected_bytes).hexdigest().encode("ascii")
+            self.assertIn(expected_bytes, payload_cpio)
+            self.assertIn(expected_bytes, scripts_cpio)
+            self.assertIn(expected_sha, scripts_cpio)
+
+    def test_posix_cksum_matches_standard_vectors_and_system_cksum(self):
+        import build_pkg_linux as bpl
+
+        self.assertEqual(bpl.posix_cksum(b""), 4294967295)
+        self.assertEqual(bpl.posix_cksum(b"123456789"), 930766865)
+        if shutil.which("cksum"):
+            sample = b"hermes-slim-bom-checksum-test\x00\xff\x01"
+            out = subprocess.run(["cksum"], input=sample, check=True, capture_output=True).stdout.decode()
+            self.assertEqual(bpl.posix_cksum(sample), int(out.split()[0]))
 
 
 if __name__ == "__main__":
