@@ -1184,3 +1184,55 @@ For missing dependencies, use `hermes tools` and `hermes doctor` to identify
 the requirement. Do not run pip against a signed payload or the system Python.
 See [Package management](../reference/package-management.md) for installation
 ownership, diagnostics, and command boundaries.
+
+## Convo-Safe Transcript & Request Redaction
+
+Hermes Slim supports automatic redaction of sensitive values (credentials, emails,
+phone numbers, and long numeric IDs) via the `convo-safe` package before transcript
+persistence and before every outbound provider request (including JSON-safe redaction
+of `tool_calls[*].function.arguments`).
+
+### Modes (`config.yaml`)
+
+```yaml
+convo_safe:
+  mode: one_way          # "one_way" (default), "keybox" (opt-in encrypted), or "off"
+  redact_email: true     # Redact email addresses in transcripts and outbound requests
+  redact_long_ids: true  # Redact 9+ digit numeric IDs (prevents provider guardrail 403s)
+```
+
+- **`convo_safe.mode: one_way` (default):** Keyless one-way redaction whenever
+  `convo-safe` is installed. No master key, no Keybox sidecar, and no restore step
+  are needed; a missing `HERMES_CONVO_SAFE_MASTER_KEY` never blocks a turn or
+  session resume.
+- **`convo_safe.mode: keybox` (opt-in per profile):** Reversible encrypted Keybox
+  mode with authenticated replay bindings (`protected-transcripts/*.keybox.sqlite`).
+  Provision a 32-byte hex `HERMES_CONVO_SAFE_MASTER_KEY` in the profile `.env` via
+  a masked secret prompt (never paste keys into chat) and back it up securely — a
+  lost key fails closed with `ProtectedReplayError` on bound sessions.
+- **`convo_safe.mode: off`:** Disables automatic `convo-safe` redaction for the
+  profile.
+
+### Installing and Verifying the Wheel
+
+Install a `convo-safe` wheel carrying both one-way redaction (`redact_one_way`,
+`redact_json_one_way`) and Keybox replay (`convo_safe.replay.open_bound_replay`)
+into the active Hermes Python environment:
+
+```bash
+hermes sessions install-convo-safe --wheel /path/to/convo_safe-0.2.0-*.whl
+hermes sessions install-convo-safe --check
+```
+
+At startup, the gateway runs a self-check and logs the active protection mode
+(`one_way`, `keybox`, `off`, or `unavailable` if the wheel is not yet installed).
+
+### Existing Plaintext History Policy
+
+In the default `one_way` mode, Hermes protects all new writes and redacts every
+outbound provider request on replay — including historical plaintext rows already
+stored in `state.db` — without requiring a destructive offline database rewrite.
+When opting a profile into `keybox` mode, either start fresh protected sessions
+(`hermes sessions create-protected`) or run an explicit offline migration on a
+backed-up copy of the profile first.
+

@@ -91,7 +91,8 @@ def perform_api_call(
     from agent.protected_request import project_request, request_keybox
 
     keybox = request_keybox(agent)
-    _use_streaming = keybox is None and _should_stream(agent)
+    _is_keybox = keybox is not None and not getattr(keybox, "is_one_way", False)
+    _use_streaming = not _is_keybox and _should_stream(agent)
 
     def _perform_api_call(next_api_kwargs):
         next_api_kwargs = project_request(keybox, next_api_kwargs)
@@ -106,7 +107,7 @@ def perform_api_call(
             return agent._interruptible_streaming_api_call(
                 next_api_kwargs, on_first_delta=_stop_spinner
             )
-        if keybox is not None:
+        if _is_keybox:
             next_api_kwargs.pop("stream", None)
             return agent._interruptible_api_call(next_api_kwargs)
         from agent import relay_llm

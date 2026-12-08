@@ -108,6 +108,8 @@ def _project_pending(serialised, resolver, profile_resolver, payload):
             keybox = session_request_keybox(db, session_id)
             if keybox is None:
                 return {**payload, "data": serialised}
+            if getattr(keybox, "is_one_way", False):
+                return {**payload, "data": _project_value(keybox, serialised)}
             return bind_pending(_project_value(keybox, serialised), payload, session_id)
     home = profile_resolver(session_key) if profile_resolver is not None else None
     if home is None and is_multiplex_active():

@@ -1,14 +1,224 @@
 """Verify the encrypted sidecar before replaying a protected transcript."""
 
+import importlib.util
 import json
+import logging
 import re
+from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
+from typing import Literal, Optional
+
+logger = logging.getLogger(__name__)
 
 REPLAY_BINDING_KEY = "replay_binding"
 _MASTER_KEY_ENV = "HERMES_CONVO_SAFE_MASTER_KEY"
 _LITERAL_KEYS_ENV = "HERMES_CONVO_SAFE_LITERAL_KEYS"
 _REPLAY_MARKERS = re.compile(r"(\[\[CONVO_SAFE:[^\n]*?\]\])")
+_VALID_MODES = frozenset({"one_way", "keybox", "off"})
+
+
+@dataclass(frozen=True)
+class ConvoSafeSettings:
+    mode: Literal["one_way", "keybox", "off"] = "one_way"
+    redact_email: bool = True
+    redact_long_ids: bool = True
+
+
+@dataclass(frozen=True)
+class ConvoSafeStatus:
+    configured_mode: str
+    active_mode: str
+    package_installed: bool
+    has_one_way: bool
+    has_keybox_replay: bool
+    master_key_configured: bool
+    redact_email: bool
+    redact_long_ids: bool
+    warning: Optional[str] = None
+
+
+def load_convo_safe_settings() -> ConvoSafeSettings:
+    """Read per-profile ``convo_safe`` settings from config.yaml without creating dirs or raising."""
+    try:
+        from hermes_cli.config import get_config_path, load_config_readonly
+
+        if not get_config_path().is_file():
+            return ConvoSafeSettings()
+        cfg = load_config_readonly().get("convo_safe")
+    except Exception:  # health: allow BLE001 -- invalid or unreadable config falls back to default one_way settings
+        cfg = None
+    if not isinstance(cfg, dict):
+        return ConvoSafeSettings()
+    raw_mode = str(cfg.get("mode", "one_way") or "one_way").strip().lower()
+    mode: Literal["one_way", "keybox", "off"] = raw_mode if raw_mode in _VALID_MODES else "one_way"  # type: ignore[assignment]
+    return ConvoSafeSettings(
+        mode=mode,
+        redact_email=bool(cfg.get("redact_email", True)),
+        redact_long_ids=bool(cfg.get("redact_long_ids", True)),
+    )
+
+
+def convo_safe_capabilities() -> dict[str, bool]:
+    """Probe whether ``convo_safe`` and its one-way / Keybox replay APIs are available."""
+    try:
+        import convo_safe
+    except ImportError:
+        return {"installed": False, "has_one_way": False, "has_keybox_replay": False}
+    has_one_way = callable(getattr(convo_safe, "redact_one_way", None)) and callable(
+        getattr(convo_safe, "redact_json_one_way", None)
+    )
+    has_keybox_replay = False
+    try:
+        from convo_safe.replay import open_bound_replay
+
+        has_keybox_replay = callable(open_bound_replay)
+    except ImportError:
+        has_keybox_replay = False
+    return {
+        "installed": True,
+        "has_one_way": has_one_way,
+        "has_keybox_replay": has_keybox_replay,
+    }
+
+
+def convo_safe_startup_status() -> ConvoSafeStatus:
+    """Compute the active convo-safe protection mode for the current profile scope."""
+    from hermes_cli.config import get_env_value
+
+    settings = load_convo_safe_settings()
+    caps = convo_safe_capabilities()
+    raw_key = get_env_value(_MASTER_KEY_ENV) or ""
+    master_key_ok = len(raw_key) == 64
+    if settings.mode == "off":
+        return ConvoSafeStatus(
+            configured_mode="off",
+            active_mode="off",
+            package_installed=caps["installed"],
+            has_one_way=caps["has_one_way"],
+            has_keybox_replay=caps["has_keybox_replay"],
+            master_key_configured=master_key_ok,
+            redact_email=settings.redact_email,
+            redact_long_ids=settings.redact_long_ids,
+        )
+    if settings.mode == "keybox":
+        if not caps["has_keybox_replay"]:
+            return ConvoSafeStatus(
+                configured_mode="keybox",
+                active_mode="unavailable",
+                package_installed=caps["installed"],
+                has_one_way=caps["has_one_way"],
+                has_keybox_replay=False,
+                master_key_configured=master_key_ok,
+                redact_email=settings.redact_email,
+                redact_long_ids=settings.redact_long_ids,
+                warning="convo_safe.mode is 'keybox' but convo_safe.replay.open_bound_replay is unavailable; "
+                        "install with `hermes sessions install-convo-safe`",
+            )
+        if not master_key_ok:
+            return ConvoSafeStatus(
+                configured_mode="keybox",
+                active_mode="keybox_missing_key",
+                package_installed=True,
+                has_one_way=caps["has_one_way"],
+                has_keybox_replay=True,
+                master_key_configured=False,
+                redact_email=settings.redact_email,
+                redact_long_ids=settings.redact_long_ids,
+                warning="convo_safe.mode is 'keybox' but HERMES_CONVO_SAFE_MASTER_KEY is unset or invalid; "
+                        "protected sessions will fail closed until provisioned in .env",
+            )
+        return ConvoSafeStatus(
+            configured_mode="keybox",
+            active_mode="keybox",
+            package_installed=True,
+            has_one_way=caps["has_one_way"],
+            has_keybox_replay=True,
+            master_key_configured=True,
+            redact_email=settings.redact_email,
+            redact_long_ids=settings.redact_long_ids,
+        )
+    if caps["has_one_way"]:
+        return ConvoSafeStatus(
+            configured_mode="one_way",
+            active_mode="one_way",
+            package_installed=True,
+            has_one_way=True,
+            has_keybox_replay=caps["has_keybox_replay"],
+            master_key_configured=master_key_ok,
+            redact_email=settings.redact_email,
+            redact_long_ids=settings.redact_long_ids,
+        )
+    return ConvoSafeStatus(
+        configured_mode="one_way",
+        active_mode="unavailable",
+        package_installed=caps["installed"],
+        has_one_way=False,
+        has_keybox_replay=caps["has_keybox_replay"],
+        master_key_configured=master_key_ok,
+        redact_email=settings.redact_email,
+        redact_long_ids=settings.redact_long_ids,
+        warning="convo-safe wheel with one-way redaction is not installed; "
+                "install with `hermes sessions install-convo-safe`",
+    )
+
+
+def log_convo_safe_startup_status(profile_name: Optional[str] = None) -> ConvoSafeStatus:
+    """Log the active convo-safe protection mode once at startup."""
+    status = convo_safe_startup_status()
+    prefix = f"[profile={profile_name}] " if profile_name else ""
+    if status.active_mode == "one_way":
+        logger.info(
+            "%sconvo-safe protection active: mode=one_way (redact_email=%s, redact_long_ids=%s, no master key required)",
+            prefix, status.redact_email, status.redact_long_ids,
+        )
+    elif status.active_mode == "keybox":
+        logger.info(
+            "%sconvo-safe protection active: mode=keybox (master key present, replay sidecar supported)",
+            prefix,
+        )
+    elif status.active_mode == "off":
+        logger.info("%sconvo-safe protection disabled (convo_safe.mode=off)", prefix)
+    else:
+        logger.warning("%sconvo-safe protection inactive (mode=%s): %s", prefix, status.active_mode, status.warning)
+    return status
+
+
+class OneWayProjector:
+    """Keyless one-way convo-safe projector (no Keybox sidecar, no master key, no restore)."""
+
+    is_one_way = True
+
+    def __init__(self, *, redact_email: bool = True, redact_long_ids: bool = True) -> None:
+        import convo_safe
+
+        self._redact_one_way = convo_safe.redact_one_way
+        self._redact_json_one_way = convo_safe.redact_json_one_way
+        self.redact_email = redact_email
+        self.redact_long_ids = redact_long_ids
+
+    def redact_text(self, text: str) -> str:
+        return self._redact_one_way(
+            text, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+        )
+
+    def redact_json(self, raw_json: str) -> str:
+        return self._redact_json_one_way(
+            raw_json, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+        )
+
+
+def active_one_way_projector() -> Optional[OneWayProjector]:
+    """Return a keyless one-way projector when default one-way mode is enabled and installed."""
+    settings = load_convo_safe_settings()
+    if settings.mode != "one_way":
+        return None
+    if not convo_safe_capabilities()["has_one_way"]:
+        return None
+    return OneWayProjector(
+        redact_email=settings.redact_email,
+        redact_long_ids=settings.redact_long_ids,
+    )
 
 
 class ProtectedReplayError(RuntimeError):
@@ -22,10 +232,14 @@ def replay_log_path(db_path: Path, session_id: str) -> Path:
 
 
 def require_plaintext_fallback_allowed(db_path: Path, session_id: str) -> None:
-    """Block plaintext diversion when SQLite cannot supply a protected binding."""
+    """Block plaintext diversion when Keybox opt-in, a master key, or replay files are present."""
     from hermes_cli.config import get_env_value
 
-    if get_env_value(_MASTER_KEY_ENV) or _has_replay_files(db_path, session_id):
+    if (
+        load_convo_safe_settings().mode == "keybox"
+        or get_env_value(_MASTER_KEY_ENV)
+        or _has_replay_files(db_path, session_id)
+    ):
         raise ProtectedReplayError("Protected transcript requires a verified fallback")
 
 
@@ -201,7 +415,7 @@ def verify_protected_replay(db_path, session_id, binding, messages):
 
 
 def transcript_write_keybox(db_path, conn, session_id):
-    """Resolve the binding in the same SQLite transaction as the protected write."""
+    """Resolve the active projector in the same SQLite transaction as the transcript write."""
     from persistence.sqlite.conversation._store.sessions import _parse_model_config
 
     row = conn.execute("SELECT model_config FROM sessions WHERE id = ?", (session_id,)).fetchone()
@@ -214,7 +428,7 @@ def transcript_write_keybox(db_path, conn, session_id):
         remember_fallback_binding(db_path, session_id, binding)
         return keybox
     require_replay_binding_if_recorded(db_path, session_id)
-    return None
+    return active_one_way_projector()
 
 
 def project_session_prompt(db, conn, session_id, prompt, *, model_config=None):
@@ -233,8 +447,11 @@ def project_replay_text(keybox, text):
     """Apply automatic detection and exact matches for opted-in profile secrets."""
     from hermes_cli.config import get_env_value
 
+    one_way = bool(getattr(keybox, "is_one_way", False))
     configured = get_env_value(_LITERAL_KEYS_ENV)
     if not configured:
+        if one_way:
+            return keybox.redact_text(text)
         return keybox.redact_model_text(keybox.replay_session, text, redact_email=True)
     values = set()
     for name in configured.split(","):
@@ -248,12 +465,17 @@ def project_replay_text(keybox, text):
     literals = re.compile("|".join(re.escape(value) for value in sorted(values, key=len, reverse=True)))
 
     def redact_match(match):
+        if one_way:
+            return "[REDACTED:CREDENTIAL]"
         return keybox.get_or_create(keybox.replay_session, "CREDENTIAL", match[0])
 
     parts = _REPLAY_MARKERS.split(text)
     for index in range(0, len(parts), 2):
         parts[index] = literals.sub(redact_match, parts[index])
-    return keybox.redact_model_text(keybox.replay_session, "".join(parts), redact_email=True)
+    joined = "".join(parts)
+    if one_way:
+        return keybox.redact_text(joined)
+    return keybox.redact_model_text(keybox.replay_session, joined, redact_email=True)
 
 
 def _project_value(keybox, value):
@@ -262,14 +484,34 @@ def _project_value(keybox, value):
     if isinstance(value, list):
         return [_project_value(keybox, item) for item in value]
     if isinstance(value, dict):
+        one_way = bool(getattr(keybox, "is_one_way", False))
         projected = {}
         for name, item in value.items():
-            safe_name = _project_value(keybox, name)
+            safe_name = name if one_way else _project_value(keybox, name)
             if safe_name in projected:
                 raise ProtectedReplayError("Protected object keys collide after redaction")
             projected[safe_name] = _project_value(keybox, item)
         return projected
     return value
+
+
+def _project_json_arguments(keybox, serialized: str) -> str:
+    """Redact JSON tool arguments while preserving valid JSON and field-key context."""
+    if getattr(keybox, "is_one_way", False):
+        return keybox.redact_json(serialized)
+    from hermes_cli.config import get_env_value
+
+    if not get_env_value(_LITERAL_KEYS_ENV) and callable(getattr(keybox, "redact_json", None)):
+        settings = load_convo_safe_settings()
+        return keybox.redact_json(
+            keybox.replay_session,
+            serialized,
+            redact_email=settings.redact_email,
+            redact_long_ids=settings.redact_long_ids,
+        )
+    arguments = json.loads(serialized)
+    safe = _project_value(keybox, arguments)
+    return serialized if safe == arguments else json.dumps(safe)
 
 
 def _project_calls(keybox, calls):
@@ -280,9 +522,8 @@ def _project_calls(keybox, calls):
         function = call.get("function") if isinstance(call, dict) else None
         if isinstance(function, dict) and isinstance(function.get("arguments"), str):
             serialized = function["arguments"]
-            arguments = json.loads(serialized)
-            safe = _project_value(keybox, arguments)
-            call = {**call, "function": {**function, "arguments": serialized if safe == arguments else json.dumps(safe)}}
+            safe_args = _project_json_arguments(keybox, serialized)
+            call = {**call, "function": {**function, "arguments": safe_args}}
         projected.append(call)
     return projected
 
