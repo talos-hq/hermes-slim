@@ -2236,7 +2236,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "min_vacuum_interval_days": 30,  # Minimum days between VACUUM rewrites; pruning keeps its normal cadence.
         "min_interval_hours": 24,  # Minimum hours between auto-maintenance runs (tracked in state_meta).
         "admission_result_ttl_days": 30,  # Days before pruning settled gateway.admission.result.v1.* (>=7d; 0=off).
-
+        "fts_trigram": False,  # Opt-in secondary FTS5 trigram index (off by default; CJK falls back to LIKE).
         # Notice about the compact FTS layout (reclaims ~60%+ of state.db). OPT-IN: legacy indexes
         # stay until `hermes sessions optimize-storage` runs, since the rebuild is disk-heavy on
         # large DBs. advise = `hermes update` prints a one-line notice with reclaimable size when a

@@ -16,6 +16,7 @@ from ..conversation._store.terminal import ADMISSION_PREFIX, RESULT_PREFIX
 
 REASONING_DEDUPE_MIGRATION_KEY = "migration.reasoning_dedupe.v1"
 ADMISSION_PRUNE_STATE_KEY = "gateway.admission.result_prune.v1"
+FTS_TRIGRAM_META_KEY = "fts.trigram_enabled"
 DEFAULT_ADMISSION_RESULT_TTL_DAYS = 30
 DEFAULT_ADMISSION_RESULT_TTL_S = DEFAULT_ADMISSION_RESULT_TTL_DAYS * 86400.0
 _PRUNE_MARK_INTERVAL_S = 3600.0
@@ -347,3 +348,75 @@ def prune_expired_admission_results(
             (ADMISSION_PRUNE_STATE_KEY, after),
         )
     return len(victims)
+
+
+def trigram_fts_enabled(holder: Any, cursor: sqlite3.Cursor) -> bool:
+    """Whether ``messages_fts_trigram`` should be created/maintained for *holder*.
+
+    Opt-in by default for fresh databases (``sessions.fts_trigram: true`` in profile ``config.yaml``
+    or ``state_meta['fts.trigram_enabled'] == '1'``). Existing databases that already contain
+    ``messages_fts_trigram`` keep it until explicitly opted out or dropped via ``drop_trigram_fts``.
+    """
+    cfg = _read_profile_sessions_config(getattr(holder, "db_path", None))
+    if "fts_trigram" in cfg and cfg["fts_trigram"] is not None:
+        return bool(cfg["fts_trigram"])
+    try:
+        row = cursor.execute(
+            "SELECT value FROM state_meta WHERE key = ?", (FTS_TRIGRAM_META_KEY,)
+        ).fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    if row is not None:
+        val = str(row[0]).strip().lower()
+        if val in ("1", "true", "yes", "on"):
+            return True
+        if val in ("0", "false", "no", "off"):
+            return False
+    exists = cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts_trigram'"
+    ).fetchone()
+    return exists is not None
+
+
+def drop_trigram_fts(holder: Any) -> bool:
+    """Drop the optional ``messages_fts_trigram`` index, triggers, and view; persist opt-out."""
+    def _drop(conn: sqlite3.Connection) -> bool:
+        existed = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts_trigram'"
+        ).fetchone() is not None
+        for trigger in ("messages_fts_trigram_insert", "messages_fts_trigram_delete", "messages_fts_trigram_update"):
+            conn.execute(f"DROP TRIGGER IF EXISTS {trigger}")
+        conn.execute("DROP TABLE IF EXISTS messages_fts_trigram")
+        conn.execute("DROP VIEW IF EXISTS messages_fts_trigram_src")
+        conn.execute(
+            "INSERT INTO state_meta(key, value) VALUES (?, '0') "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (FTS_TRIGRAM_META_KEY,),
+        )
+        return existed
+
+    dropped = bool(holder._execute_write(_drop))
+    holder._trigram_available = False
+    return dropped
+
+
+def enable_trigram_fts(holder: Any) -> bool:
+    """Opt a store into ``messages_fts_trigram``, building and backfilling the trigram index."""
+    from .._schema import _ensure_fts_schema
+    from .._schema_ddl import FTS_TRIGRAM_SQL
+
+    def _enable(conn: sqlite3.Connection) -> bool:
+        cursor = conn.cursor()
+        conn.execute(
+            "INSERT INTO state_meta(key, value) VALUES (?, '1') "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (FTS_TRIGRAM_META_KEY,),
+        )
+        if not _ensure_fts_schema(holder, cursor, "messages_fts_trigram", FTS_TRIGRAM_SQL):
+            return False
+        cursor.execute("INSERT INTO messages_fts_trigram(messages_fts_trigram) VALUES('rebuild')")
+        return True
+
+    enabled = bool(holder._execute_write(_enable))
+    holder._trigram_available = enabled
+    return enabled
