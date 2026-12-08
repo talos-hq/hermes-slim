@@ -213,12 +213,18 @@ def _message_row_params(holder: StoreHolder, session_id: str, role: str, msg: di
         "tool_name": encoded_tool_name, "display_kind": msg.get("display_kind"),
         "display_metadata": display_metadata, "api_content": _str_or_none(msg.get("api_content")),
     }
+    from persistence.sqlite.housekeeping._bloat import deduplicate_reasoning_values
+
+    raw_reasoning, raw_reasoning_content, raw_reasoning_details = deduplicate_reasoning_values(
+        _reasoning("reasoning"), _reasoning("reasoning_content"), _reasoning("reasoning_details")
+    )
     return (session_id, role, encoded_content, msg.get("tool_call_id"),
         encoded_tool_calls, encoded_tool_name,
         msg.get("effect_disposition"), message_timestamp, msg.get("token_count"), msg.get("finish_reason"),
-        _scrub_surrogates(_reasoning("reasoning")), _scrub_surrogates(_reasoning("reasoning_content")),
+        _scrub_surrogates(raw_reasoning), _scrub_surrogates(raw_reasoning_content),
+        _reasoning_json_text(raw_reasoning_details),
         *(_reasoning_json_text(_reasoning(k))
-          for k in ("reasoning_details", "codex_reasoning_items", "codex_message_items")),
+          for k in ("codex_reasoning_items", "codex_message_items")),
         msg.get("platform_message_id") or msg.get("message_id"),
         1 if msg.get("observed") else 0, 1 if msg.get("_compressed_summary") else 0, 1,
         _str_or_none(msg.get("api_content")), _str_or_none(msg.get("display_kind")),
