@@ -21,6 +21,20 @@ def cmd_sessions_lazy(args, **kwargs):
 
 def _add_session_management_commands(sessions_subparsers) -> None:
     sessions_subparsers.add_parser("create-protected", help="Create a session with a protected transcript")
+    install_cs = sessions_subparsers.add_parser(
+        "install-convo-safe",
+        help="Install or verify the convo-safe wheel in the active Hermes Python environment",
+    )
+    install_cs.add_argument(
+        "--wheel",
+        default=None,
+        help="Local .whl path, HTTPS wheel URL, or requirement spec (default: convo-safe>=0.2.0)",
+    )
+    install_cs.add_argument(
+        "--check",
+        action="store_true",
+        help="Only check whether convo-safe is installed and report the active protection mode",
+    )
     sessions_rename = sessions_subparsers.add_parser(
         "rename", help="Set or change a session's title")
     sessions_rename.add_argument("session_id", help="Session ID to rename")

@@ -193,7 +193,10 @@ def normalize_model_response(
     # Agent-as-provider projection: splice the provider-agent's own tool work in as
     # call/result rows before this turn's assistant message; no-op for ordinary providers.
     keybox = request_keybox(agent)
-    if keybox is None:
+    is_keybox = keybox is not None and not getattr(keybox, "is_one_way", False)
+    if keybox is not None:
+        project_complete_response(keybox, assistant_message)
+    if not is_keybox:
         splice_provider_projection(agent, response, messages)
         _fire_post_api_request_hook(
             agent, response, assistant_message, finish_reason, api_messages=api_messages,
@@ -202,8 +205,6 @@ def normalize_model_response(
         )
         from hermes_cli.observability.shared_metrics_harness import record_reply_content
         record_reply_content(agent, response, assistant_message)
-    else:
-        project_complete_response(keybox, assistant_message)
 
     content = assistant_message.content
     if content and not agent.quiet_mode:

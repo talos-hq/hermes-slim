@@ -1454,7 +1454,30 @@ def _cmd_adopt(args):
     return cmd_adopt(args)
 
 
+def _cmd_install_convo_safe(args):
+    from persistence.convo_safe_install import install_convo_safe_wheel
+    from persistence.protected_replay import convo_safe_startup_status
+
+    result = install_convo_safe_wheel(
+        getattr(args, "wheel", None),
+        check_only=bool(getattr(args, "check", False)),
+    )
+    if not result.ok:
+        print(f"convo-safe check failed: {result.error}", file=sys.stderr)
+        return 1
+    status = convo_safe_startup_status()
+    print(
+        f"convo-safe ready (version={result.version or 'installed'}, "
+        f"one_way={result.has_one_way}, keybox_replay={result.has_keybox_replay}, "
+        f"active_mode={status.active_mode})"
+    )
+    if status.warning:
+        print(f"warning: {status.warning}", file=sys.stderr)
+    return 0
+
+
 _PRE_DB_HANDLERS = {
+    "install-convo-safe": _cmd_install_convo_safe,
     "repair": _cmd_repair, "recover": _cmd_recover, "import": _cmd_import,
     "repair-profiles": _cmd_repair_profiles,  # opens every profile's store itself
     "set-journal-mode": _cmd_set_journal_mode,  # offline: must not open the store it converts

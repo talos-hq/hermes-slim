@@ -1698,6 +1698,12 @@ class GatewayStartupMixin:
         await self._note_boot_platform_signature()  # before boot builds adapters from the config it read
         self._start_install_faulthandler()
         await self._start_log_startup_environment()
+        try:
+            from persistence.protected_replay import log_convo_safe_startup_status
+
+            log_convo_safe_startup_status()
+        except Exception:  # health: allow BLE001 -- startup self-check logging must never block gateway boot
+            logger.debug("convo-safe startup self-check failed", exc_info=True)
         if await self._abort_startup_if_shutdown_requested():
             return True
         if self._start_check_access_policy():

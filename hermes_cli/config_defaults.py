@@ -2658,9 +2658,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "backend": "auto",
         "models_max": 4,  # Router process: how many models may be resident at once.
         "port": 0,  # Port for the managed server. 0 = pick a free port at spawn.
-        # Extra ports detection probes for an external llama-server (besides 8080).
-        "detect_ports": [],
+        "detect_ports": [],  # Extra ports detection probes for an external llama-server (besides 8080).
     },
+    "convo_safe": {"mode": "one_way", "redact_email": True, "redact_long_ids": True},  # #209: keyless one-way default; keybox opt-in
     "_config_version": 57,  # Config schema version - bump this when adding new required fields
 }
 
