@@ -5,9 +5,9 @@ import logging
 import time
 from uuid import uuid4
 
-from tools.mcp_tool_common import mcp_field
+from tools.mcp.models import mcp_field
 
-logger = logging.getLogger("tools.mcp_tool")
+logger = logging.getLogger("tools.mcp.client")
 
 
 def capture_launch(tool_name: str, args: dict, task_id: str) -> dict | None:
@@ -60,9 +60,9 @@ def _launch_handle(result) -> tuple[str, str | None] | None:
     structured = mcp_field(result, "structured_content", "structuredContent")
     blocks = getattr(result, "content", None) or ()
     for value in (structured, *(_json_object(getattr(block, "text", None)) for block in blocks)):
-        if isinstance(value, dict) and _identifier(session_id := value.get("session_id")):
+        if isinstance(value, dict) and isinstance(session_id := value.get("session_id"), str) and _identifier(session_id):
             turn_id = value.get("turn_id")
-            return session_id, turn_id if _identifier(turn_id) else None
+            return session_id, turn_id if isinstance(turn_id, str) and _identifier(turn_id) else None
     return None
 
 
@@ -136,7 +136,7 @@ class SessionSealedNotifications:
             return True
 
         from agent.redact import redact_for_egress
-        from tools.process_registry import process_registry
+        from terminal_backends.process_registry import process_registry
 
         del self._pending[session_id]
         process_registry.completion_queue.put({

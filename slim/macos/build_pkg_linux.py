@@ -297,8 +297,8 @@ def _write_xar(tree: list[dict[str, object]], out_path: Path) -> None:
         style = "application/x-gzip" if compress else "application/octet-stream"
         offset = len(heap)
         heap.extend(encoded)
-        raw_sha1 = hashlib.sha1(raw).hexdigest()
-        enc_sha1 = hashlib.sha1(encoded).hexdigest()
+        raw_sha1 = hashlib.sha1(raw, usedforsecurity=False).hexdigest()
+        enc_sha1 = hashlib.sha1(encoded, usedforsecurity=False).hexdigest()
         return (
             f'<file id="{node_id}">'
             f'<type>file</type>'
@@ -326,7 +326,7 @@ def _write_xar(tree: list[dict[str, object]], out_path: Path) -> None:
         '</toc></xar>\n'
     ).encode()
     toc_comp = zlib.compress(toc_xml)
-    heap[0:20] = hashlib.sha1(toc_comp).digest()
+    heap[0:20] = hashlib.sha1(toc_comp, usedforsecurity=False).digest()
 
     header = struct.pack(
         ">4sHHQQI",
@@ -460,7 +460,7 @@ def has_xar_signature(pkg: Path) -> bool:
         return False
     _, header_size, _, toc_comp_len, _, _ = struct.unpack_from(">4sHHQQI", raw, 0)
     toc_xml = zlib.decompress(raw[header_size : header_size + toc_comp_len])
-    root = ET.fromstring(toc_xml)
+    root = ET.fromstring(toc_xml)  # noqa: S314 -- parses XAR TOC generated locally by build_pkg_linux
     return root.find(".//signature") is not None or root.find(".//x-signature") is not None
 
 

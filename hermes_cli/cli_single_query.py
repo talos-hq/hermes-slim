@@ -411,7 +411,7 @@ def _install_single_query_signal_handlers(cli):
     def _kill_foreground_and_exit(*_):
         # The worker's command runs in its own process group: SIGKILL it or it outlives os._exit.
         with suppress(Exception):
-            from tools.environments.base import kill_live_foreground_processes
+            from terminal_backends.environment_foreground import kill_live_foreground_processes
             kill_live_foreground_processes(now=True)
         os._exit(0)
 
@@ -542,7 +542,7 @@ def _run_single_query_mode(cli, query, image, quiet, oneshot, stream_json: bool 
                                     session_id=cli.session_id or "", exit_code=fail_code)
             exit_single_query(fail_code)  # credentials or agent init failed
         # No welcome banner (~420 ms cold); session id / resume hint come from _print_exit_summary().
-        from hermes_state_replay import REPLAY_BINDING_KEY
+        from persistence.protected_replay import REPLAY_BINDING_KEY
         _lookup = getattr(cli._session_db, "get_session_model_config_value", None)
         _missing = object()
         _bound = callable(_lookup) and _lookup(cli.session_id, REPLAY_BINDING_KEY, _missing) is not _missing

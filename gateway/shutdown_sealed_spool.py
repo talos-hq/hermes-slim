@@ -44,7 +44,7 @@ def _context(payload, *, create=False):
 
 
 def _key(label):
-    from hermes_state_replay import _master_key
+    from persistence.protected_replay import _master_key
 
     return hmac.digest(_master_key(), label, hashlib.sha256)
 
@@ -91,13 +91,8 @@ def verify_bound_pending(data, payload):
 
 def append_protected_pending(db, session_id, receipt_id, payload, text):
     """Commit the replay receipt and its redacted message atomically."""
+    from persistence.protected_replay import append_protected_pending_messages
+
     receipt = "gateway.sealed_spool.v1." + receipt_id
     messages = [{"role": "user", "content": text, "timestamp": payload.get("ts")}]
-
-    def write(conn):
-        if conn.execute("SELECT 1 FROM state_meta WHERE key=?", (receipt,)).fetchone():
-            return
-        db._append_messages_in_transaction(conn, session_id, messages)
-        conn.execute("INSERT INTO state_meta(key,value) VALUES (?,?)", (receipt, session_id))
-
-    db._execute_transcript_write(write, messages, patience_s=db._TRANSCRIPT_WRITE_PATIENCE_S)
+    append_protected_pending_messages(db, session_id, receipt, messages)

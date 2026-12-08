@@ -8,7 +8,7 @@ import re
 from agent.think_scrubber import THINK_TAG_NAMES
 
 _TOOL_CALL_TAG_NAMES = (
-    "tool_call", "tool_calls", "tool_result", "function_call", "function_calls",
+    "tool_call", "tool_calls", "tool_result", "function_call", "function_calls", "toolcall",
     # Bare invoke/parameter/calls blocks: DeepSeek (and routes that proxy it) serialize a native
     # call onto the text channel as <tool_calls><invoke><parameter/> blocks.
     "invoke", "parameter", "calls",

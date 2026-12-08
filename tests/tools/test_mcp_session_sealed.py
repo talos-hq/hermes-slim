@@ -14,9 +14,9 @@ from mcp.types import CallToolResult, LoggingMessageNotificationParams, TextCont
 from gateway.session_context import scoped_current_session_id, scoped_session_key
 from hermes_cli.config import atomic_config_write
 from hermes_constants import get_hermes_home
-from tools import mcp_tool, mcp_tool_handlers
-from tools.process_registry import process_registry
-from tools.process_registry_notifications import format_process_notification
+from tools.mcp import connection as mcp_connection, handlers as mcp_tool_handlers
+from terminal_backends.process_registry import process_registry
+from agent.completion_notices.rendering import format_process_notification
 
 
 def _payload(**updates):
@@ -33,7 +33,7 @@ def _notice(data, logger="clud.session"):
 def connection(monkeypatch):
     queue = Queue()
     monkeypatch.setattr(process_registry, "completion_queue", queue)
-    server = mcp_tool.MCPServerTask("configured-alias")
+    server = mcp_connection.MCPServerTask("configured-alias")
     server.session = SimpleNamespace(call_tool=AsyncMock())
     monkeypatch.setattr(mcp_tool_handlers, "_trust_gate_check", lambda *_: None)
     monkeypatch.setattr(mcp_tool_handlers, "_acquire_call_server", lambda *_: (server, None))
@@ -113,9 +113,8 @@ def test_mcp_session_sealed_toggle_off(connection):
 @pytest.mark.no_isolate
 @pytest.mark.platforms("posix")
 def test_mcp_session_sealed_over_stdio(monkeypatch, tmp_path):
-    from tools.mcp_tool_discovery import discover_mcp_tools
-    from tools.mcp_tool_lifecycle import shutdown_mcp_servers
-    from tools.mcp_tool_loop import _stop_mcp_loop
+    from tools.mcp.manager import discover_mcp_tools
+    from tools.mcp.runtime import _stop_mcp_loop, shutdown_mcp_servers
     from tools.registry import registry
 
     script = tmp_path / "server.py"
@@ -137,8 +136,10 @@ def test_mcp_session_sealed_over_stdio(monkeypatch, tmp_path):
 
         app.run()
         """), encoding="utf-8")
-    atomic_config_write(get_hermes_home() / "config.yaml",
-                        {"mcp_servers": {"clud": {"command": sys.executable, "args": [str(script)]}}})
+    atomic_config_write(
+        get_hermes_home() / "config.yaml",
+        {"mcp_servers": {"clud": {"command": sys.executable, "args": [str(script)], "protocol": "legacy"}}},
+    )
     queue = Queue()
     monkeypatch.setattr(process_registry, "completion_queue", queue)
 
