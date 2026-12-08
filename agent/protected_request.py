@@ -2,8 +2,16 @@
 
 import json
 
-from hermes_state_replay import REPLAY_BINDING_KEY, ProtectedReplayError, _open_sidecar, _project_value, project_replay_text
-from hermes_state_replay import require_replay_binding_if_recorded
+from persistence.protected_replay import (
+    REPLAY_BINDING_KEY,
+    ProtectedReplayError,
+    _open_sidecar,
+    _project_value,
+    get_store_model_config_value,
+    project_replay_text,
+    require_replay_binding_if_recorded,
+    resolve_store_db_path,
+)
 
 # These fields belong to the transport. They do not carry transcript text.
 _TRANSPORT_KEYS = {"model", "extra_headers", "timeout", "stream_options"}
@@ -12,17 +20,17 @@ _PROTOCOL_KEYS = {"id", "role", "type", "name", "tool_call_id", "call_id"}
 
 def request_keybox(agent):
     """Open a writable Keybox only for a bound session."""
-    return session_request_keybox(getattr(agent, "_session_db", None), getattr(agent, "session_id", None))
+    store = getattr(agent, "persistence", None) or getattr(agent, "_session_db", None)
+    return session_request_keybox(store, getattr(agent, "session_id", None))
 
 
 def session_request_keybox(store, session_id):
     """Resolve a saved binding for a request outside the main agent turn."""
-    lookup = getattr(store, "get_session_model_config_value", None)
-    if not session_id or not callable(lookup):
+    if not session_id or store is None:
         return None
     absent = object()
-    binding = lookup(session_id, REPLAY_BINDING_KEY, absent)
-    path = getattr(store, "db_path", None)
+    binding = get_store_model_config_value(store, session_id, REPLAY_BINDING_KEY, absent)
+    path = resolve_store_db_path(store)
     if binding is absent:
         require_replay_binding_if_recorded(path, session_id)
         return None
@@ -135,13 +143,14 @@ def protected_tool_arguments(agent, arguments):
 
 def project_compression_input(compressor, history):
     """Project structured records before the compressor serializes them."""
-    keybox = session_request_keybox(compressor._session_db, compressor._session_id)
+    store = getattr(compressor, "_persistence", None) or getattr(compressor, "_session_db", None)
+    keybox = session_request_keybox(store, compressor._session_id)
     return project_observer_history(keybox, history, None)[0]
 
 
 def protected_child_config(store, parent_id, child_id, model_config):
     """Publish the child sidecar before SQLite makes the child visible."""
-    from hermes_state_replay import fork_replay_config
+    from persistence.protected_replay import fork_replay_config
 
     keybox = session_request_keybox(store, parent_id)
-    return model_config if keybox is None else fork_replay_config(store.db_path, keybox, child_id, model_config)
+    return model_config if keybox is None else fork_replay_config(resolve_store_db_path(store), keybox, child_id, model_config)

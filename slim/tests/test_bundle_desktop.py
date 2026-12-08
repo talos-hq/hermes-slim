@@ -57,7 +57,8 @@ class BundleDesktopInclusionTests(unittest.TestCase):
                 "ui-tui/package.json",
                 "ui-tui/packages/hermes-ink/package.json",
                 "package.json",
-                "package-lock.json",
+                "pnpm-lock.yaml",
+                "pnpm-workspace.yaml",
                 "scripts/build/desktop.mjs",
                 "scripts/build/webapp.mjs",
                 "scripts/build/node-deps.mjs",
@@ -67,17 +68,11 @@ class BundleDesktopInclusionTests(unittest.TestCase):
 
             self.assertTrue((app / "assets").is_dir(), "missing assets/ in staged Slim app/")
 
-            # Every workspace link declared in package-lock.json must have its package.json so npm ci works.
-            lock = json.loads((REPO_ROOT / "package-lock.json").read_text(encoding="utf-8"))
-            workspace_dirs = sorted({
-                entry["resolved"]
-                for entry in lock.get("packages", {}).values()
-                if entry.get("link") and entry.get("resolved")
-            })
-            for ws in workspace_dirs:
+            # Every workspace package declared in pnpm-workspace.yaml must have its package.json so pnpm install works.
+            for ws in ("apps/desktop", "apps/shared", "ui-tui", "ui-tui/packages/hermes-ink", "web", "tests-js"):
                 self.assertTrue(
                     (app / ws / "package.json").is_file(),
-                    f"locked workspace manifest {ws}/package.json missing from staged Slim app/",
+                    f"workspace manifest {ws}/package.json missing from staged Slim app/",
                 )
 
             # Non-runtime repo directories remain excluded.

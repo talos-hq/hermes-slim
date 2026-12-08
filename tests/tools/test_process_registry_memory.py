@@ -9,7 +9,8 @@ tight default, and neither can exceed the enclosing cgroup or half of RAM.
 
 import pytest
 
-import tools.process_registry as pr
+import gateway.systemd_scope as scope
+import terminal_backends.process_registry as pr
 import tools.process_registry_memory as pm
 
 GIB = 1024 * 1024 * 1024
@@ -114,7 +115,7 @@ def test_scope_probe_still_uses_the_small_default(monkeypatch):
     _stub_host(monkeypatch, physical_gib=128)
     monkeypatch.delenv("TERMINAL_LOCAL_MEMORY_MAX_MB", raising=False)
 
-    probe = pr._systemd_scope_argv(
+    probe = scope._systemd_scope_argv(
         "/usr/bin/systemd-run", "probe", "/bin/sh", "-c", "exit 0"
     )
 

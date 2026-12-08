@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent.protected_request import project_observer_history, project_request, request_keybox
-from hermes_state_replay import ProtectedReplayError
+from persistence.protected_replay import ProtectedReplayError
 
 
 class Projector:
@@ -102,7 +102,7 @@ def test_auxiliary_compression_projects_prompt_and_returned_summary(monkeypatch)
 
     monkeypatch.setattr("agent.context_compressor.call_llm", call_llm)
     compressor = ContextCompressor(model="test", quiet_mode=True)
-    summary = compressor._call_summary_llm("Summarize fixture@example.org", 0.0)
+    summary = compressor._call_summary_llm([{"role": "user", "content": "Summarize fixture@example.org"}], 0.0)
     assert observed == [{"role": "user", "content": "Summarize [email-marker]"}]
     assert summary == "Recall [email-marker]"
 
