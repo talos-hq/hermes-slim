@@ -99,6 +99,56 @@ class Win7ImportAuditTests(unittest.TestCase):
             findings = audit.audit_tree(root)
             self.assertEqual({f.symbol for f in findings}, {"CreateFile2", "GetPackageFamilyName"})
 
+    def test_bundled_clean_shim_suppresses_false_positive_but_unclean_shim_fails(self):
+        import win7_import_audit as audit
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "python"
+            root.mkdir()
+            (root / "python314.dll").write_bytes(
+                _make_pe64_with_imports({"api-ms-win-core-path-l1-1-0.dll": ["PathCchCombineEx", "PathCchSkipRoot"]})
+            )
+            # Without sibling shim, PathCch* is flagged.
+            self.assertEqual(len(audit.audit_tree(root)), 2)
+
+            # With clean sibling shim DLL (like CPython's bundled Win7 shim), 0 findings.
+            shim = root / "api-ms-win-core-path-l1-1-0.dll"
+            shim.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetProcAddress"]}))
+            self.assertEqual(audit.audit_tree(root), [])
+
+            # If the shim itself hard-imports a Win8+ API, both shim and caller are flagged.
+            shim.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
+            flagged_names = {f.path.name for f in audit.audit_tree(root)}
+            self.assertEqual(flagged_names, {"python314.dll", "api-ms-win-core-path-l1-1-0.dll"})
+
+    def test_allowlist_and_json_gate_fail_on_core_regression(self):
+        import json
+        import win7_import_audit as audit
+
+        allowlist = Path(__file__).resolve().parents[1] / "win7_audit_allowlist.json"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            report = root / "audit.json"
+            primp = root / "python" / "Lib" / "site-packages" / "primp" / "primp.pyd"
+            primp.parent.mkdir(parents=True)
+            primp.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
+
+            # Only allowlisted optional tool present -> gate passes (exit 0) and records tracked finding.
+            rc = audit.main([str(root), "--allowlist", str(allowlist), "--json", str(report), "--fail"])
+            self.assertEqual(rc, 0)
+            data = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(data["unexpected_findings"], 0)
+            self.assertEqual(data["allowlisted_findings"], 1)
+
+            # Introduce a core regression in python314.dll -> gate MUST fail (exit 1).
+            core_dll = root / "python" / "python314.dll"
+            core_dll.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
+            rc_fail = audit.main([str(root), "--allowlist", str(allowlist), "--json", str(report), "--fail"])
+            self.assertEqual(rc_fail, 1)
+            data_fail = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(data_fail["unexpected_findings"], 1)
+            self.assertEqual(data_fail["unexpected"][0]["path"], "python/python314.dll")
+
 
 if __name__ == "__main__":
     unittest.main()

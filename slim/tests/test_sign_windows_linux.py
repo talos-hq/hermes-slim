@@ -56,6 +56,33 @@ class SignWindowsLinuxTests(unittest.TestCase):
             self.assertTrue(res_signed.ok, res_signed.format())
             self.assertEqual(sorted(p.name for p in verified_paths), ["_ext.pyd", "python.exe"])
 
+    def test_verify_tree_fails_on_tampered_pe_with_invalid_authenticode_digest(self):
+        import sign_windows_linux as swl
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "hermes-slim"
+            dll = root / "python" / "python314.dll"
+            dll.parent.mkdir(parents=True, exist_ok=True)
+            signed_bytes = _make_minimal_pe(signed=True)
+            dll.write_bytes(signed_bytes)
+
+            # Tamper with a byte inside the signed PE body (certificate table still present).
+            tampered = bytearray(signed_bytes)
+            tampered[0x40] ^= 0xFF
+            dll.write_bytes(bytes(tampered))
+
+            def _reject_tampered(path: Path) -> tuple[bool, str]:
+                if path.read_bytes() != signed_bytes:
+                    return False, "Signature verification: failed (HashMismatch)"
+                return True, "Succeeded"
+
+            res = swl.verify_tree(root, run_osslsigncode=True, osslsigncode_verifier=_reject_tampered)
+            self.assertFalse(res.ok)
+            self.assertEqual(res.unsigned, [])
+            self.assertEqual(len(res.invalid), 1)
+            self.assertEqual(res.invalid[0][0].name, "python314.dll")
+            self.assertIn("HashMismatch", res.format())
+
     def test_read_catalog_unescapes_powershell_backticks_and_backslashes(self):
         import sign_windows_linux as swl
 
