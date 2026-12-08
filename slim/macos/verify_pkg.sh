@@ -16,11 +16,18 @@ grep -q 'hostArchitectures="arm64,x86_64"' "$RUNNER_TEMP/expanded/Distribution" 
 for t in darwin-arm64 darwin-x64; do
   ls "$RUNNER_TEMP"/expanded/*.pkg/Scripts/bundles/hermes-slim-*-"$t".tar.zst >/dev/null || fail "package lacks the $t bundle"
   ls "$RUNNER_TEMP"/expanded/*.pkg/Scripts/bundles/zstd-"$t" >/dev/null || fail "package lacks the $t decompressor"
+  ls "$RUNNER_TEMP"/expanded/*.pkg/Payload/zstd-"$t" >/dev/null || fail "package Payload lacks zstd-$t"
 done
+ls "$RUNNER_TEMP"/expanded/*.pkg/Bom >/dev/null || fail "package lacks Bom"
+lsbom "$RUNNER_TEMP"/expanded/*.pkg/Bom | grep -q 'zstd-darwin-arm64' || fail "Bom lacks zstd-darwin-arm64"
+lsbom "$RUNNER_TEMP"/expanded/*.pkg/Bom | grep -q 'zstd-darwin-x64' || fail "Bom lacks zstd-darwin-x64"
 
 step "T3 signature (signed builds only, or fail closed when REQUIRE_SIGNING=true)"
 if pkgutil --check-signature "$pkg"; then
   pkgutil --check-signature "$pkg" | grep -q "Developer ID Installer" || fail "package signature lacks Developer ID Installer"
+  for bin in "$RUNNER_TEMP"/expanded/*.pkg/Payload/zstd-*; do
+    codesign --verify --strict --verbose=2 "$bin" || fail "Payload binary $bin failed codesign verify"
+  done
   spctl --assess --type install -vv "$pkg" || fail "Gatekeeper rejects the signed package"
   xcrun stapler validate "$pkg" || fail "notarization ticket not stapled"
 else
