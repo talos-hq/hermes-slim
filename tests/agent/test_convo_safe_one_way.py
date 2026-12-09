@@ -205,3 +205,30 @@ def test_install_convo_safe_wheel_rejects_missing_local_file(tmp_path):
     result = install_convo_safe_wheel(str(missing))
     assert result.ok is False
     assert result.error and "wheel file not found" in result.error
+
+
+def test_install_convo_safe_targets_active_pm_environment_python(tmp_path, monkeypatch):
+    """When Hermes runs with a PM-selected venv on sys.path, install/probe must target that venv's python."""
+    pm_python = tmp_path / "pm-venv" / "bin" / "python"
+    pm_python.parent.mkdir(parents=True)
+    pm_python.write_text("", encoding="utf-8")
+
+    monkeypatch.setattr("pm.environments.running_from_selected_environment", lambda _root: True)
+    monkeypatch.setattr("pm.environments.project_python", lambda _root: pm_python)
+
+    probed: list[str] = []
+
+    def fake_probe(python_executable=None):
+        probed.append(python_executable or "")
+        return {
+            "installed": True,
+            "has_one_way": True,
+            "has_keybox_replay": True,
+            "version": "0.2.0",
+        }
+
+    monkeypatch.setattr("persistence.convo_safe_install.probe_convo_safe", fake_probe)
+    result = install_convo_safe_wheel(check_only=True)
+    assert result.ok is True
+    assert result.python == str(pm_python)
+    assert probed == [str(pm_python)]
