@@ -73,10 +73,10 @@ commit and protect those tags from modification or deletion.
 ### Windows 7 feature boundary
 
 The Windows 7 SP1 x64 candidate ships a patched CPython 3.14.9 runtime (`slim/build_win7_python.py`)
-plus all eight bundled Rust PyO3 native wheels compiled against `x86_64-win7-windows-msvc`
+plus all nine bundled Rust PyO3 native wheels compiled against `x86_64-win7-windows-msvc`
 (`slim/build_win7_wheels.py`: `pydantic-core`, `jiter`, `rpds-py`, `watchfiles`, `resvg-py`,
-`primp`, `nemo-relay`, `cryptography`). CI enforces zero Windows 8+/10+ hard-imports across the
-Python runtime and all eight wheels (`slim/win7_import_audit.py --allowlist slim/win7_audit_allowlist.json --fail`).
+`primp`, `nemo-relay`, `cryptography`, `firecrawl-anydoc`). CI enforces zero Windows 8+/10+ hard-imports across the
+Python runtime and all nine wheels (`slim/win7_import_audit.py --allowlist slim/win7_audit_allowlist.json --fail`).
 
 Bundled external helper tools with no upstream Windows 7 build remain allowlisted and fall back
 gracefully or are unsupported on Windows 7 SP1:

@@ -209,6 +209,7 @@ jobs:
           - primp
           - nemo-relay
           - cryptography
+          - firecrawl-anydoc
     permissions:
       contents: read
     steps:

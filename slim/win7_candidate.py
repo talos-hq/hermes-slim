@@ -106,6 +106,15 @@ WHEEL_SPECS: dict[str, WheelSpec] = {
             abi3=True,
             needs_openssl=True,
         ),
+        WheelSpec(
+            package="firecrawl-anydoc",
+            key="firecrawl_anydoc",
+            wheel_tag="-cp310-abi3-win_amd64.whl",
+            manifest_rel="python/Cargo.toml",
+            dll_name="anydoc_python.dll",
+            pyd_prefix="anydoc/_anydoc",
+            abi3=True,
+        ),
     )
 }
 
@@ -221,6 +230,7 @@ def write_manifest(runtime: Path, wheels_dir: Path, manifest: Path, lock_path: P
 
 def smoke_native_wheels() -> None:
     """Import and exercise every rebuilt Windows 7 Rust PyO3 extension."""
+    import anydoc
     import jiter
     import nemo_relay
     import primp
@@ -247,6 +257,8 @@ def smoke_native_wheels() -> None:
         raise AssertionError("primp.Client missing")
     if not hasattr(nemo_relay, "__file__"):
         raise AssertionError("nemo_relay module invalid")
+    if not hasattr(anydoc, "__file__"):
+        raise AssertionError("anydoc module invalid")
     digest = hashes.Hash(hashes.SHA256())
     digest.update(b"win7")
     if len(digest.finalize()) != 32:

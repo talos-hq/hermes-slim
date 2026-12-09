@@ -184,6 +184,7 @@ print(f'Pydantic Core {__version__} validated a model')
     Invoke-SmokeStep 'native-wheels' {
         $ErrorActionPreference = 'Stop'
         $probe = @'
+import anydoc
 import jiter
 import rpds
 import watchfiles
@@ -198,6 +199,7 @@ assert hasattr(watchfiles, 'watch')
 assert hasattr(resvg_py, 'svg_to_bytes')
 assert hasattr(primp, 'Client')
 assert hasattr(nemo_relay, '__file__')
+assert hasattr(anydoc, '__file__')
 digest = hashes.Hash(hashes.SHA256())
 digest.update(b'win7')
 assert len(digest.finalize()) == 32
