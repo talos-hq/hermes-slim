@@ -23,6 +23,7 @@ class WheelSpec:
     cargo_features: tuple[str, ...] = ()
     abi3: bool = False
     needs_openssl: bool = False
+    use_soldr: bool = True
 
 
 WHEEL_SPECS: dict[str, WheelSpec] = {
@@ -78,6 +79,8 @@ WHEEL_SPECS: dict[str, WheelSpec] = {
             dll_name="primp.dll",
             pyd_prefix="primp/primp",
             abi3=True,
+            # soldr's Windows zccache wrapper splits spaces inside multi-feature --check-cfg flags.
+            use_soldr=False,
         ),
         WheelSpec(
             package="nemo-relay",
@@ -88,6 +91,7 @@ WHEEL_SPECS: dict[str, WheelSpec] = {
             pyd_prefix="nemo_relay/_native",
             cargo_features=("pyo3/extension-module",),
             abi3=True,
+            use_soldr=False,
         ),
         WheelSpec(
             package="cryptography",

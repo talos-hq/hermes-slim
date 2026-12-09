@@ -112,22 +112,32 @@ def _configure_openssl_env(env: dict[str, str]) -> None:
     """Configure static OpenSSL discovery on Windows build hosts for cryptography."""
     env.setdefault("OPENSSL_STATIC", "1")
     env.setdefault("PYO3_PYTHON", sys.executable)
+    candidates: list[Path] = []
     if env.get("OPENSSL_DIR"):
+        candidates.append(Path(env["OPENSSL_DIR"]))
+    candidates.extend(
+        (
+            Path(r"C:\vcpkg\installed\x64-windows-static"),
+            Path(r"C:\Program Files\OpenSSL-Win64"),
+            Path(r"C:\Program Files\OpenSSL"),
+        )
+    )
+    for candidate in candidates:
+        if not (candidate / "include" / "openssl").is_dir():
+            continue
+        env["OPENSSL_DIR"] = str(candidate)
+        env.setdefault("OPENSSL_INCLUDE_DIR", str(candidate / "include"))
+        for subdir in (r"lib\VC\x64\MD", r"lib\VC\x64\MT", "lib"):
+            lib_path = candidate / subdir
+            if (lib_path / "libssl_static.lib").is_file() and (lib_path / "libcrypto_static.lib").is_file():
+                env.setdefault("OPENSSL_LIB_DIR", str(lib_path))
+                env.setdefault("OPENSSL_LIBS", "libssl_static:libcrypto_static")
+                return
+            if (lib_path / "libssl.lib").is_file() and (lib_path / "libcrypto.lib").is_file():
+                env.setdefault("OPENSSL_LIB_DIR", str(lib_path))
+                env.setdefault("OPENSSL_LIBS", "libssl:libcrypto")
+                return
         return
-    for candidate in (
-        Path(r"C:\vcpkg\installed\x64-windows-static"),
-        Path(r"C:\Program Files\OpenSSL-Win64"),
-        Path(r"C:\Program Files\OpenSSL"),
-    ):
-        if (candidate / "include" / "openssl").is_dir():
-            env["OPENSSL_DIR"] = str(candidate)
-            for subdir in ("lib", r"lib\VC\x64\MT", r"lib\VC\x64\MD"):
-                lib_path = candidate / subdir
-                if (lib_path / "libcrypto.lib").is_file() or (lib_path / "libcrypto_static.lib").is_file():
-                    env.setdefault("OPENSSL_LIB_DIR", str(lib_path))
-                    env.setdefault("OPENSSL_INCLUDE_DIR", str(candidate / "include"))
-                    break
-            return
 
 
 def _extract_sdist_root(sdist_tarball: Path, extract_dir: Path) -> Path:
@@ -182,8 +192,7 @@ def build_wheel(
         _configure_openssl_env(env)
 
     cmd = [
-        "soldr",
-        "cargo",
+        *(["soldr", "cargo"] if spec.use_soldr else ["cargo"]),
         "build",
         "--locked",
         "--release",
@@ -192,6 +201,9 @@ def build_wheel(
         "-Z",
         "build-std=std,panic_abort",
     ]
+    if not spec.use_soldr:
+        env.pop("RUSTC_WRAPPER", None)
+        env.pop("CARGO_BUILD_RUSTC_WRAPPER", None)
     if spec.manifest_rel != "Cargo.toml":
         cmd.extend(["--manifest-path", spec.manifest_rel])
     if spec.cargo_features:

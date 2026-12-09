@@ -233,11 +233,19 @@ jobs:
         run: |
           python -m pip install --only-binary :all: cffi
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hasStatic = {
+            param($root)
+            (Test-Path (Join-Path $root 'include\openssl')) -and (
+              (Test-Path (Join-Path $root 'lib\VC\x64\MD\libssl_static.lib')) -or
+              (Test-Path (Join-Path $root 'lib\VC\x64\MT\libssl_static.lib')) -or
+              ((Test-Path (Join-Path $root 'lib\libssl.lib')) -and ($root -like '*static*'))
+            )
+          }
           $opensslRoot = @(
             'C:\Program Files\OpenSSL',
             'C:\Program Files\OpenSSL-Win64',
             'C:\vcpkg\installed\x64-windows-static'
-          ) | Where-Object { Test-Path (Join-Path $_ 'include\openssl') } | Select-Object -First 1
+          ) | Where-Object { & $hasStatic $_ } | Select-Object -First 1
           if (-not $opensslRoot) {
             & vcpkg install openssl:x64-windows-static
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -246,6 +254,7 @@ jobs:
           "OPENSSL_DIR=$opensslRoot" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           "OPENSSL_STATIC=1" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           Write-Host "Using OpenSSL root: $opensslRoot"
+          Get-ChildItem -Path (Join-Path $opensslRoot 'lib') -Recurse -Filter '*ssl*.lib' -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
       - name: Compile the Windows 7 wheel (${{ matrix.package }})
         shell: pwsh
         run: |
