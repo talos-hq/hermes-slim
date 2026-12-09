@@ -70,6 +70,27 @@ before the guest finished, rerun the failed release job after it passes.
 Restrict creation of stable release tags to the current gated default-branch
 commit and protect those tags from modification or deletion.
 
+### Windows 7 feature boundary
+
+The Windows 7 SP1 x64 candidate ships a patched CPython 3.14.9 runtime (`slim/build_win7_python.py`)
+plus all eight bundled Rust PyO3 native wheels compiled against `x86_64-win7-windows-msvc`
+(`slim/build_win7_wheels.py`: `pydantic-core`, `jiter`, `rpds-py`, `watchfiles`, `resvg-py`,
+`primp`, `nemo-relay`, `cryptography`). CI enforces zero Windows 8+/10+ hard-imports across the
+Python runtime and all eight wheels (`slim/win7_import_audit.py --allowlist slim/win7_audit_allowlist.json --fail`).
+
+Bundled external helper tools with no upstream Windows 7 build remain allowlisted and fall back
+gracefully or are unsupported on Windows 7 SP1:
+
+| Bundled component | Win8+/10+ API blocker | Windows 7 SP1 boundary / fallback |
+|---|---|---|
+| `pm-store/git-*/usr/bin/msys-2.0.dll` | `GetSystemTimePreciseAsFileTime`, `CreateFile2`, `SetThreadDescription` | Git for Windows / MSYS2 requires Win8+; Hermes falls back to system `git` or direct file tools |
+| `pm-store/node-*/node.exe` | `GetSystemTimePreciseAsFileTime`, `WaitOnAddress` | Upstream Node 22+ requires Win10+; browser/MCP JS helpers unavailable on Win7 |
+| `pm-store/ripgrep-*/rg.exe` | `WaitOnAddress`, `WakeByAddress*`, `ProcessPrng` | Hermes file-search tools fall back to Python search when `rg` cannot launch |
+| `pm-store/py-spy-*/py-spy.exe`, `pm-store/just-*/just.exe` | `WaitOnAddress`, `WakeByAddress*`, `ProcessPrng` | Developer profiling / task-runner helpers; not required by CLI or gateway |
+| `site-packages/winpty/` (`conpty.dll`, `OpenConsole.exe`, `_winpty.*.pyd`) | Windows 10 ConPTY (`CreatePseudoConsole`) | Interactive PTY terminal falls back to subprocess pipes on Win7 |
+| `tools/cua-driver/` (`computer-use.exe`, `cua-driver.exe`) | `CreateFile2`, `GetPackageFamilyName`, `WaitOnAddress`, `ProcessPrng` | Desktop Computer Use requires Win10+; disabled gracefully on Win7 |
+| `python/Scripts/*.exe`, `python/Lib/venv/scripts/nt/venv*launcher.exe` | `WaitOnAddress`, `WakeByAddress*` | Slim uses `bin/*.cmd` shims (`hermes.cmd`, `hermes-slim-setup.cmd`) invoking `python/python.exe` directly |
+
 ## Not covered yet
 - The `--service` path (launchd/systemd/scheduled task) is not exercised in CI. Hosted runners
   have no login session for systemd user units, and installing services on them is noisy.

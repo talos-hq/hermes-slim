@@ -141,10 +141,10 @@ def fetch(url: str, sha256: str, dest_dir: Path) -> Path:
 def unpack(archive: Path, dest: Path) -> None:
     if archive.name.endswith(".zip"):
         with zipfile.ZipFile(archive) as z:
-            z.extractall(dest)
+            z.extractall(dest)  # noqa: S202 -- hash-verified release archive
     else:
         with tarfile.open(archive) as t:
-            t.extractall(dest, filter="tar") if hasattr(tarfile, "data_filter") else t.extractall(dest)
+            t.extractall(dest, filter="tar")
 
 
 def stage_cua_driver(bundle: Path, target: str, downloads: Path) -> Path | None:
@@ -412,7 +412,7 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
         nuget = work / "nuget"
         shutil.rmtree(nuget, ignore_errors=True)
         with zipfile.ZipFile(candidate.get("runtime") or fetch(py_pin["url"], py_pin["sha256"], downloads)) as z:
-            z.extractall(nuget)
+            z.extractall(nuget)  # noqa: S202 -- hash-verified NuGet package
         shutil.move(nuget / "tools", bundle / "python")
         for p in (bundle / "python" / "Lib" / "site-packages").glob("pip*"):
             shutil.rmtree(p)
@@ -438,7 +438,9 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
         export += ["--extra", extra]
     run(export, cwd=REPO, env=env)
     if candidate:
-        win7_candidate.select_pydantic_wheel(reqs, candidate["pydantic_core"])
+        win7_candidate.select_wheels(
+            reqs, {key: path for key, path in candidate.items() if key != "runtime"}
+        )
 
     if cross_build:
         # Resolve the markers here: uv's Windows platform calls the machine x86_64, not AMD64.
@@ -456,7 +458,7 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
     if wheels and wheels.is_dir():
         install += ["--find-links", wheels]
     log = work / "install.log"
-    with open(log, "w") as f:
+    with open(log, "w", encoding="utf-8") as f:
         proc = subprocess.run([str(c) for c in install], cwd=REPO, env=env, stdout=f, stderr=subprocess.STDOUT, timeout=3600, check=False)
     text = log.read_text()
     print(text[-20000:])

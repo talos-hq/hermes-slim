@@ -37,6 +37,7 @@ WIN7_FORBIDDEN_IMPORTS: frozenset[str] = frozenset({
     "PathCchCombineEx",
     "PathCchSkipRoot",
     "PathCchRemoveFileSpec",
+    "ProcessPrng",
 })
 
 
