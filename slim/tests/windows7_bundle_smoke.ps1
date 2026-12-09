@@ -181,6 +181,31 @@ print(f'Pydantic Core {__version__} validated a model')
         & (Join-Path $env:HERMES_SMOKE_ROOT 'current\python\python.exe') -I -c $probe
         exit $LASTEXITCODE
     } 120
+    Invoke-SmokeStep 'native-wheels' {
+        $ErrorActionPreference = 'Stop'
+        $probe = @'
+import jiter
+import rpds
+import watchfiles
+import resvg_py
+import primp
+import nemo_relay
+from cryptography.hazmat.primitives import hashes
+
+assert jiter.from_json(b'{"win7": true}') == {'win7': True}
+assert rpds.HashTrieMap({'k': 7})['k'] == 7
+assert hasattr(watchfiles, 'watch')
+assert hasattr(resvg_py, 'svg_to_bytes')
+assert hasattr(primp, 'Client')
+assert hasattr(nemo_relay, '__file__')
+digest = hashes.Hash(hashes.SHA256())
+digest.update(b'win7')
+assert len(digest.finalize()) == 32
+print('All rebuilt Win7 Rust PyO3 wheels imported and exercised successfully')
+'@
+        & (Join-Path $env:HERMES_SMOKE_ROOT 'current\python\python.exe') -I -c $probe
+        exit $LASTEXITCODE
+    } 120
     Invoke-SmokeStep 'setup' {
         $ErrorActionPreference = 'Stop'
         $key = 'sk-or-v1-' + ('0' * 64)

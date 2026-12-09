@@ -121,7 +121,7 @@ class Win7ImportAuditTests(unittest.TestCase):
             flagged_names = {f.path.name for f in audit.audit_tree(root)}
             self.assertEqual(flagged_names, {"python314.dll", "api-ms-win-core-path-l1-1-0.dll"})
 
-    def test_allowlist_and_json_gate_fail_on_core_regression(self):
+    def test_allowlist_and_json_gate_fail_on_core_and_rebuilt_wheel_regression(self):
         import json
         import win7_import_audit as audit
 
@@ -129,19 +129,31 @@ class Win7ImportAuditTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             report = root / "audit.json"
-            primp = root / "python" / "Lib" / "site-packages" / "primp" / "primp.pyd"
-            primp.parent.mkdir(parents=True)
-            primp.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
+            rg = root / "pm-store" / "ripgrep-15.2.0-win32-x64" / "rg.exe"
+            rg.parent.mkdir(parents=True)
+            rg.write_bytes(_make_pe64_with_imports({"bcryptprimitives.dll": ["ProcessPrng"]}))
 
-            # Only allowlisted optional tool present -> gate passes (exit 0) and records tracked finding.
+            # Only allowlisted external tool present -> gate passes (exit 0) and records tracked finding.
             rc = audit.main([str(root), "--allowlist", str(allowlist), "--json", str(report), "--fail"])
             self.assertEqual(rc, 0)
             data = json.loads(report.read_text(encoding="utf-8"))
             self.assertEqual(data["unexpected_findings"], 0)
             self.assertEqual(data["allowlisted_findings"], 1)
 
+            # Rebuilt Rust PyO3 wheel (e.g. primp) is NO LONGER allowlisted -> regression MUST fail!
+            primp = root / "python" / "Lib" / "site-packages" / "primp" / "primp.pyd"
+            primp.parent.mkdir(parents=True)
+            primp.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
+            rc_wheel = audit.main([str(root), "--allowlist", str(allowlist), "--json", str(report), "--fail"])
+            self.assertEqual(rc_wheel, 1)
+            data_wheel = json.loads(report.read_text(encoding="utf-8"))
+            self.assertEqual(data_wheel["unexpected_findings"], 1)
+            self.assertEqual(data_wheel["unexpected"][0]["path"], "python/Lib/site-packages/primp/primp.pyd")
+            primp.unlink()
+
             # Introduce a core regression in python314.dll -> gate MUST fail (exit 1).
             core_dll = root / "python" / "python314.dll"
+            core_dll.parent.mkdir(parents=True, exist_ok=True)
             core_dll.write_bytes(_make_pe64_with_imports({"KERNEL32.dll": ["GetSystemTimePreciseAsFileTime"]}))
             rc_fail = audit.main([str(root), "--allowlist", str(allowlist), "--json", str(report), "--fail"])
             self.assertEqual(rc_fail, 1)
