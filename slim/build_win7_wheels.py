@@ -194,7 +194,7 @@ def build_wheel(
     cmd = [
         *(["soldr", "cargo"] if spec.use_soldr else ["cargo"]),
         "build",
-        "--locked",
+        *(["--locked"] if spec.locked else []),
         "--release",
         "--target",
         TARGET,

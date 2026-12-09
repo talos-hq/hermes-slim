@@ -24,6 +24,7 @@ class WheelSpec:
     abi3: bool = False
     needs_openssl: bool = False
     use_soldr: bool = True
+    locked: bool = True
 
 
 WHEEL_SPECS: dict[str, WheelSpec] = {
@@ -92,6 +93,8 @@ WHEEL_SPECS: dict[str, WheelSpec] = {
             cargo_features=("pyo3/extension-module",),
             abi3=True,
             use_soldr=False,
+            # sdist prunes non-Python workspace members referenced in Cargo.lock.
+            locked=False,
         ),
         WheelSpec(
             package="cryptography",
