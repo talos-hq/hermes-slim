@@ -1,7 +1,8 @@
 {
-  "description": "Tracked non-core Windows 8+/10+ hard-import blockers in the experimental Windows 7 SP1 candidate (#188). Core runtime (python/python*.exe, python/python314.dll, python/DLLs/*) and all rebuilt Rust PyO3 wheels (pydantic_core, jiter, rpds, watchfiles, resvg_py, primp, nemo_relay, cryptography) MUST NEVER be listed here; any finding outside these globs fails the win7-candidate audit gate.",
+  "description": "Tracked non-core Windows 8+/10+ hard-import blockers in the experimental Windows 7 SP1 candidate (#188). Core runtime (python/python*.exe, python/python314.dll, python/DLLs/*) and all rebuilt Rust PyO3 wheels (pydantic_core, jiter, rpds, watchfiles, resvg_py, primp, nemo_relay, cryptography, anydoc) MUST NEVER be listed here; any finding outside these globs fails the win7-candidate audit gate.",
   "allowed_patterns": [
     "**/pm-store/git-*/usr/bin/msys-2.0.dll",
+    "**/pm-store/git-*/ucrt64/bin/docx*.exe",
     "**/pm-store/node-*/node.exe",
     "**/pm-store/py-spy-*/py-spy.exe",
     "**/pm-store/ripgrep-*/rg.exe",
@@ -14,6 +15,7 @@
     "**/tools/cua-driver/computer-use.exe",
     "**/tools/cua-driver/cua-driver.exe",
     "pm-store/git-*/usr/bin/msys-2.0.dll",
+    "pm-store/git-*/ucrt64/bin/docx*.exe",
     "pm-store/node-*/node.exe",
     "pm-store/py-spy-*/py-spy.exe",
     "pm-store/ripgrep-*/rg.exe",
