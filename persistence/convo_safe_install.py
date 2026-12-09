@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_CONVO_SAFE_SPEC = "convo-safe>=0.2.0"
 
@@ -45,9 +48,26 @@ class ConvoSafeInstallResult:
     error: Optional[str] = None
 
 
+def resolve_target_python(python_executable: Optional[str] = None) -> str:
+    """Resolve the active Hermes Python interpreter (PM-selected venv when active, else sys.executable)."""
+    if python_executable:
+        return python_executable
+    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        from pm.environments import project_python, running_from_selected_environment
+
+        if running_from_selected_environment(repo_root):
+            candidate = project_python(repo_root)
+            if candidate.exists():
+                return str(candidate)
+    except (ImportError, OSError, RuntimeError) as exc:
+        logger.debug("Falling back to sys.executable for convo-safe install: %s", exc)
+    return sys.executable
+
+
 def probe_convo_safe(python_executable: Optional[str] = None) -> dict[str, object]:
-    """Verify ``convo_safe`` capabilities inside *python_executable* (default: current interpreter)."""
-    exe = python_executable or sys.executable
+    """Verify ``convo_safe`` capabilities inside *python_executable* (default: active Hermes interpreter)."""
+    exe = resolve_target_python(python_executable)
     proc = subprocess.run(
         [exe, "-c", _PROBE_CODE],
         capture_output=True,
@@ -80,7 +100,7 @@ def install_convo_safe_wheel(
     check_only: bool = False,
 ) -> ConvoSafeInstallResult:
     """Install a ``convo-safe`` wheel (local path, URL, or requirement) and verify its replay APIs."""
-    exe = python_executable or sys.executable
+    exe = resolve_target_python(python_executable)
     spec = (wheel or DEFAULT_CONVO_SAFE_SPEC).strip()
     if wheel and not wheel.startswith(("http://", "https://")) and wheel.endswith(".whl"):
         wheel_path = Path(wheel).expanduser()

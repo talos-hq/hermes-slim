@@ -1455,6 +1455,8 @@ def _cmd_adopt(args):
 
 
 def _cmd_install_convo_safe(args):
+    import importlib
+
     from persistence.convo_safe_install import install_convo_safe_wheel
     from persistence.protected_replay import convo_safe_startup_status
 
@@ -1465,6 +1467,7 @@ def _cmd_install_convo_safe(args):
     if not result.ok:
         print(f"convo-safe check failed: {result.error}", file=sys.stderr)
         return 1
+    importlib.invalidate_caches()
     status = convo_safe_startup_status()
     print(
         f"convo-safe ready (version={result.version or 'installed'}, "
