@@ -30,7 +30,7 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -513,8 +513,33 @@ def write_unsigned_list(bundle: Path, work: Path) -> None:
 
     signed, unsigned = scan(bundle)
     # The signing action resolves each catalog line against the catalog's own folder.
-    (work / "unsigned.txt").write_text("".join(f"{catalog_entry(p.relative_to(work))}\n" for p in unsigned))
+    (work / "unsigned.txt").write_text(
+        "".join(f"{catalog_entry(p.relative_to(work))}\n" for p in unsigned),
+        encoding="utf-8",
+    )
     print(f"{len(signed)} binaries signed upstream, {len(unsigned)} to sign: {work / 'unsigned.txt'}", flush=True)
+
+
+def write_remaining_unsigned_list(
+    roots: list[Path], work: Path, output_name: str = "unsigned-retry.txt"
+) -> int:
+    """Scan *roots* for still-unsigned PE files and write a Windows retry signing catalog (#236)."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from pe_signatures import scan
+
+    remaining: list[Path] = []
+    for root in roots:
+        if root.is_dir():
+            _signed, unsigned = scan(root)
+            remaining.extend(unsigned)
+    lines = [
+        f"{catalog_entry(PureWindowsPath(*path.relative_to(work).parts))}\n"
+        for path in remaining
+    ]
+    out = work / output_name
+    out.write_text("".join(lines), encoding="utf-8")
+    print(f"{len(remaining)} unsigned binaries remaining: {out}", flush=True)
+    return len(remaining)
 
 
 def package(target: str, out: Path, work: Path, host_work: Path) -> Path:

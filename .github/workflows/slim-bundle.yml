@@ -793,6 +793,9 @@ jobs:
           allow-no-subscriptions: true
       - name: Sign Windows binaries
         if: env.SIGN_WINDOWS == 'true'
+        # Azure Artifact Signing can hit its 300s per-request cap on slow ARM64 runners (#236);
+        # re-scan and retry any remaining unsigned binaries below while keeping verification fail-closed.
+        continue-on-error: true
         uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba  # v2.0.0
         with:
           # Authenticate with the Azure CLI session from the OIDC login above; no client secret.
@@ -810,6 +813,45 @@ jobs:
           signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
           files-catalog: ${{ runner.temp }}/hs-work/unsigned.txt
+          file-digest: SHA256
+          timestamp-digest: SHA256
+      - name: Check remaining unsigned Windows binaries
+        id: sign_win_check
+        if: env.SIGN_WINDOWS == 'true'
+        shell: pwsh
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'hs-work'
+          $remaining = @(Get-ChildItem -Recurse -File (Join-Path $work 'hermes-slim'), (Join-Path $work 'helper') -Include *.exe,*.dll,*.pyd |
+            Where-Object { (Get-AuthenticodeSignature -LiteralPath $_.FullName).Status -ne 'Valid' })
+          $catalog = Join-Path $work 'unsigned-retry.txt'
+          $remaining | ForEach-Object {
+            $rel = [IO.Path]::GetRelativePath($work, $_.FullName)
+            [Management.Automation.WildcardPattern]::Escape($rel)
+          } | Set-Content -LiteralPath $catalog -Encoding utf8
+          Write-Host "Remaining unsigned/invalid Windows binaries after pass 1: $($remaining.Count)"
+          if ($remaining.Count -gt 0) {
+            "has_remaining=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          } else {
+            "has_remaining=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
+      - name: Retry signing remaining Windows binaries
+        if: env.SIGN_WINDOWS == 'true' && steps.sign_win_check.outputs.has_remaining == 'true'
+        uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba  # v2.0.0
+        with:
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+          endpoint: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.AZURE_SIGNING_PROFILE }}
+          files-catalog: ${{ runner.temp }}/hs-work/unsigned-retry.txt
           file-digest: SHA256
           timestamp-digest: SHA256
       - name: Verify every Windows binary is validly signed
