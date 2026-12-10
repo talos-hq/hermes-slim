@@ -82,13 +82,23 @@ def convo_safe_capabilities() -> dict[str, bool]:
     }
 
 
+def _read_master_key_for_status() -> str:
+    """Read the profile's Keybox master key without leaking another profile's env under multiplexing."""
+    from agent.secret_scope import UnscopedSecretError
+    from hermes_cli.config import get_env_value, load_env
+
+    try:
+        return get_env_value(_MASTER_KEY_ENV) or ""
+    except UnscopedSecretError:
+        return load_env().get(_MASTER_KEY_ENV) or ""
+
+
 def convo_safe_startup_status() -> ConvoSafeStatus:
     """Compute the active convo-safe protection mode for the current profile scope."""
-    from hermes_cli.config import get_env_value
-
     settings = load_convo_safe_settings()
     caps = convo_safe_capabilities()
-    raw_key = get_env_value(_MASTER_KEY_ENV) or ""
+    # Keyless one_way and off modes never require or read HERMES_CONVO_SAFE_MASTER_KEY.
+    raw_key = _read_master_key_for_status() if settings.mode == "keybox" else ""
     master_key_ok = len(raw_key) == 64
     if settings.mode == "off":
         return ConvoSafeStatus(

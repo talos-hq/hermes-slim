@@ -259,3 +259,34 @@ def test_uv_install_command_ignores_repo_exclude_newer_config(monkeypatch):
     assert cmd[:4] == ["/usr/bin/uv", "pip", "install", "--no-config"]
     assert "--refresh-package" in cmd and "convo-safe" in cmd
     assert cmd[-3:] == ["--python", "/opt/venv/bin/python", "convo-safe>=0.2.0"]
+
+
+def test_startup_self_check_succeeds_under_multiplex_without_bound_secret_scope(tmp_path, monkeypatch, caplog):
+    """Under a multiplexed gateway boot probe (no active per-turn secret scope), startup status
+    must log mode=one_way (and keybox via profile .env) without raising UnscopedSecretError (#237)."""
+    from agent import secret_scope
+
+    _install_fake_convo_safe(monkeypatch)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+
+    token = secret_scope.set_multiplex_context(True)
+    try:
+        gateway_logger = logging.getLogger("gateway.run")
+        with caplog.at_level(logging.INFO, logger="gateway.run"):
+            status = log_convo_safe_startup_status(target_logger=gateway_logger)
+        assert status.active_mode == "one_way"
+        assert any(
+            rec.name == "gateway.run" and "convo-safe protection active: mode=one_way" in rec.getMessage()
+            for rec in caplog.records
+        )
+
+        # Opt-in keybox mode also reads the profile's .env cleanly under multiplex boot.
+        atomic_config_write(tmp_path / "config.yaml", {"convo_safe": {"mode": "keybox"}})
+        (tmp_path / ".env").write_text(f"HERMES_CONVO_SAFE_MASTER_KEY={'ab' * 32}\n", encoding="utf-8")
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="gateway.run"):
+            kb_status = log_convo_safe_startup_status(target_logger=gateway_logger)
+        assert kb_status.active_mode == "keybox"
+        assert kb_status.master_key_configured is True
+    finally:
+        secret_scope.reset_multiplex_context(token)
