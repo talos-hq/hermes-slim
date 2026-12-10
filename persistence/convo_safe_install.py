@@ -89,7 +89,19 @@ def probe_convo_safe(python_executable: Optional[str] = None) -> dict[str, objec
 def _install_command(python_executable: str, spec: str) -> list[str]:
     uv = shutil.which("uv")
     if uv:
-        return [uv, "pip", "install", "--python", python_executable, spec]
+        # --no-config avoids inheriting Hermes's repo [tool.uv] exclude-newer cutoff when a user
+        # explicitly installs a freshly published convo-safe wheel; --refresh-package bypasses stale index cache.
+        return [
+            uv,
+            "pip",
+            "install",
+            "--no-config",
+            "--refresh-package",
+            "convo-safe",
+            "--python",
+            python_executable,
+            spec,
+        ]
     return [python_executable, "-m", "pip", "install", "--upgrade", spec]
 
 

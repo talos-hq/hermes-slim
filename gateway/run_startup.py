@@ -1701,7 +1701,7 @@ class GatewayStartupMixin:
         try:
             from persistence.protected_replay import log_convo_safe_startup_status
 
-            log_convo_safe_startup_status()
+            log_convo_safe_startup_status(target_logger=logger)
         except Exception:  # health: allow BLE001 -- startup self-check logging must never block gateway boot
             logger.debug("convo-safe startup self-check failed", exc_info=True)
         if await self._abort_startup_if_shutdown_requested():

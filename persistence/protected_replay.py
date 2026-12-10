@@ -163,24 +163,29 @@ def convo_safe_startup_status() -> ConvoSafeStatus:
     )
 
 
-def log_convo_safe_startup_status(profile_name: Optional[str] = None) -> ConvoSafeStatus:
+def log_convo_safe_startup_status(
+    profile_name: Optional[str] = None,
+    *,
+    target_logger: Optional[logging.Logger] = None,
+) -> ConvoSafeStatus:
     """Log the active convo-safe protection mode once at startup."""
+    log = target_logger or logger
     status = convo_safe_startup_status()
     prefix = f"[profile={profile_name}] " if profile_name else ""
     if status.active_mode == "one_way":
-        logger.info(
+        log.info(
             "%sconvo-safe protection active: mode=one_way (redact_email=%s, redact_long_ids=%s, no master key required)",
             prefix, status.redact_email, status.redact_long_ids,
         )
     elif status.active_mode == "keybox":
-        logger.info(
+        log.info(
             "%sconvo-safe protection active: mode=keybox (master key present, replay sidecar supported)",
             prefix,
         )
     elif status.active_mode == "off":
-        logger.info("%sconvo-safe protection disabled (convo_safe.mode=off)", prefix)
+        log.info("%sconvo-safe protection disabled (convo_safe.mode=off)", prefix)
     else:
-        logger.warning("%sconvo-safe protection inactive (mode=%s): %s", prefix, status.active_mode, status.warning)
+        log.warning("%sconvo-safe protection inactive (mode=%s): %s", prefix, status.active_mode, status.warning)
     return status
 
 
