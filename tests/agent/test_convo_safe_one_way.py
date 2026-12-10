@@ -248,3 +248,14 @@ def test_startup_self_check_can_route_logs_to_gateway_logger(tmp_path, monkeypat
         rec.name == "gateway.run" and "convo-safe protection active: mode=one_way" in rec.getMessage()
         for rec in caplog.records
     )
+
+
+def test_uv_install_command_ignores_repo_exclude_newer_config(monkeypatch):
+    """Explicit install-convo-safe via uv passes --no-config so repo exclude-newer does not hide fresh releases (#237)."""
+    from persistence.convo_safe_install import _install_command
+
+    monkeypatch.setattr("persistence.convo_safe_install.shutil.which", lambda name: "/usr/bin/uv" if name == "uv" else None)
+    cmd = _install_command("/opt/venv/bin/python", "convo-safe>=0.2.0")
+    assert cmd[:4] == ["/usr/bin/uv", "pip", "install", "--no-config"]
+    assert "--refresh-package" in cmd and "convo-safe" in cmd
+    assert cmd[-3:] == ["--python", "/opt/venv/bin/python", "convo-safe>=0.2.0"]
