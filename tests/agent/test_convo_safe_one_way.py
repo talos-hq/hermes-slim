@@ -232,3 +232,19 @@ def test_install_convo_safe_targets_active_pm_environment_python(tmp_path, monke
     assert result.ok is True
     assert result.python == str(pm_python)
     assert probed == [str(pm_python)]
+
+
+def test_startup_self_check_can_route_logs_to_gateway_logger(tmp_path, monkeypatch, caplog):
+    """Passing target_logger emits the active convo-safe mode onto gateway.run so gateway.log records it (#237)."""
+    _install_fake_convo_safe(monkeypatch)
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr("hermes_cli.config.get_env_value", lambda _name: None)
+
+    gateway_logger = logging.getLogger("gateway.run")
+    with caplog.at_level(logging.INFO, logger="gateway.run"):
+        status = log_convo_safe_startup_status(target_logger=gateway_logger)
+    assert status.active_mode == "one_way"
+    assert any(
+        rec.name == "gateway.run" and "convo-safe protection active: mode=one_way" in rec.getMessage()
+        for rec in caplog.records
+    )
