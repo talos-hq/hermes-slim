@@ -976,9 +976,9 @@ def _complete_turn_payload(session: dict, st: _TurnRun, status_note: str | None,
     _error_surface = None
     if _result_status(result) == "error":
         try:
-            from agent.error_surface import build_error_surface_from_result
+            from agent.error_surface import build_error_surface_from_result, surface_provider_for_agent
             _error_surface = build_error_surface_from_result(
-                result, provider=str(getattr(agent, "provider", "") or ""),
+                result, provider=surface_provider_for_agent(agent),
                 model=str(getattr(agent, "model", "") or ""))
         except Exception:
             _error_surface = None

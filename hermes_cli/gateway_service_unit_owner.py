@@ -8,13 +8,40 @@ detached replacement; the unit exited 75, ended ``failed``, and nothing supervis
 """
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 SERVICE_NAME_ENV = "HERMES_GATEWAY_SERVICE_NAME"
 
 _DONE = {"restart": "restarted", "stop": "stopped"}
+_READONLY_ERRNOS = frozenset({errno.EROFS, errno.EACCES, errno.EPERM})
+
+
+def _has_managed_canonical_unit() -> bool:
+    """True when a non-symlink canonical unit belonging to THIS home is installed."""
+    from hermes_cli import gateway as gw
+    return any(
+        (p := gw.get_systemd_unit_path(system=s)).exists()
+        and not p.is_symlink()
+        and gw.gateway_service_owner.foreign_systemd_unit_home(s) is None
+        for s in (False, True)
+    )
+
+
+def write_managed_unit(unit_path: Path, content: str) -> bool:
+    """Write a gateway-managed systemd unit; return False for symlinked or read-only units."""
+    if unit_path.is_symlink():
+        return False
+    try:
+        unit_path.write_text(content, encoding="utf-8")
+        return True
+    except OSError as exc:
+        if exc.errno in _READONLY_ERRNOS:
+            return False
+        raise
 
 
 def _unit_name(name: str) -> str:
@@ -50,7 +77,7 @@ def resolve_owner_unit() -> tuple[str, str] | None:
     if override:
         unit = _unit_name(override)
         return _drivable(unit, _loaded_scope(unit))
-    if gw._systemd_unit_installed():
+    if gw._systemd_unit_installed() and _has_managed_canonical_unit():
         return None  # the canonical install path owns it
     from gateway.status import get_running_pid
     from hermes_cli import main_dashboard as dash

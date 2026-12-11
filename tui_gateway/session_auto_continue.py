@@ -565,9 +565,10 @@ def _emit_terminal_turn_error(
     agent = session.get("agent")
     if error_surface is None and isinstance(error, BaseException):
         with contextlib.suppress(Exception):
-            from agent.error_surface import build_error_surface_from_exception
+            from agent.error_surface import build_error_surface_from_exception, surface_provider_for_agent
             error_surface = build_error_surface_from_exception(
-                error, provider=str(getattr(agent, "provider", "") or ""), model=str(getattr(agent, "model", "") or ""),
+                error, provider=surface_provider_for_agent(agent) if agent is not None else "",
+                model=str(getattr(agent, "model", "") or ""),
                 api_key=getattr(agent, "api_key", None))
     with session["history_lock"]:
         _fail_inflight_turn(session, error, error_surface=error_surface)

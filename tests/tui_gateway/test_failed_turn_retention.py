@@ -210,6 +210,62 @@ def test_returned_error_result_carries_error_surface(emits, turn_env):
     assert snapshot["error_surface"]["layer"] == "provider"
 
 
+def test_named_custom_provider_auth_error_surface_keeps_provider_label(emits, turn_env):
+    """#244: when runtime canonicalization sets agent.provider='custom' for a named
+    providers: entry (e.g. providers.openrouter), message.complete preserves requested_provider."""
+    agent = types.SimpleNamespace(
+        session_id="session-key",
+        provider="custom",
+        requested_provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        model="deepseek/deepseek-v4.1-flash-1017",
+        run_conversation=lambda *a, **k: {
+            "final_response": "",
+            "error": "HTTP 401: User not found.",
+            "failed": True,
+            "failure_reason": "auth",
+        },
+        clear_interrupt=lambda: None,
+    )
+    session = _session(agent=agent, running=True)
+    server._start_inflight_turn(session, "hi")
+
+    server._run_prompt_submit("rid", "sid", session, "hi")
+
+    payload = _events(emits, "message.complete")[0]
+    surface = payload["error_surface"]
+    assert surface["provider"] == "openrouter"
+    assert surface["provider_label"] == "OpenRouter"
+    assert surface["api_key_env"] == "OPENROUTER_API_KEY"
+
+
+def test_escaped_exception_auth_surface_keeps_named_custom_provider(emits, turn_env):
+    """#244: escaped exceptions in _emit_terminal_turn_error also preserve requested_provider."""
+    class FakeAuthError(Exception):
+        status_code = 401
+
+    agent = types.SimpleNamespace(
+        session_id="session-key",
+        provider="custom",
+        requested_provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        model="deepseek/deepseek-v4.1-flash-1017",
+        api_key="sk-or-v1-bad",
+        run_conversation=lambda *a, **k: (_ for _ in ()).throw(FakeAuthError("HTTP 401: User not found.")),
+        clear_interrupt=lambda: None,
+    )
+    session = _session(agent=agent, running=True)
+    server._start_inflight_turn(session, "hi")
+
+    server._run_prompt_submit("rid", "sid", session, "hi")
+
+    payload = _events(emits, "message.complete")[0]
+    surface = payload["error_surface"]
+    assert surface["provider"] == "openrouter"
+    assert surface["provider_label"] == "OpenRouter"
+    assert surface["api_key_env"] == "OPENROUTER_API_KEY"
+
+
 def test_returned_error_without_reason_omits_no_frame(emits, turn_env):
     """Legacy result dicts (no failure_reason) still get a best-effort
     descriptor — never a crash, never a missing terminal frame."""

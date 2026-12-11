@@ -3196,9 +3196,8 @@ def _retire_hermes_replace_dropin(system: bool = False) -> bool:
 def refresh_systemd_unit_if_needed(system: bool = False) -> bool:
     """Rewrite the installed systemd unit when the generated definition has changed."""
     unit_path = get_systemd_unit_path(system=system)
-    if not unit_path.exists():
+    if not unit_path.exists() or unit_path.is_symlink():
         return False
-
     # Every boot/start/restart lands here: never rewrite a unit pinning another home (checked before
     # systemd_unit_is_current adopts the unit's home into os.environ).
     from hermes_cli.gateway_service_owner import unit_belongs_to_caller
@@ -3228,7 +3227,8 @@ def refresh_systemd_unit_if_needed(system: bool = False) -> bool:
         return False
 
     _prepare_service_launcher(system=system, run_as_user=expected_user)
-    unit_path.write_text(new_unit, encoding="utf-8")
+    if not gateway_service_unit_owner.write_managed_unit(unit_path, new_unit):
+        return False
     _run_systemctl(["daemon-reload"], system=system, check=True, timeout=30)
     print(f"↻ Updated gateway {_service_scope_label(system)} service definition to match the current Hermes install")
     return True
