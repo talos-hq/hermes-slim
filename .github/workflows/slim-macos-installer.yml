@@ -114,19 +114,28 @@ jobs:
         uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v4
         with:
           path: ${{ runner.temp }}/rcodesign-bin
-          key: rcodesign-${{ runner.os }}-${{ runner.arch }}-0.29.0
-      - name: Set up soldr for rcodesign
-        if: steps.sign.outputs.has_p12 == 'true' && steps.rcodesign-cache.outputs.cache-hit != 'true'
-        uses: forge-ci/setup-soldr@271d19234f51ed1a908ee6ecdd721a75dff1dbb6 # v0
-        env:
-          SOLDR_GITHUB_TOKEN: ${{ github.token }}
-      - name: Install rcodesign via soldr cargo
+          key: rcodesign-musl-${{ runner.os }}-${{ runner.arch }}-0.29.0
+      - name: Install pinned prebuilt rcodesign
         if: steps.sign.outputs.has_p12 == 'true'
         run: |
           bin_dir="$RUNNER_TEMP/rcodesign-bin"
-          mkdir -p "$bin_dir"
+          mkdir -p "$bin_dir/bin"
           if [ ! -x "$bin_dir/bin/rcodesign" ]; then
-            soldr cargo install --locked --root "$bin_dir" apple-codesign --version 0.29.0
+            arch="$(uname -m)"
+            [ "$arch" = "x86_64" ] || { echo "::error::unsupported arch for pinned rcodesign musl binary: $arch"; exit 1; }
+            version="0.29.0"
+            stem="apple-codesign-${version}-x86_64-unknown-linux-musl"
+            archive="$RUNNER_TEMP/${stem}.tar.gz"
+            sha256="dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002"
+            # Prebuilt static musl binary avoids cold-compiling 300+ crates via soldr/zccache (#239).
+            curl -fsSL --retry 3 --retry-delay 2 \
+              "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/${version}/${stem}.tar.gz" \
+              -o "$archive"
+            printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
+            tar -xzf "$archive" -C "$RUNNER_TEMP" "${stem}/rcodesign"
+            mv "$RUNNER_TEMP/${stem}/rcodesign" "$bin_dir/bin/rcodesign"
+            chmod +x "$bin_dir/bin/rcodesign"
+            rm -rf "$archive" "$RUNNER_TEMP/${stem}"
           fi
           echo "$bin_dir/bin" >> "$GITHUB_PATH"
           "$bin_dir/bin/rcodesign" --version
