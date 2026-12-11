@@ -129,3 +129,142 @@ def test_configured_literal_survives_projection_and_exact_restore(tmp_path, monk
         tool_request["messages"][0]["tool_calls"][0]["id"] = token
         with pytest.raises(ProtectedReplayError, match="protocol identifier"):
             project_request(box, tool_request)
+
+
+def test_one_way_admission_preserves_native_routing_and_auth_ids(tmp_path, monkeypatch):
+    """Default one-way convo-safe mode must redact user-authored text without
+    corrupting numeric user/chat IDs, route keys, provenance, or media paths in
+    ``native_text_v1`` (otherwise Telegram/Discord re-authorization fails with
+    ``permission_denied (user_not_authorized)`` and pauses every conversation)."""
+    pytest.importorskip("convo_safe")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.delenv("HERMES_CONVO_SAFE_MASTER_KEY", raising=False)
+    monkeypatch.setattr("hermes_cli.config.get_env_value", lambda _name: None)
+
+    uid = "887113368"
+    route = f"agent:hermeszach3:telegram:dm:{uid}"
+    media_path = f"/tmp/hermes/{uid}/123456789012/photo.jpg"
+    sha = "1234567890" + "a" * 54
+    email = "user-pii@example.org"
+    payload = {
+        "text": f"hi from {email} ref 9876543210",
+        "native_text_v1": {
+            "source": {
+                "platform": "telegram",
+                "chat_id": uid,
+                "user_id": uid,
+                "chat_name": "Zach",
+                "user_name": "Zach",
+                "chat_type": "dm",
+                "is_bot": False,
+                "message_id": "690",
+                "profile": "hermeszach3",
+                "thread_id": None,
+            },
+            "route": route,
+            "provenance": {
+                "connector": "1234567890abcdef",
+                "platform": "telegram",
+                "runtime_home": str(tmp_path),
+                "transport_home": str(tmp_path),
+                "transport_profile": "hermeszach3",
+            },
+            "timestamp": "2026-12-11T12:12:45+00:00",
+            "media": [{"path": media_path, "sha256": sha, "size": 42}],
+            "event": {
+                "user_id": uid,
+                "user_name": "Zach",
+                "message_id": "690",
+                "platform_update_id": 364516846,
+                "reply_to_message_id": "671",
+                "reply_to_text": f"quoted {email}",
+                "reply_to_author_id": uid,
+                "reply_to_author_name": "Zach",
+                "reply_to_is_own_message": False,
+                "allow_gateway_control": True,
+                "reply_expected": True,
+            },
+        },
+    }
+    payload["native_text_v1"]["ingress_sha256"] = ingress_fingerprint(payload)
+
+    with open_persistence(profile_scope(home=tmp_path), eager=True) as store:
+        db = store._bound_store().holder()
+        create_session(db, "tg-sess", "telegram")
+        create_session(db, "tg-next", "telegram")
+        epoch = begin_runtime_epoch(db, instance_id="tg-fixture")
+        identity = dict(
+            epoch=epoch,
+            principal_id=f'messaging:["hermeszach3","telegram","{uid}",null,"{uid}"]',
+            session_id="tg-sess",
+            request_id="690",
+        )
+        admitted, created = runtime.admit_session_input(db, **identity, payload=payload)
+        assert created is True
+
+        stored = admitted["payload"]
+        # User-authored text is still redacted in one-way mode.
+        assert email not in stored["text"]
+        assert "9876543210" not in stored["text"]
+        assert email not in stored["native_text_v1"]["event"]["reply_to_text"]
+
+        # Structural routing, auth, provenance, media, and digest fields survive verbatim.
+        env = stored["native_text_v1"]
+        assert env["source"]["user_id"] == uid
+        assert env["source"]["chat_id"] == uid
+        assert env["event"]["user_id"] == uid
+        assert env["event"]["reply_to_author_id"] == uid
+        assert env["route"] == route
+        assert env["provenance"]["connector"] == "1234567890abcdef"
+        assert env["media"] == [{"path": media_path, "sha256": sha, "size": 42}]
+        assert env["ingress_sha256"] == payload["native_text_v1"]["ingress_sha256"]
+
+        # Exact retry reconciliation continues to match the admitted row.
+        assert runtime.admit_session_input(db, **identity, payload=payload)[0] == admitted
+
+        # Rehoming queued inputs onto a new session preserves structural fields too.
+        moved_ids = runtime.rehome_queued_inputs(
+            db, epoch=epoch, old_session_id="tg-sess", new_session_id="tg-next", principal_prefix="messaging:"
+        )
+        assert moved_ids == [admitted["admission_id"]]
+        moved = runtime.get_session_admission(db, admission_id=admitted["admission_id"])
+        assert moved["payload"]["native_text_v1"]["source"]["user_id"] == uid
+        assert moved["payload"]["native_text_v1"]["route"] == route
+
+
+def test_one_way_admission_preserves_local_automation_and_attachments(tmp_path, monkeypatch):
+    """One-way redaction must preserve structural IDs in ``local_automation_v1``
+    and file references in ``attachments_v1`` while redacting prompt text."""
+    pytest.importorskip("convo_safe")
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.delenv("HERMES_CONVO_SAFE_MASTER_KEY", raising=False)
+    monkeypatch.setattr("hermes_cli.config.get_env_value", lambda _name: None)
+
+    target_id = "20261211041241999"
+    attachment_path = "/tmp/cache/123456789012/img.png"
+    attachment_sha = "9876543210" + "b" * 54
+    payload = {
+        "text": "notify admin@example.org",
+        "local_automation_v1": {"owner": "owner-123456789", "target": target_id},
+        "attachments_v1": {
+            "media": [{"path": attachment_path, "sha256": attachment_sha, "size": 10}],
+            "media_types": ["image/png"],
+        },
+    }
+    with open_persistence(profile_scope(home=tmp_path), eager=True) as store:
+        db = store._bound_store().holder()
+        create_session(db, "owner-123456789", "local")
+        create_session(db, target_id, "local")
+        epoch = begin_runtime_epoch(db, instance_id="auto-fixture")
+        admitted, _ = runtime.admit_session_input(
+            db,
+            epoch=epoch,
+            principal_id="automation:test",
+            session_id="owner-123456789",
+            request_id="auto-1",
+            payload=payload,
+        )
+        stored = admitted["payload"]
+        assert "admin@example.org" not in stored["text"]
+        assert stored["local_automation_v1"] == payload["local_automation_v1"]
+        assert stored["attachments_v1"] == payload["attachments_v1"]

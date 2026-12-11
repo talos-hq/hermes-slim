@@ -90,7 +90,11 @@ def admit_session_input(holder, *, epoch: int, principal_id: str, session_id: st
         return retired, False
     digest = admission_fingerprint(canonical_target=session_id, payload={'input': retry_input(canonical_payload), 'intent': intent})
     def write(conn):
-        from persistence.protected_replay import project_session_prompt, transcript_write_keybox
+        from persistence.protected_replay import (
+            project_admission_payload,
+            project_session_admission,
+            transcript_write_keybox,
+        )
 
         _epoch(conn, epoch)
         _session(conn, session_id)
@@ -103,8 +107,7 @@ def admit_session_input(holder, *, epoch: int, principal_id: str, session_id: st
                 # accepting that representation in place of the original input.
                 target = _admission_replay_target(session_id, principal_id, json.loads(old['payload_json']))
                 keybox = transcript_write_keybox(holder.db_path, conn, target) if intent == old['intent'] else None
-                from persistence.protected_replay import _project_value
-                if keybox is None or _sqlite_payload_json(_project_value(keybox, canonical_payload)) != old['payload_json']:
+                if keybox is None or _sqlite_payload_json(project_admission_payload(keybox, canonical_payload)) != old['payload_json']:
                     raise AuthorityRefusal('admission_conflict', **ADMITTED_REQUEST_CONFLICT)
             if replaces is not None:
                 check_replaced_input(conn, replaces.admission_id,
@@ -121,7 +124,7 @@ def admit_session_input(holder, *, epoch: int, principal_id: str, session_id: st
                             request_id=request_id, replaces=replaces, supersedes=supersedes,
                             api_target=api_target, rewrite=rewrite, hosted=hosted, fold=fold)
         target = _admission_replay_target(session_id, principal_id, canonical_payload)
-        encoded = _sqlite_payload_json(project_session_prompt(holder, conn, target, canonical_payload))
+        encoded = _sqlite_payload_json(project_session_admission(holder, conn, target, canonical_payload))
         admission_id = uuid.uuid4().hex
         conn.execute('''INSERT INTO session_admissions(admission_id,request_id,principal_id,
             target_session_id,lineage_json,payload_json,payload_digest,intent,status,owner_epoch)
@@ -363,16 +366,24 @@ def rehome_queued_inputs(holder, *, epoch: int, old_session_id: str, new_session
         rows = conn.execute("SELECT * FROM session_admissions WHERE target_session_id=? AND status='queued' "
                             "AND substr(principal_id,1,?)=? ORDER BY seq",
                             (old_session_id, len(principal_prefix), principal_prefix)).fetchall()
-        from persistence.protected_replay import ProtectedReplayError, _project_value, transcript_write_keybox
+        from persistence.protected_replay import (
+            ProtectedReplayError,
+            project_admission_payload,
+            transcript_write_keybox,
+        )
 
         source = transcript_write_keybox(holder.db_path, conn, old_session_id) if rows else None
         destination = transcript_write_keybox(holder.db_path, conn, new_session_id) if rows else None
+        if source is not None and not getattr(source, "is_one_way", False) and (
+            destination is None or getattr(destination, "is_one_way", False)
+        ):
+            raise ProtectedReplayError("Queued protected inputs require a protected destination")
         if source is not None and destination is None:
             raise ProtectedReplayError("Queued protected inputs require a protected destination")
         for row in rows:
             payload = json.loads(row['payload_json'])
             if destination is not None:
-                payload = _project_value(destination, payload)
+                payload = project_admission_payload(destination, payload)
             stored_payload = _sqlite_payload_json(payload)
             digest = admission_fingerprint(canonical_target=new_session_id, payload={
                 'input': retry_input(json.loads(stored_payload)), 'intent': row['intent']})
@@ -398,7 +409,11 @@ def retarget_local_automation(holder, *, epoch: int, session_id: str, principal_
     for value in (session_id, principal_id, new_target, *old_targets):
         _text(value)
     old_targets = set(old_targets)
-    from persistence.protected_replay import ProtectedReplayError, _project_value, transcript_write_keybox
+    from persistence.protected_replay import (
+        ProtectedReplayError,
+        project_admission_payload,
+        transcript_write_keybox,
+    )
 
     def write(conn):
         _epoch(conn, epoch)
@@ -418,7 +433,7 @@ def retarget_local_automation(holder, *, epoch: int, session_id: str, principal_
                 raise ProtectedReplayError("Queued protected automation requires a protected destination")
             descriptor['target'] = new_target
             if target_keybox is not None:
-                payload = _project_value(target_keybox, payload)
+                payload = project_admission_payload(target_keybox, payload)
             stored_payload = _sqlite_payload_json(payload)
             digest = admission_fingerprint(canonical_target=session_id, payload={
                 'input': retry_input(json.loads(stored_payload)), 'intent': row['intent']})

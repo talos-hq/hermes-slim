@@ -199,6 +199,9 @@ def log_convo_safe_startup_status(
     return status
 
 
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]+")
+
+
 class OneWayProjector:
     """Keyless one-way convo-safe projector (no Keybox sidecar, no master key, no restore)."""
 
@@ -213,13 +216,34 @@ class OneWayProjector:
         self.redact_long_ids = redact_long_ids
 
     def redact_text(self, text: str) -> str:
-        return self._redact_one_way(
-            text, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
-        )
+        if not _SURROGATE_RE.search(text):
+            return self._redact_one_way(
+                text, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+            )
+        # PyO3 rejects lone UTF-16 surrogates when bridging to Rust str; redact only
+        # the valid UTF-8 spans around them so surrogate-safe admission paths never crash.
+        parts = _SURROGATE_RE.split(text)
+        seps = _SURROGATE_RE.findall(text)
+        out = []
+        for idx, part in enumerate(parts):
+            if part:
+                out.append(
+                    self._redact_one_way(
+                        part, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+                    )
+                )
+            if idx < len(seps):
+                out.append(seps[idx])
+        return "".join(out)
 
     def redact_json(self, raw_json: str) -> str:
+        if not _SURROGATE_RE.search(raw_json):
+            return self._redact_json_one_way(
+                raw_json, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+            )
+        safe = raw_json.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
         return self._redact_json_one_way(
-            raw_json, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
+            safe, redact_email=self.redact_email, redact_long_ids=self.redact_long_ids
         )
 
 
@@ -444,6 +468,81 @@ def transcript_write_keybox(db_path, conn, session_id):
         return keybox
     require_replay_binding_if_recorded(db_path, session_id)
     return active_one_way_projector()
+
+
+_NATIVE_EVENT_TEXT_FIELDS = frozenset({"text", "reply_to_text", "channel_prompt", "channel_context"})
+_ADMISSION_STRUCTURAL_ENVELOPES = frozenset({
+    "attachments_v1",
+    "cli_turn_v1",
+    "display_v1",
+    "kanban_card_v1",
+    "local_automation_v1",
+    "local_operator_v1",
+    "surface_v1",
+})
+
+
+def _project_native_envelope(keybox, envelope):
+    """Project only free-text content inside ``native_text_v1``, never routing, identity,
+    authorization, provenance, or media-reference fields.
+
+    ``restore_native`` and ``check_native_route`` re-read ``source``, ``route``, ``provenance``,
+    ``media``, and ``event`` IDs directly from the stored admission row without restoring
+    placeholders. Redacting 9+ digit IDs or emails there (e.g. Telegram/Discord/WhatsApp user
+    and chat IDs in default one-way mode) permanently destroys authorization and pauses every
+    conversation with ``permission_denied (user_not_authorized)``.
+    """
+    projected = dict(envelope)
+    if "text" in projected:
+        projected["text"] = _project_value(keybox, projected["text"])
+    event = projected.get("event")
+    if isinstance(event, dict):
+        projected_event = dict(event)
+        for field in _NATIVE_EVENT_TEXT_FIELDS:
+            if field in projected_event:
+                projected_event[field] = _project_value(keybox, projected_event[field])
+        projected["event"] = projected_event
+    return projected
+
+
+def _project_api_turn_envelope(keybox, envelope):
+    """Project conversation ``history`` inside ``api_turn_v1`` while preserving structural fields."""
+    projected = dict(envelope)
+    if projected.get("history") is not None:
+        projected["history"] = _project_value(keybox, projected["history"])
+    return projected
+
+
+def project_admission_payload(keybox, payload):
+    """Project user-authored text in a ``session_admissions`` payload without mutating
+    routing, identity, authorization, provenance, media, or protocol envelope fields."""
+    if keybox is None:
+        return payload
+    if not isinstance(payload, dict):
+        return _project_value(keybox, payload)
+    projected = {}
+    for key, value in payload.items():
+        if key == "native_text_v1" and isinstance(value, dict):
+            projected[key] = _project_native_envelope(keybox, value)
+        elif key == "api_turn_v1" and isinstance(value, dict):
+            projected[key] = _project_api_turn_envelope(keybox, value)
+        elif key in _ADMISSION_STRUCTURAL_ENVELOPES:
+            projected[key] = value
+        else:
+            projected[key] = _project_value(keybox, value)
+    return projected
+
+
+def project_session_admission(db, conn, session_id, payload, *, model_config=None):
+    """Project a ``session_admissions`` payload under the session's active projector."""
+    if payload is None:
+        return None
+    db_path = resolve_store_db_path(db)
+    if model_config and REPLAY_BINDING_KEY in model_config:
+        keybox = _open_sidecar(db_path, session_id, model_config[REPLAY_BINDING_KEY], writable=True)
+    else:
+        keybox = transcript_write_keybox(db_path, conn, session_id)
+    return project_admission_payload(keybox, payload)
 
 
 def project_session_prompt(db, conn, session_id, prompt, *, model_config=None):
