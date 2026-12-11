@@ -39,6 +39,19 @@ def test_plugin_profiles_are_admitted_by_slug_not_auth_type(auth_type):
     assert [p.slug for p in CANONICAL_PROVIDERS].count("bedrock") == 1
 
 
+def test_custom_plugin_profile_does_not_enter_picker_or_clobber_label():
+    """#244: CustomProfile(name='custom', display_name='') must not be admitted to
+    CANONICAL_PROVIDERS or overwrite _PROVIDER_LABELS['custom'] = 'Custom endpoint'."""
+    from providers.base import ProviderProfile
+    from hermes_cli import models, models_catalog_static
+
+    assert models_catalog_static._plugin_provider_enters_picker(
+        ProviderProfile(name="custom", auth_type="api_key", display_name="")
+    ) is False
+    assert "custom" not in [p.slug for p in models_catalog_static.CANONICAL_PROVIDERS]
+    assert models.provider_label("custom") == "Custom endpoint"
+
+
 def test_external_process_plugin_authenticated_flag_tracks_binary_and_catalog_uses_fallback(
         monkeypatch, tmp_path):
     """The row's authenticated flag is the real binary-resolves gate (not a hardcoded slug), and the

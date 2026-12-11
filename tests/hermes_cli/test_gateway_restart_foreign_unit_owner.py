@@ -116,3 +116,52 @@ def test_detached_restart_without_any_service_still_spawns(host):
     assert exited.value.code == 0
     assert " restart " not in host.log.read_text()
     assert host.spawned == [host.gw.get_hermes_home()]
+
+
+@pytest.mark.platforms("linux")
+def test_symlinked_readonly_canonical_unit_routes_to_owner_and_never_rewrites(host, tmp_path, monkeypatch):
+    """#244: a NixOS/home-manager symlink at ~/.config/systemd/user/hermes-gateway-<hash>.service
+    pointing to a read-only unit must route restart through the live owning unit instead of
+    crashing with EROFS in refresh_systemd_unit_if_needed."""
+    host.own_gateway()
+    target = tmp_path / "nix-store-unit.service"
+    target.write_text(f"[Service]\nEnvironment=HERMES_HOME={host.gw.get_hermes_home()}\nExecStart=/bin/true\n")
+    target.chmod(0o444)
+
+    unit_path = host.gw.get_systemd_unit_path(system=False)
+    unit_path.parent.mkdir(parents=True, exist_ok=True)
+    unit_path.symlink_to(target)
+
+    # Bypass the pytest-tmp write guard so refresh_systemd_unit_if_needed actually reaches the write path.
+    monkeypatch.setattr(host.gw, "generate_systemd_unit",
+                        lambda **k: "[Service]\nEnvironment=HERMES_HOME=/opt/hermes\nExecStart=/usr/bin/hermes\n")
+    monkeypatch.setattr(host.gw.gateway_service_owner, "refuse_service_write", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_prepare_service_launcher", lambda **k: None)
+
+    # refresh_systemd_unit_if_needed must skip externally managed symlinked units cleanly (no PermissionError/EROFS)
+    assert host.gw.refresh_systemd_unit_if_needed(system=False) is False
+
+    # detached restart must route to the live cgroup owner unit rather than canonical systemd_restart
+    monkeypatch.setattr(host.gw, "systemd_restart", lambda **k: (_ for _ in ()).throw(AssertionError("should not call canonical systemd_restart for symlinked alias")))
+    _restart_detached(host.gw)
+    assert f"--user restart {UNIT}" in host.log.read_text()
+    assert not host.spawned
+
+
+@pytest.mark.platforms("linux")
+def test_readonly_regular_unit_file_skips_rewrite_without_crashing(host, monkeypatch):
+    """#244: a non-symlink read-only (0o444) systemd unit file returns False from
+    refresh_systemd_unit_if_needed instead of raising PermissionError/EROFS."""
+    unit_path = host.gw.get_systemd_unit_path(system=False)
+    unit_path.parent.mkdir(parents=True, exist_ok=True)
+    unit_path.write_text(f"[Service]\nEnvironment=HERMES_HOME={host.gw.get_hermes_home()}\nExecStart=/bin/true\n")
+    unit_path.chmod(0o444)
+    try:
+        monkeypatch.setattr(host.gw, "generate_systemd_unit",
+                            lambda **k: "[Service]\nEnvironment=HERMES_HOME=/opt/hermes\nExecStart=/usr/bin/hermes\n")
+        monkeypatch.setattr(host.gw.gateway_service_owner, "refuse_service_write", lambda *a, **k: False)
+        monkeypatch.setattr(host.gw, "_prepare_service_launcher", lambda **k: None)
+
+        assert host.gw.refresh_systemd_unit_if_needed(system=False) is False
+    finally:
+        unit_path.chmod(0o644)

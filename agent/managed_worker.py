@@ -481,9 +481,14 @@ def execute(frame, channel, controls_in=None):
                 frame = {**frame, 'text': content}
             before = (getattr(agent, 'session_prompt_tokens', 0) or 0,
                       getattr(agent, 'session_completion_tokens', 0) or 0)
+            from agent.error_surface import surface_provider_for_agent
+
+            surface_provider = surface_provider_for_agent(agent) or None
             # Most failed results name no provider or model; the owner's error card needs the agent's.
-            result = {'provider': getattr(agent, 'provider', None), 'model': getattr(agent, 'model', None),
+            result = {'provider': surface_provider, 'model': getattr(agent, 'model', None),
                       **run_worker_turns(agent, frame, history)}
+            if surface_provider and str(result.get('provider') or '').strip().lower() == 'custom' and surface_provider.lower() != 'custom':
+                result['provider'] = surface_provider
             turn_done.set()
             result['_turn_input_tokens'] = max(0, (getattr(agent, 'session_prompt_tokens', 0) or 0) - before[0])
             result['_turn_output_tokens'] = max(0, (getattr(agent, 'session_completion_tokens', 0) or 0) - before[1])

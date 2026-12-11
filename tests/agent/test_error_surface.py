@@ -436,3 +436,76 @@ def test_exception_rate_limited_and_transient_auth_errors_do_not_blame_credentia
     assert before + 40 <= nous_429_surface["resets_at"] <= time.time() + 50
 
 
+def test_named_custom_provider_auth_surface_keeps_provider_identity_and_label(monkeypatch):
+    """#244: a named providers: entry canonicalized to provider='custom' must not collapse
+    error_surface to lowercase 'custom' on Desktop auth cards."""
+    import types
+
+    from agent.conversation_loop import _failed_turn_display_metadata
+    from hermes_cli import runtime_provider_custom as rpc
+
+    # Built-in name shadowed by a providers: block with default key resolution
+    monkeypatch.setattr(rpc, "_get_named_custom_provider", lambda name, **kw: None)
+    openrouter_agent = types.SimpleNamespace(
+        provider="custom",
+        requested_provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        model="deepseek/deepseek-v4.1-flash-1017",
+    )
+    meta = _failed_turn_display_metadata(
+        openrouter_agent,
+        _failed_result("auth", error="HTTP 401: User not found."),
+    )
+    surface = meta["error_surface"]
+    assert surface["provider"] == "openrouter"
+    assert surface["provider_label"] == "OpenRouter"
+    assert surface["api_key_env"] == "OPENROUTER_API_KEY"
+
+    # Built-in name shadowed by a providers: block that declares its own key_env
+    monkeypatch.setattr(
+        rpc,
+        "_get_named_custom_provider",
+        lambda name, **kw: {"name": "OpenRouter Relay", "base_url": "https://relay.example/v1", "key_env": "MY_OR_RELAY_KEY"}
+        if name == "openrouter" else None,
+    )
+    shadow_meta = _failed_turn_display_metadata(
+        openrouter_agent,
+        _failed_result("auth", error="HTTP 401: invalid relay key"),
+    )
+    assert shadow_meta["error_surface"]["api_key_env"] == "MY_OR_RELAY_KEY"
+
+    # Named custom:* and bare named custom provider (without custom: prefix)
+    monkeypatch.setattr(
+        rpc,
+        "_get_named_custom_provider",
+        lambda name, **kw: {"name": "My Proxy", "base_url": "http://127.0.0.1:8317/v1", "key_env": "MY_PROXY_KEY"}
+        if name in ("custom:my-proxy", "my-proxy") else None,
+    )
+    for req in ("custom:my-proxy", "my-proxy"):
+        proxy_agent = types.SimpleNamespace(
+            provider="custom",
+            requested_provider=req,
+            base_url="http://127.0.0.1:8317/v1",
+            model="gpt-5",
+        )
+        proxy_meta = _failed_turn_display_metadata(
+            proxy_agent,
+            _failed_result("auth", error="HTTP 401: invalid key"),
+        )
+        proxy_surface = proxy_meta["error_surface"]
+        assert proxy_surface["provider"] == req
+        assert proxy_surface["provider_label"] == "My Proxy"
+        assert proxy_surface["api_key_env"] == "MY_PROXY_KEY"
+
+        # Transport timeout on bare named custom provider stays on endpoint layer
+        timeout_meta = _failed_turn_display_metadata(
+            proxy_agent,
+            _failed_result("timeout", error="connection timed out"),
+        )
+        assert timeout_meta["error_surface"]["layer"] == LAYER_ENDPOINT
+
+    # Bare custom endpoint falls back to 'Custom endpoint', never raw lowercase 'custom'
+    bare_surface = build_error_surface_from_result(_failed_result("auth"), provider="custom", model="m")
+    assert bare_surface["provider_label"] == "Custom endpoint"
+
+

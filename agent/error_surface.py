@@ -83,7 +83,18 @@ _API_EXC_MODULE_PREFIXES = (
 
 def _is_custom_endpoint(provider: Optional[str]) -> bool:
     p = (provider or "").strip().lower()
-    return p in _CUSTOM_ENDPOINT_PROVIDERS or p.startswith("custom:")
+    if p in _CUSTOM_ENDPOINT_PROVIDERS or p.startswith("custom:"):
+        return True
+    if not p:
+        return False
+    try:
+        from hermes_cli.provider_catalog import provider_catalog_by_slug
+
+        if p in provider_catalog_by_slug():
+            return False
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        logger.debug("error_surface: provider catalog lookup failed", exc_info=True)
+    return _named_custom_entry(p) is not None
 
 
 def _looks_like_stream_drop(message: str) -> bool:
@@ -108,24 +119,73 @@ def _surface(layer: str, code: str, retryable: bool, provider: str = "", model: 
     return surface
 
 
+def surface_provider_for_agent(agent: Any) -> str:
+    """Provider identity for an error card: preserve the named ``providers:`` entry when
+    runtime canonicalization flattened ``agent.provider`` to ``"custom"``."""
+    provider = str(getattr(agent, "provider", "") or "").strip()
+    if provider.lower() != "custom":
+        return provider
+    requested = str(getattr(agent, "requested_provider", "") or "").strip()
+    if requested and requested.lower() not in {"custom", "auto"}:
+        return requested
+    try:
+        from hermes_cli.runtime_provider_custom import session_provider_identity
+
+        resolved = session_provider_identity(
+            provider, requested, getattr(agent, "base_url", None), getattr(agent, "model", None)
+        )
+        if resolved:
+            return resolved
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        logger.debug("error_surface: session_provider_identity lookup failed", exc_info=True)
+    return provider
+
+
+def _named_custom_entry(provider: str) -> Optional[dict[str, Any]]:
+    try:
+        from hermes_cli.runtime_provider_custom import _get_named_custom_provider
+
+        return _get_named_custom_provider(provider, resolve_credentials=False)
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        logger.debug("error_surface: named custom provider lookup failed", exc_info=True)
+        return None
+
+
 def _api_key_env(provider: str) -> str:
     """The env var holding ``provider``'s API key, so the client can open that row."""
+    if entry := _named_custom_entry(provider):
+        if key_env := str(entry.get("key_env") or entry.get("api_key_env") or "").strip():
+            return key_env
     try:
         from hermes_cli.provider_catalog import provider_catalog_by_slug
 
         descriptor = provider_catalog_by_slug().get(provider.strip().lower())
-        return descriptor.api_key_env_vars[0] if descriptor and descriptor.api_key_env_vars else ""
-    except Exception:  # pragma: no cover — advisory only
-        return ""
+        if descriptor and descriptor.api_key_env_vars:
+            return descriptor.api_key_env_vars[0]
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        logger.debug("error_surface: provider catalog lookup failed", exc_info=True)
+    return ""
 
 
 def _provider_label(provider: str) -> str:
+    cleaned = (provider or "").strip()
+    if cleaned.lower().startswith("custom:"):
+        if entry := _named_custom_entry(cleaned):
+            if name := str(entry.get("name") or "").strip():
+                return name
+        return cleaned.split(":", 1)[1].strip() or cleaned
     try:
         from hermes_cli.models import provider_label
 
-        return provider_label(provider)
-    except Exception:  # pragma: no cover — advisory only
-        return provider
+        label = provider_label(cleaned)
+        if label != cleaned:
+            return label
+    except (ImportError, OSError, RuntimeError, TypeError, ValueError, AttributeError):
+        logger.debug("error_surface: provider_label lookup failed", exc_info=True)
+    if entry := _named_custom_entry(cleaned):
+        if name := str(entry.get("name") or "").strip():
+            return name
+    return cleaned
 
 
 def _agent_signed_in(agent: Any, slug: str) -> bool:
