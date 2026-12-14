@@ -51,7 +51,7 @@ jobs:
           filter: blob:none
       - name: Set up soldr for cross zstd helper
         if: matrix.cross
-        uses: forge-ci/setup-soldr@271d19234f51ed1a908ee6ecdd721a75dff1dbb6 # v0
+        uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
         env:
           SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - name: Fetch hermes-slim/wheels
