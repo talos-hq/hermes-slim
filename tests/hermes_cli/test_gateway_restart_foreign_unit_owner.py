@@ -16,9 +16,32 @@ CGROUP = f"0::/user.slice/user-1000.slice/user@1000.service/app.slice/{UNIT}\n"
 
 _FAKE_SYSTEMCTL = """#!/bin/sh
 echo "$*" >> "$FAKE_SYSTEMCTL_LOG"
+scope="system"
+case "$*" in *--user*) scope="user" ;; esac
+loaded=""
+if [ -n "$FAKE_UNIT_LOADED" ]; then
+  if [ -z "$FAKE_UNIT_SCOPE" ] || [ "$FAKE_UNIT_SCOPE" = "$scope" ]; then
+    loaded=1
+  fi
+fi
 case "$*" in
-  *"show {unit} --property=MainPID --value"*) [ -n "$FAKE_UNIT_LOADED" ] && echo {pid} || echo 0 ;;
-  *"show {unit} --property=LoadState --value"*) [ -n "$FAKE_UNIT_LOADED" ] && echo loaded || echo not-found ;;
+  *"show {unit} --property=MainPID --value"*) [ -n "$loaded" ] && echo {pid} || echo 0 ;;
+  *"show {unit} --property=LoadState --value"*) [ -n "$loaded" ] && echo loaded || echo not-found ;;
+  *"show {unit} --property=FragmentPath --value"*) [ -n "$loaded" ] && echo "${{FAKE_FRAGMENT_PATH:-}}" || echo "" ;;
+  *"show {unit} --no-pager --property"*)
+    if [ -n "$loaded" ]; then
+      printf 'ActiveState=%s\\nSubState=%s\\nResult=success\\nExecMainStatus=0\\nMainPID={pid}\\nUser=%s\\n' "${{FAKE_ACTIVE_STATE:-active}}" "${{FAKE_SUB_STATE:-running}}" "${{FAKE_UNIT_USER:-}}"
+    fi
+    ;;
+  *"is-active {unit}"*)
+    echo "${{FAKE_ACTIVE_STATE:-active}}"
+    [ "${{FAKE_ACTIVE_STATE:-active}}" = "active" ] && exit 0 || exit 3
+    ;;
+  *"status {unit}"*)
+    echo "● {unit} - Hermes Agent Gateway"
+    echo "   Active: ${{FAKE_ACTIVE_STATE:-active}} (${{FAKE_SUB_STATE:-running}})"
+    exit 0
+    ;;
   *show*) echo not-found ;;
   *restart*|*stop*) exit "${{FAKE_VERB_RC:-0}}" ;;
 esac
@@ -165,3 +188,200 @@ def test_readonly_regular_unit_file_skips_rewrite_without_crashing(host, monkeyp
         assert host.gw.refresh_systemd_unit_if_needed(system=False) is False
     finally:
         unit_path.chmod(0o644)
+
+
+@pytest.mark.platforms("linux")
+def test_status_reports_owning_systemd_user_unit_instead_of_manual(host, capsys, monkeypatch):
+    """#250: a gateway supervised by an external/NixOS unit (e.g. /etc/systemd/user/hermes-gateway.service)
+    must be reported as a systemd service by `hermes gateway status`, never `(Running manually)`."""
+    host.own_gateway()
+    monkeypatch.setattr(host.gw, "get_systemd_linger_status", lambda: (True, "yes"))
+    monkeypatch.setattr(host.gw, "_print_runtime_health", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_duplicate_credential_warnings", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_other_profiles_gateway_status", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.print_standalone_by_config", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.report_incompatible_owner", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_print_served_ingress_urls", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "named_profile_served_by_running_multiplexer", lambda: False)
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [GATEWAY_PID])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (False, False))
+
+    host.gw._cmd_status(SimpleNamespace(deep=False, full=False, system=False))
+    out = capsys.readouterr().out
+    log_text = host.log.read_text()
+
+    assert "User gateway service is running" in out
+    assert "Running manually" not in out
+    assert "To install as a service" not in out
+    assert "Installed gateway service definition is outdated" not in out
+    assert "service is not active" not in out
+    assert f"--user status {UNIT}" in log_text
+    assert f"--user is-active {UNIT}" in log_text
+
+
+@pytest.mark.platforms("linux")
+def test_status_reports_override_service_name_when_stopped(host, capsys, monkeypatch):
+    """#250: HERMES_GATEWAY_SERVICE_NAME lets `hermes gateway status` inspect an external unit
+    even when the gateway is currently stopped."""
+    monkeypatch.setenv("HERMES_GATEWAY_SERVICE_NAME", UNIT)
+    monkeypatch.setenv("FAKE_UNIT_LOADED", "1")
+    monkeypatch.setenv("FAKE_ACTIVE_STATE", "inactive")
+    monkeypatch.setenv("FAKE_SUB_STATE", "dead")
+    monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "get_systemd_linger_status", lambda: (True, "yes"))
+    monkeypatch.setattr(host.gw, "_print_runtime_health", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_duplicate_credential_warnings", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_other_profiles_gateway_status", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.print_standalone_by_config", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.report_incompatible_owner", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_print_served_ingress_urls", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "named_profile_served_by_running_multiplexer", lambda: False)
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (False, False))
+
+    host.gw._cmd_status(SimpleNamespace(deep=False, full=False, system=False))
+    out = capsys.readouterr().out
+    assert "User gateway service is stopped" in out
+    assert f"systemctl --user start {UNIT}" in out
+    assert f"--user status {UNIT}" in host.log.read_text()
+
+
+@pytest.mark.platforms("linux")
+def test_status_without_owner_unit_still_reports_manual_process(host, capsys, monkeypatch):
+    """Regression guard: a genuinely manual gateway with no owning systemd unit still reports manual."""
+    monkeypatch.setattr(host.gw, "_print_runtime_health", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_duplicate_credential_warnings", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_other_profiles_gateway_status", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.print_standalone_by_config", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.report_incompatible_owner", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_print_served_ingress_urls", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "named_profile_served_by_running_multiplexer", lambda: False)
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [GATEWAY_PID])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (False, False))
+
+    host.gw._cmd_status(SimpleNamespace(deep=False, full=False, system=False))
+    out = capsys.readouterr().out
+    assert "Running manually, not as a system service" in out
+
+
+@pytest.mark.platforms("linux")
+def test_status_detects_packaged_etc_systemd_user_unit_when_stopped(host, tmp_path, capsys, monkeypatch):
+    """#250: a NixOS-declared /etc/systemd/user/hermes-gateway.service pinned to HERMES_HOME
+    is still discovered by `hermes gateway status` when the service is stopped."""
+    from hermes_cli import gateway_service_unit_owner as owner_mod
+
+    etc_dir = tmp_path / "etc-systemd-user"
+    etc_dir.mkdir()
+    unit_file = etc_dir / UNIT
+    unit_file.write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={host.gw.get_hermes_home()}"\nExecStart=/bin/true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(owner_mod, "_ETC_USER_UNIT_DIR", etc_dir)
+    monkeypatch.setenv("FAKE_UNIT_LOADED", "1")
+    monkeypatch.setenv("FAKE_ACTIVE_STATE", "inactive")
+    monkeypatch.setenv("FAKE_SUB_STATE", "dead")
+    monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "get_systemd_linger_status", lambda: (True, "yes"))
+    monkeypatch.setattr(host.gw, "_print_runtime_health", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_duplicate_credential_warnings", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_other_profiles_gateway_status", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.print_standalone_by_config", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.report_incompatible_owner", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_print_served_ingress_urls", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "named_profile_served_by_running_multiplexer", lambda: False)
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (False, False))
+
+    host.gw._cmd_status(SimpleNamespace(deep=False, full=False, system=False))
+    out = capsys.readouterr().out
+    assert "User gateway service is stopped" in out
+    assert f"systemctl --user start {UNIT}" in out
+    assert f"--user status {UNIT}" in host.log.read_text()
+
+
+@pytest.mark.platforms("linux")
+def test_runtime_snapshot_reports_external_owner_unit(host, monkeypatch):
+    """#250: get_gateway_runtime_snapshot() exposes external owner unit/scope/running once."""
+    host.own_gateway()
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [GATEWAY_PID])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (False, False))
+
+    snap = host.gw.get_gateway_runtime_snapshot(system=False)
+    assert snap.service_installed is True
+    assert snap.service_running is True
+    assert snap.service_scope == "user"
+    assert snap.service_unit == UNIT
+    assert snap.has_process_service_mismatch is False
+
+
+@pytest.mark.platforms("linux")
+def test_status_system_flag_ignores_user_only_external_unit(host, tmp_path, monkeypatch):
+    """#250: --system restricts external owner detection to system scope."""
+    from hermes_cli import gateway_service_unit_owner as owner_mod
+
+    etc_dir = tmp_path / "etc-systemd-user"
+    etc_dir.mkdir()
+    (etc_dir / UNIT).write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={host.gw.get_hermes_home()}"\nExecStart=/bin/true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(owner_mod, "_ETC_USER_UNIT_DIR", etc_dir)
+    monkeypatch.setenv("FAKE_UNIT_LOADED", "1")
+    monkeypatch.setenv("FAKE_UNIT_SCOPE", "user")
+    monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+
+    assert owner_mod.resolve_status_owner_unit(system=True) is None
+    assert owner_mod.resolve_status_owner_unit(system=False) == (UNIT, "user")
+
+
+@pytest.mark.platforms("linux")
+def test_status_non_root_inspects_system_external_unit_and_shows_user_and_systemctl_hint(host, capsys, monkeypatch):
+    """#250: read-only status inspects a system-scope external unit even as non-root."""
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+    monkeypatch.setenv("HERMES_GATEWAY_SERVICE_NAME", UNIT)
+    monkeypatch.setenv("FAKE_UNIT_LOADED", "1")
+    monkeypatch.setenv("FAKE_UNIT_SCOPE", "system")
+    monkeypatch.setenv("FAKE_ACTIVE_STATE", "inactive")
+    monkeypatch.setenv("FAKE_SUB_STATE", "dead")
+    monkeypatch.setenv("FAKE_UNIT_USER", "hermes")
+    monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "_print_runtime_health", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_duplicate_credential_warnings", lambda: None)
+    monkeypatch.setattr(host.gw, "_print_other_profiles_gateway_status", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.print_standalone_by_config", lambda: None)
+    monkeypatch.setattr("hermes_cli.gateway_status_notes.report_incompatible_owner", lambda *a, **k: False)
+    monkeypatch.setattr(host.gw, "_print_served_ingress_urls", lambda *a, **k: None)
+    monkeypatch.setattr(host.gw, "named_profile_served_by_running_multiplexer", lambda: False)
+    monkeypatch.setattr(host.gw, "find_gateway_pids", lambda *a, **k: [])
+    monkeypatch.setattr(host.gw, "_probe_systemd_service_running", lambda system=False: (True, False))
+
+    host.gw._cmd_status(SimpleNamespace(deep=False, full=False, system=True))
+    out = capsys.readouterr().out
+    assert "System gateway service is stopped" in out
+    assert f"sudo systemctl start {UNIT}" in out
+    assert "Configured to run as: hermes" in out
+
+
+@pytest.mark.platforms("linux")
+def test_status_does_not_claim_packaged_unit_pinned_to_another_hermes_home(host, tmp_path, monkeypatch):
+    """#250: a unit pinned to a different HERMES_HOME must never be claimed by another home."""
+    from hermes_cli import gateway_service_unit_owner as owner_mod
+
+    other_home = tmp_path / "other-hermes"
+    other_home.mkdir()
+    etc_dir = tmp_path / "etc-systemd-user"
+    etc_dir.mkdir()
+    unit_file = etc_dir / UNIT
+    unit_file.write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={other_home}"\nExecStart=/bin/true\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(owner_mod, "_ETC_USER_UNIT_DIR", etc_dir)
+    monkeypatch.setattr(host.gw, "get_service_name", lambda: "hermes-gateway")
+    monkeypatch.setenv("FAKE_UNIT_LOADED", "1")
+    monkeypatch.setenv("FAKE_UNIT_SCOPE", "user")
+    monkeypatch.setenv("FAKE_FRAGMENT_PATH", str(unit_file))
+    monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+
+    assert owner_mod.resolve_status_owner_unit(system=False) is None
