@@ -91,6 +91,7 @@ class GatewayRuntimeSnapshot:
     service_running: bool = False
     gateway_pids: tuple[int, ...] = ()
     service_scope: str | None = None
+    service_unit: str | None = None
 
     @property
     def running(self) -> bool:
@@ -1078,12 +1079,16 @@ def _parse_kv_pairs(items) -> dict[str, str]:
     return {k: v.strip() for k, v in (item.split("=", 1) for item in items if "=" in item)}
 
 
-def _systemctl_show(properties: tuple[str, ...], *, system: bool) -> dict[str, str]:
+def _systemctl_show(
+    properties: tuple[str, ...], *, system: bool, service_name: str | None = None
+) -> dict[str, str]:
     """``systemctl show --property a,b`` for the gateway unit as ``{key: value}``; {} on failure."""
+    svc = service_name or get_service_name()
+    scope = system if service_name else _select_systemd_scope(system)
     try:
         result = _run_systemctl(
-            ["show", get_service_name(), "--no-pager", "--property", ",".join(properties)],
-            system=_select_systemd_scope(system), timeout=10, **_CAPTURE_TEXT,
+            ["show", svc, "--no-pager", "--property", ",".join(properties)],
+            system=scope, timeout=10, **_CAPTURE_TEXT,
         )
     except (RuntimeError, subprocess.TimeoutExpired, OSError):
         return {}
@@ -1136,9 +1141,10 @@ def _sync_hermes_home_from_systemd_unit(system: bool) -> None:
 def _read_systemd_unit_properties(
     system: bool = False,
     properties: tuple[str, ...] = ("ActiveState", "SubState", "Result", "ExecMainStatus", "MainPID"),
+    service_name: str | None = None,
 ) -> dict[str, str]:
     """Return selected ``systemctl show`` properties for the gateway unit."""
-    return _systemctl_show(properties, system=system)
+    return _systemctl_show(properties, system=system, service_name=service_name)
 
 
 def _positive_pid(value) -> int | None:
@@ -1437,10 +1443,16 @@ def get_gateway_runtime_snapshot(system: bool = False) -> GatewayRuntimeSnapshot
 
     if supports_systemd_services():
         selected_system, service_running = _probe_systemd_service_running(system=system)
+        unit_path = get_systemd_unit_path(system=selected_system)
+        foreign = gateway_service_owner.foreign_systemd_unit_home(selected_system) is not None
+        if not (unit_path.exists() and not unit_path.is_symlink() and not foreign):
+            owner_snap = gateway_service_unit_owner.owner_runtime_snapshot(gateway_pids, system=system)
+            if owner_snap is not None:
+                return owner_snap
         scope_label = _service_scope_label(selected_system)
         return GatewayRuntimeSnapshot(
             manager=f"systemd ({scope_label})",
-            service_installed=get_systemd_unit_path(system=selected_system).exists(),
+            service_installed=unit_path.exists() and not foreign,
             service_running=service_running,
             gateway_pids=gateway_pids,
             service_scope=scope_label,
@@ -3688,30 +3700,30 @@ def _systemd_reset_and_run(action: str, *, system: bool, previous_pid) -> None:
     _wait_for_systemd_service_restart(system=system, previous_pid=previous_pid)
 
 
-def systemd_status(deep: bool = False, system: bool = False, full: bool = False):
-    system = _select_systemd_scope(system)
+def systemd_status(deep: bool = False, system: bool = False, full: bool = False, unit_name: str | None = None):
+    external_unit = bool(unit_name)
+    if not external_unit:
+        system = _select_systemd_scope(system)
     unit_path = get_systemd_unit_path(system=system)
-    svc = get_service_name()
+    svc = unit_name or get_service_name()
     scope_label = _service_scope_label(system).capitalize()
     sudo, scope_flag, user_flag = _systemd_cli_bits(system)
 
-    if not unit_path.exists():
+    if not external_unit and not unit_path.exists():
         _print_service_not_installed(system)
         return
-
-    if has_conflicting_systemd_units():
+    if not external_unit and has_conflicting_systemd_units():
         print_systemd_scope_conflict_warning()
         print()
-
-    if has_legacy_hermes_units():
+    if not external_unit and has_legacy_hermes_units():
         print_legacy_unit_warning()
         print()
-
-    if not systemd_unit_is_current(system=system):
+    if not external_unit and not systemd_unit_is_current(system=system):
         print("⚠ Installed gateway service definition is outdated")
         print(f"  Run: {sudo}hermes gateway restart{scope_flag}  # auto-refreshes the unit")
         print()
 
+    start_cmd = f"{sudo}systemctl {user_flag}start {svc}" if external_unit else f"{sudo}hermes gateway start{scope_flag}"
     from hermes_cli.gateway_status_notes import print_scrubbed_output
     print_scrubbed_output(_run_systemctl(["status", svc, "--no-pager"] + (["-l"] if full else []), system=system, timeout=10, **_CAPTURE_TEXT))
     result = _run_systemctl(["is-active", svc], system=system, timeout=10, **_CAPTURE_TEXT)
@@ -3719,50 +3731,24 @@ def systemd_status(deep: bool = False, system: bool = False, full: bool = False)
         print(f"✓ {scope_label} gateway service is running")
     else:
         print(f"✗ {scope_label} gateway service is stopped")
-        print(f"  Run: {sudo}hermes gateway start{scope_flag}")
+        print(f"  Run: {start_cmd}")
 
-    configured_user = _read_systemd_user_from_unit(unit_path) if system else None
+    if external_unit:
+        unit_props = _read_systemd_unit_properties(
+            system=system, properties=("ActiveState", "SubState", "Result", "ExecMainStatus", "MainPID", "User"), service_name=unit_name,
+        )
+        configured_user = (unit_props.get("User") or None) if system else None
+    else:
+        unit_props = _read_systemd_unit_properties(system=system)
+        configured_user = _read_systemd_user_from_unit(unit_path) if system else None
     if configured_user:
         print(f"Configured to run as: {configured_user}")
 
     _print_runtime_health()
-
-    unit_props = _read_systemd_unit_properties(system=system)
-    active_state = unit_props.get("ActiveState", "")
-    result_code = unit_props.get("Result", "")
-    if active_state == "activating" and unit_props.get("SubState", "") == "auto-restart":
-        print("  ⏳ Restart pending: systemd is waiting to relaunch the gateway")
-    elif _systemd_unit_is_start_limited(unit_props):
-        print("  ⏳ Restart pending: systemd is temporarily rate-limiting starts")
-        print(f"  Run after the start-limit window expires: {sudo}hermes gateway restart{scope_flag}")
-        print(f"  Or clear it manually: systemctl {user_flag}reset-failed {svc}")
-    elif active_state == "failed" and unit_props.get("ExecMainStatus", "") == str(GATEWAY_SERVICE_RESTART_EXIT_CODE):
-        print("  ⚠ Planned restart is stuck in systemd failed state (exit 75)")
-        print(f"  Run: systemctl {user_flag}reset-failed {svc} && {sudo}hermes gateway start{scope_flag}")
-    elif active_state == "failed" and result_code:
-        print(f"  ⚠ Systemd unit result: {result_code}")
-
-    if system:
-        print("✓ System service starts at boot without requiring systemd linger")
-    else:
-        linger_enabled, linger_detail = get_systemd_linger_status()
-        if linger_enabled is True:
-            print("✓ Systemd linger is enabled (service survives logout)")
-        elif linger_enabled is False:
-            print("⚠ Systemd linger is disabled (gateway may stop when you log out)")
-            print("  Run: sudo loginctl enable-linger $USER")
-        elif deep:
-            print(f"⚠ Could not verify systemd linger ({linger_detail})")
-            print("  If you want the gateway user service to survive logout, run:")
-            print("  sudo loginctl enable-linger $USER")
-
-    if deep:
-        print()
-        print("Recent logs:")
-        log_cmd = ["journalctl"] + ([] if system else ["--user"]) + ["-u", svc, "-n", "20", "--no-pager"]
-        if full:
-            log_cmd.append("-l")
-        subprocess.run(log_cmd, timeout=10, check=False)
+    gateway_service_unit_owner.print_systemd_status_footer(
+        unit_props, system=system, deep=deep, full=full, svc=svc,
+        sudo=sudo, scope_flag=scope_flag, user_flag=user_flag, start_cmd=start_cmd,
+    )
 
 
 # =============================================================================
@@ -5411,8 +5397,10 @@ def _cmd_status(args):
         print("  Manage it from the default profile: hermes gateway status")
         _print_served_ingress_urls(get_active_profile_name())
         _print_unserved_shared_ingress(get_active_profile_name())
-    elif (kind := _installed_service_kind_for(lambda: _windows_service_installed)) is not None:
-        if kind == "systemd":
+    elif snapshot.service_unit or (kind := _installed_service_kind_for(lambda: _windows_service_installed)) is not None:
+        if snapshot.service_unit:
+            systemd_status(deep, system=snapshot.service_scope == "system", full=full, unit_name=snapshot.service_unit)
+        elif kind == "systemd":
             systemd_status(deep, system=system, full=full)
         elif kind == "launchd":
             launchd_status(deep)
