@@ -195,6 +195,84 @@ def apply_unset_environment(env: dict[str, str], value: str) -> dict[str, str]:
     return env
 
 
+_ENV_FILE_ENTRY = re.compile(r"\s*(\S(?:.*?\S)?)\s+\(ignore_errors=(yes|no)\)(?=\s|$)")
+_ENV_KEY = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_IDENTITY_ENV_KEYS = frozenset({"HERMES_HOME", "HOME", "HERMES_DATA_DIR_SUFFIX"})
+_FORBIDDEN_ENV_FILE_PATH_CHARS = frozenset("%$\\*?[")
+
+
+def _parse_environment_files(value: str) -> list[tuple[str, bool]]:
+    """Parse systemd's ``EnvironmentFiles`` show property into ``(path, ignore_errors)`` pairs."""
+    entries: list[tuple[str, bool]] = []
+    for raw_line in value.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        pos = 0
+        while pos < len(line):
+            match = _ENV_FILE_ENTRY.match(line, pos)
+            if not match:
+                _unverified("EnvironmentFiles has an unparseable entry")
+            path, flag = match.group(1), match.group(2)
+            if not Path(path).is_absolute() or any(ch in path for ch in _FORBIDDEN_ENV_FILE_PATH_CHARS):
+                _unverified(f"EnvironmentFile path is not a plain absolute path: {path!r}")
+            entries.append((path, flag == "yes"))
+            pos = match.end()
+            while pos < len(line) and line[pos].isspace():
+                pos += 1
+    return entries
+
+
+def _is_single_line_env_value(value: str) -> bool:
+    """True when *value* does not open an unterminated quote that spans multiple lines."""
+    stripped = value.strip()
+    if not stripped or stripped[0] not in ('"', "'"):
+        return True
+    if stripped[0] == "'":
+        return len(stripped) >= 2 and stripped.count("'") == 2 and stripped.endswith("'")
+    escaped = False
+    for idx in range(1, len(stripped)):
+        ch = stripped[idx]
+        if escaped:
+            escaped = False
+        elif ch == "\\":
+            escaped = True
+        elif ch == '"':
+            return idx == len(stripped) - 1
+    return False
+
+
+def _verify_environment_files(value: str) -> None:
+    """Verify every ``EnvironmentFile=`` entry is readable and cannot override identity vars."""
+    for path_str, ignore_errors in _parse_environment_files(value):
+        try:
+            raw = read_definition(Path(path_str))
+        except FileNotFoundError:
+            if ignore_errors:
+                continue
+            _unverified(f"EnvironmentFile does not exist: {path_str}")
+        except OSError as exc:
+            _unverified(f"EnvironmentFile cannot be read ({path_str}): {exc}")
+        if b"\x00" in raw:
+            _unverified(f"EnvironmentFile contains NUL bytes: {path_str}")
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            _unverified(f"EnvironmentFile is not valid UTF-8 ({path_str}): {exc}")
+        for line in text.splitlines():
+            if line.rstrip().endswith("\\"):
+                _unverified(f"EnvironmentFile uses a line continuation: {path_str}")
+            stripped = line.strip()
+            if not stripped or stripped[0] in ("#", ";"):
+                continue
+            key, sep, val = stripped.partition("=")
+            key = key.strip()
+            if not sep or not _ENV_KEY.fullmatch(key) or not _is_single_line_env_value(val):
+                _unverified(f"EnvironmentFile has an unparseable assignment: {path_str}")
+            if key in _IDENTITY_ENV_KEYS:
+                _unverified(f"EnvironmentFile sets {key}: {path_str}")
+
+
 def verify_systemd(props: dict[str, str], manager_env: str, home: Path, *, system: bool) -> None:
     import pwd
 
@@ -203,13 +281,15 @@ def verify_systemd(props: dict[str, str], manager_env: str, home: Path, *, syste
     props = {**{key: "" for key in SYSTEMD_OMITTED_WHEN_EMPTY}, **props}
     if not all(key in props for key in SYSTEMD_IDENTITY_PROPERTIES):
         _unverified("systemctl show omitted an identity property")
-    # These can change the execution account, environment, mount namespace, or
-    # definitions at start time; show does not expose their resulting identity.
+    # These can change the execution account, mount namespace, or definitions at
+    # start time; show does not expose their resulting identity.
     if props["DynamicUser"] != "no" or any(props[key] for key in (
-        "EnvironmentFiles", "PAMName", "RootDirectory", "RootImage", "ExecStartPre", "ExecCondition",
+        "PAMName", "RootDirectory", "RootImage", "ExecStartPre", "ExecCondition",
     )):
-        _unverified("the unit can change its identity at start (DynamicUser, EnvironmentFiles, PAMName, "
+        _unverified("the unit can change its identity at start (DynamicUser, PAMName, "
                     "RootDirectory, RootImage, ExecStartPre or ExecCondition)")
+    if props["EnvironmentFiles"]:
+        _verify_environment_files(props["EnvironmentFiles"])
     user = props["User"]
     uid = os.getuid()  # windows-footgun: ok — native systemd only
     if user:

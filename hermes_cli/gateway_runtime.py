@@ -36,6 +36,11 @@ class GatewayEndpoint:
     # A gateway that outlived ``hermes update`` keeps serving old code, so an attaching client
     # compares this with its own checkout and restarts the owner instead of re-attaching it.
     code_sha: str | None = None
+    # Commit currently installed on disk in the owner's own environment (its ``identify``
+    # ``install_code_sha``); None on older gateways or when unknown. When it still equals
+    # ``code_sha``, the gateway is current for its own install and any difference from a client
+    # is client-side skew rather than a gateway that outlived an update.
+    install_code_sha: str | None = None
     # The owner was started with ``gateway run --sessions-only`` (the dashboard relay's on-demand
     # gateway): no messaging platforms, no cron ticker. A caller that wants the full gateway replaces it.
     sessions_only: bool = False
@@ -54,11 +59,14 @@ class GatewayDiscovery:
 
 
 def endpoint_payload(endpoint: GatewayEndpoint) -> dict:
-    """*endpoint* as a JSON-ready dict (capabilities sorted). ``sessions_only`` appears only when true,
-    so the shape every existing reader and contract vector knows is unchanged for a full gateway."""
+    """*endpoint* as a JSON-ready dict (capabilities sorted). ``sessions_only`` appears only when true
+    and ``install_code_sha`` only when present, so the shape every existing reader and contract
+    vector knows is unchanged."""
     payload = {**asdict(endpoint), "capabilities": sorted(endpoint.capabilities)}
     if not endpoint.sessions_only:
         del payload["sessions_only"]
+    if endpoint.install_code_sha is None:
+        del payload["install_code_sha"]
     return payload
 
 
@@ -170,6 +178,9 @@ def _endpoint(payload: dict, home: Path, control_home: Path | None = None) -> Ga
         supervisor=supervisor, capabilities=frozenset(capabilities),
         control_home=str(control_home) if control_home is not None else None,
         code_sha=code_sha if isinstance(code_sha := payload.get("code_sha"), str) and code_sha else None,
+        install_code_sha=(
+            install_sha if isinstance(install_sha := payload.get("install_code_sha"), str) and install_sha else None
+        ),
         sessions_only=payload.get("sessions_only") is True,
     ), reason_code=RESTART_WAIT_REASON if restart_wait else None)
 

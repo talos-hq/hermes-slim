@@ -1,6 +1,7 @@
 """Gateway service setup orchestration; runtime startup is separate."""
 
 import logging
+import os
 import subprocess
 import sys
 
@@ -156,12 +157,8 @@ def disable_login_service(args) -> None:
         print("✓ Start at login is off. A running gateway keeps running until it stops.")
 
 
-def _systemd_unit_enabled(gw, system: bool) -> bool:
-    if not gw.get_systemd_unit_path(system=system).exists():
-        return False
-    if gw.gateway_service_owner.foreign_systemd_unit_home(system) is not None:
-        return False
-    result = gw._run_systemctl(["is-enabled", gw.get_service_name()], system=system,
+def _systemd_named_unit_enabled(gw, unit_name: str, *, system: bool) -> bool:
+    result = gw._run_systemctl(["is-enabled", unit_name], system=system,
                                check=False, timeout=10, capture_output=True, text=True,
                                encoding="utf-8", errors="replace")
     if result.returncode == 0:
@@ -171,6 +168,14 @@ def _systemd_unit_enabled(gw, system: bool) -> bool:
         return False
     detail = (result.stderr or result.stdout or "").strip() or f"exit status {result.returncode}"
     raise RuntimeError(f"systemctl is-enabled failed: {detail}")
+
+
+def _systemd_unit_enabled(gw, system: bool) -> bool:
+    if not gw.get_systemd_unit_path(system=system).exists():
+        return False
+    if gw.gateway_service_owner.foreign_systemd_unit_home(system) is not None:
+        return False
+    return _systemd_named_unit_enabled(gw, gw.get_service_name(), system=system)
 
 
 def _launchd_login_enabled(gw) -> bool:
@@ -200,11 +205,42 @@ def service_enabled(backend: str | None, *, system: bool | None = None) -> bool:
 
     if backend == "systemd":
         scopes = (False, True) if system is None else (bool(system),)
-        return any(_systemd_unit_enabled(gw, scope) for scope in scopes)
+        if any(_systemd_unit_enabled(gw, scope) for scope in scopes):
+            return True
+        external = gw.gateway_service_unit_owner.external_owner_unit(system=system)
+        if external is not None:
+            return _systemd_named_unit_enabled(gw, external[0], system=external[1] == "system")
+        return False
     if backend == "launchd":
         return _launchd_login_enabled(gw)
     if backend == "windows":
         return bool(gw._gw_windows().is_installed())
+    return False
+
+
+def _ensure_external_systemd_owner_started(gw) -> bool | None:
+    """Start or confirm an active external systemd owner unit; None when no external owner exists."""
+    external = gw.gateway_service_unit_owner.external_owner_unit()
+    if external is None:
+        return None
+    if gw.gateway_service_unit_owner.external_owner_running_unit() is not None:
+        return True
+    unit, scope = external
+    if scope == "system" and os.geteuid() != 0:  # windows-footgun: ok -- systemd-only path
+        raise gw.SystemScopeRequiresRootError(f"external system unit {unit}")
+    try:
+        result = gw._run_systemctl(["start", unit], system=(scope == "system"), timeout=90)
+        ok = getattr(result, "returncode", 1) == 0
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        ok = False
+    if ok:
+        gw.print_success("Hermes is running in the background (routines and phone connections).")
+        return True
+    scope_flag = " --user" if scope == "user" else ""
+    gw.print_warning(
+        f"Could not start external systemd {scope} unit {unit}. "
+        f"Retry: systemctl{scope_flag} start {unit} (or hermes gateway start)"
+    )
     return False
 
 
@@ -230,6 +266,10 @@ def ensure_gateway_service(context: str = "setup", *, interactive: bool = False,
             return True
         if gw._served_profile_needs_no_service():
             return True
+        if supports_systemd:
+            external_started = _ensure_external_systemd_owner_started(gw)
+            if external_started is not None:
+                return external_started
         if not gw._is_service_installed():
             if context == "import" or not wants_service_install(
                 interactive=interactive, install=install, config=config
@@ -383,6 +423,9 @@ def install_after_setup(args) -> bool:
                 return False
         print("✓ Gateway service already installed")
         return False
+    if gw._service_backend() == "systemd" and gw.gateway_service_unit_owner.external_owner_unit() is not None:
+        print("✓ Gateway service already installed")
+        return False
     if _requests_install_options(args):
         # An installer's explicit opt-in (``--start-on-login --no-start-now``) is best-effort: a
         # host that cannot run a login service gets guidance and exit 0, never a failed install.
@@ -441,12 +484,27 @@ def service_status() -> dict:
     # Probe failures (a timed-out systemctl, a missing launchctl) propagate: the CLI boundary turns
     # them into exit 1, so Desktop offers Retry instead of showing a false "Off".
     installed = backend is not None and gw._is_service_installed()
-    enabled = installed and service_enabled(backend)
+    external_owner = (
+        gw.gateway_service_unit_owner.external_owner_unit()
+        if backend == "systemd"
+        else None
+    )
+    if external_owner is not None:
+        installed = True
+        enabled = _systemd_named_unit_enabled(gw, external_owner[0], system=external_owner[1] == "system")
+    else:
+        enabled = installed and service_enabled(backend)
+    managed = bool(is_managed()) or (
+        external_owner is not None
+        and gw.gateway_service_unit_owner.is_packaged_external_owner_unit(*external_owner)
+    )
+    if managed and reason is None:
+        reason = "managed"
     choice = _recorded_choice()
     return {"available": reason is None, "backend": backend, "installed": bool(installed),
             "enabled": bool(enabled),
             "choice": choice if choice in ("install", "decline") else None,
-            "managed": bool(is_managed()), "reason": reason}
+            "managed": managed, "reason": reason}
 
 
 def _wizard_install_service(backend: str) -> None:

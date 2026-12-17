@@ -7,6 +7,7 @@ frames both ways, close codes in both directions, and the named refusal when no 
 from __future__ import annotations
 
 import json
+import os
 import socket
 import threading
 from types import SimpleNamespace
@@ -192,7 +193,7 @@ class TestGatewayLifecycle:
         relay._note(None)
         assert relay.snapshot()["state"] == "ready" and relay.snapshot()["reason"] is None
 
-    @pytest.mark.parametrize("why", ["windows_service_session", "managed_install"])
+    @pytest.mark.parametrize("why", ["windows_service_session", "managed_install", "external_service"])
     def test_attach_only_hosts_never_start_a_gateway(self, monkeypatch, tmp_path, why):
         from hermes_cli import gateway_runtime
         from hermes_cli.gateway_runtime import GatewayDiscovery
@@ -298,6 +299,92 @@ class TestGatewayLifecycle:
         assert relay_mod.attach_only_reason() is None
         monkeypatch.setattr(gateway_runtime_attach, "windows_service_session", lambda: True)
         assert relay_mod.attach_only_reason() == "windows_service_session"
+
+    @pytest.mark.platforms("linux")
+    def test_external_systemd_unit_owner_prevents_unmanaged_sessions_only_spawn(self, monkeypatch, tmp_path):
+        """Regression for #256: a packaged/external /etc/systemd/user/hermes-gateway.service
+        owning a home (with no .managed marker) makes it attach-only so _resolve_gateway
+        discovers instead of spawning a competing unmanaged --sessions-only gateway."""
+        from hermes_cli import (
+            gateway as gw,
+            gateway_runtime,
+            gateway_runtime_attach,
+            gateway_service_unit_owner as owner_mod,
+        )
+        from hermes_cli.gateway_runtime import GatewayDiscovery
+
+        owned_home = tmp_path / "owned"
+        work_profile = owned_home / "profiles" / "work"
+        other_home = tmp_path / "other"
+        work_profile.mkdir(parents=True)
+        other_home.mkdir(parents=True)
+
+        etc_dir = tmp_path / "etc-systemd-user"
+        etc_dir.mkdir()
+        (etc_dir / "hermes-gateway.service").write_text(
+            f'[Service]\nEnvironment="HERMES_HOME={owned_home}"\nExecStart=/bin/true\n',
+            encoding="utf-8",
+        )
+
+        monkeypatch.setenv("HERMES_HOME", str(other_home))
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+        monkeypatch.delenv("HERMES_GATEWAY_SERVICE_NAME", raising=False)
+        monkeypatch.setattr(gateway_runtime_attach, "windows_service_session", lambda: False)
+        monkeypatch.setattr(owner_mod, "_ETC_USER_UNIT_DIR", etc_dir)
+        monkeypatch.setattr(gw, "supports_systemd_services", lambda: True)
+        monkeypatch.setattr(gw, "_systemd_unit_installed", lambda: False)
+        monkeypatch.setattr("gateway.status.get_running_pid", lambda *a, **k: None)
+
+        def fake_run_systemctl(args, *, system=False, **kwargs):
+            if not system and args[:2] == ["show", "hermes-gateway.service"]:
+                return SimpleNamespace(returncode=0, stdout="loaded\n")
+            return SimpleNamespace(returncode=0, stdout="not-found\n")
+
+        monkeypatch.setattr(gw, "_run_systemctl", fake_run_systemctl)
+
+        assert relay_mod.attach_only_reason(owned_home) == "external_service"
+        assert os.environ["HERMES_HOME"] == str(other_home)  # context override never mutates os.environ
+        assert relay_mod.attach_only_reason(work_profile) == "external_service"
+        assert relay_mod.attach_only_reason(other_home) is None
+        assert relay_mod.attach_only_reason() is None
+
+        # Launch home owned by external unit (home=None path).
+        monkeypatch.setenv("HERMES_HOME", str(owned_home))
+        assert relay_mod.attach_only_reason() == "external_service"
+        monkeypatch.setenv("HERMES_HOME", str(other_home))
+
+        # _resolve_gateway must discover instead of calling ensure_gateway_runtime(..., sessions_only=True).
+        calls: list[str] = []
+        monkeypatch.setattr(gateway_runtime, "run_elsewhere_verdict", lambda home: None)
+        monkeypatch.setattr(
+            gateway_runtime,
+            "ensure_gateway_runtime",
+            lambda *a, **k: calls.append("ensure") or GatewayDiscovery("ready"),
+        )
+        monkeypatch.setattr(
+            gateway_runtime,
+            "discover_gateway_endpoint",
+            lambda *a, **k: calls.append("discover") or GatewayDiscovery("absent"),
+        )
+
+        found = relay_mod._resolve_gateway(owned_home, settle_s=0)
+        assert found.state == "absent" and found.reason_code == "attach_only_external_service"
+        assert relay_mod._local_owner(found) is True
+        assert calls == ["discover"]
+
+        # Unowned home keeps the normal ensure path.
+        calls.clear()
+        found_other = relay_mod._resolve_gateway(other_home, settle_s=0)
+        assert found_other.state == "ready"
+        assert calls == ["ensure"]
+
+    def test_external_systemd_probe_error_falls_back_to_none(self, monkeypatch, tmp_path):
+        """A failing systemd probe (non-systemd host or broken systemctl) never breaks attach_only_reason."""
+        from hermes_cli import gateway as gw, gateway_runtime_attach
+        monkeypatch.delenv("HERMES_MANAGED", raising=False)
+        monkeypatch.setattr(gateway_runtime_attach, "windows_service_session", lambda: False)
+        monkeypatch.setattr(gw, "supports_systemd_services", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+        assert relay_mod.attach_only_reason(tmp_path) is None
 
 
 def test_frames_pass_both_ways_and_the_client_close_reaches_the_gateway(piped, gateway):

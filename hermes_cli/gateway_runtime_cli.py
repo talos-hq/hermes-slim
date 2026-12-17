@@ -1,9 +1,10 @@
 """Machine-readable ensure/attach boundary. Only ``attach`` prints a credential: its one ticket."""
+from contextlib import redirect_stdout
 from dataclasses import asdict
 import json
 import math
+from pathlib import Path
 import sys
-from contextlib import redirect_stdout
 
 INVALID_INVOCATION = {"state": "inaccessible", "reason_code": "invalid_invocation", "endpoint": None}
 
@@ -17,7 +18,58 @@ def ensure_exit_code(result) -> int:
             "inaccessible": 7, "conflict": 7, "starting": 5, "absent": 5}[result.state]
 
 
-def _verdict_payload(result) -> dict:
+def _external_service_homes(result, home: Path | None = None) -> tuple[Path, list[Path]]:
+    """Return ``(owner_home, homes_to_check)`` for external-service detection.
+
+    For a served secondary, ``endpoint.control_home`` is the multiplexer root whose unit owns the
+    live gateway process; otherwise the endpoint's own ``profile_id`` or the caller's ``home`` is.
+    """
+    from hermes_constants import get_default_hermes_root, get_hermes_home
+
+    endpoint = getattr(result, "endpoint", None)
+    control_home = Path(endpoint.control_home) if endpoint and endpoint.control_home else None
+    profile_home = Path(endpoint.profile_id) if endpoint and endpoint.profile_id else None
+    explicit_home = Path(home) if home is not None else None
+    owner_home = control_home or profile_home or explicit_home or get_hermes_home()
+
+    candidates: list[Path] = []
+    for candidate in (owner_home, profile_home, explicit_home):
+        if candidate is not None and candidate not in candidates:
+            candidates.append(candidate)
+    try:
+        root = get_default_hermes_root(home=owner_home)
+    except Exception:  # health: allow BLE001 -- an unresolvable root checks only the known homes
+        root = None
+    if root is not None and root not in candidates:
+        candidates.append(root)
+    return owner_home, candidates
+
+
+def _is_external_service(result, home: Path | None = None) -> bool:
+    """True when the target home is distro-managed or supervised by an external/packaged systemd
+    unit, so Desktop does not auto-restart it on client-side code skew (#253)."""
+    from hermes_constants import get_managed_system
+
+    owner_home, candidates = _external_service_homes(result, home)
+    for candidate in candidates:
+        try:
+            if get_managed_system(candidate) is not None:
+                return True
+        except Exception:  # health: allow BLE001 -- probe failure degrades safely to False
+            continue
+    try:
+        from hermes_cli import gateway as gw
+        if not gw.supports_systemd_services():
+            return False
+        from hermes_cli.gateway_service_unit_owner import external_owner_unit
+        from hermes_scope import push_state
+        with push_state(home=str(owner_home)):
+            return external_owner_unit() is not None
+    except Exception:  # health: allow BLE001 -- non-systemd hosts or probe failures degrade safely to False
+        return False
+
+
+def _verdict_payload(result, home: Path | None = None) -> dict:
     payload = asdict(result)
     if result.endpoint:
         from hermes_cli.gateway_runtime import endpoint_payload
@@ -27,6 +79,7 @@ def _verdict_payload(result) -> dict:
     # outlived ``hermes update`` and must restart it rather than re-attach.
     from hermes_cli.version_info import get_code_identity
     payload["client_code_sha"] = get_code_identity().get("sha")
+    payload["external_service"] = bool(_is_external_service(result, home=home))
     return payload
 
 
@@ -42,8 +95,9 @@ def cmd_gateway_ensure(args) -> None:
     try:
         # Legacy imported utilities can print; protocol stdout belongs only to us.
         with redirect_stdout(sys.stderr):
-            result = ensure_gateway_runtime(get_hermes_home(), timeout=float(args.timeout))
-        payload, code = _verdict_payload(result), ensure_exit_code(result)
+            home = get_hermes_home()
+            result = ensure_gateway_runtime(home, timeout=float(args.timeout))
+            payload, code = _verdict_payload(result, home=home), ensure_exit_code(result)
     except (ValueError, TypeError):
         payload, code = INVALID_INVOCATION, 2
     _emit(payload, code)
@@ -74,13 +128,14 @@ def cmd_gateway_attach(args) -> None:
         print(SERVICE_SESSION_START_WARNING, file=sys.stderr)
     scrub_client_launch_env()
     with redirect_stdout(sys.stderr):
+        home = get_hermes_home()
         try:
-            attached = attach_gateway(get_hermes_home(), start=args.start, recover=args.recover, timeout=timeout)
+            attached = attach_gateway(home, start=args.start, recover=args.recover, timeout=timeout)
         except TicketUnavailable as exc:
             # Attachable at discovery, then no ticket (the owner went away or refused the grant).
             attached = GatewayAttach(GatewayDiscovery("inaccessible", reason_code="ticket_unavailable",
                                                       detail=exc.detail or exc.reason))
-        payload = {**_verdict_payload(attached.receipt), **start_context}
+        payload = {**_verdict_payload(attached.receipt, home=home), **start_context}
     if attached.ticket is None:
         message = failure_message(attached.receipt)
         print(message, file=sys.stderr)

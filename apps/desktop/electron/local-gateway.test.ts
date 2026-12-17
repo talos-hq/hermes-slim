@@ -759,3 +759,59 @@ test('an update-paused ensure refusal points to the restart that completes its t
     code: 6, stdout: JSON.stringify({ state: 'draining', reason_code: 'update_paused', endpoint: null })
   }))).rejects.toThrow('Gateway draining (update_paused). Use hermes gateway restart for recovery.')
 })
+
+test('staleGatewayCode skips restart for externally or distro managed gateways (#253)', async () => {
+  const { staleGatewayCode } = await import('./local-gateway')
+  const endpoint = {
+    profile_id: '/var/lib/hermes', instance_id: 'nix-owner', authority_epoch: 1, runtime_protocol: 1,
+    api_origin: 'http://127.0.0.1:1234', capabilities: ['session-authority-v1'], supervisor: 'systemd',
+    code_sha: 'aaa111', install_code_sha: 'bbb222'
+  }
+
+  const payload = { state: 'ready', endpoint, client_code_sha: 'bbb222', external_service: true }
+  expect(staleGatewayCode(payload)).toBeNull()
+
+  const restartStale = vi.fn(async () => ({ done: Promise.resolve() }))
+  const attached = await ensureLocalGateway(async () => ({ code: 0, stdout: JSON.stringify(payload) }), undefined, restartStale)
+  expect(attached.gatewayEndpoint.instance_id).toBe('nix-owner')
+  expect(restartStale).not.toHaveBeenCalled()
+})
+
+test('staleGatewayCode distinguishes client-side skew from an owner that outlived an update (#253)', async () => {
+  const { staleGatewayCode } = await import('./local-gateway')
+  const baseEndpoint = {
+    profile_id: '/h', instance_id: 'owner', authority_epoch: 1, runtime_protocol: 1,
+    api_origin: 'http://127.0.0.1:1234', capabilities: ['session-authority-v1'], supervisor: 'none'
+  }
+
+  // Client-side skew: the gateway's own on-disk install still matches its boot commit,
+  // so restarting it cannot change its SHA and must not happen.
+  const skewPayload = {
+    state: 'ready',
+    endpoint: { ...baseEndpoint, code_sha: 'AAA111', install_code_sha: 'aaa111' },
+    client_code_sha: 'bbb222',
+    external_service: false
+  }
+  expect(staleGatewayCode(skewPayload)).toBeNull()
+  const restartOnSkew = vi.fn(async () => ({ done: Promise.resolve() }))
+  const attachedSkew = await ensureLocalGateway(async () => ({ code: 0, stdout: JSON.stringify(skewPayload) }), undefined, restartOnSkew)
+  expect(attachedSkew.gatewayEndpoint.instance_id).toBe('owner')
+  expect(restartOnSkew).not.toHaveBeenCalled()
+
+  // Real post-update stale owner: on-disk install moved ahead of boot commit -> restart proceeds.
+  const stalePayload = {
+    state: 'ready',
+    endpoint: { ...baseEndpoint, code_sha: 'aaa111', install_code_sha: 'bbb222' },
+    client_code_sha: 'bbb222',
+    external_service: false
+  }
+  expect(staleGatewayCode(stalePayload)).toEqual({ gateway: 'aaa111', client: 'bbb222' })
+
+  // Older gateway without install_code_sha keeps existing fallback behavior.
+  const legacyPayload = {
+    state: 'ready',
+    endpoint: { ...baseEndpoint, code_sha: 'aaa111' },
+    client_code_sha: 'bbb222'
+  }
+  expect(staleGatewayCode(legacyPayload)).toEqual({ gateway: 'aaa111', client: 'bbb222' })
+})

@@ -610,3 +610,261 @@ def test_task_discovery_reads_localized_schtasks_output(tmp_path, monkeypatch):
     monkeypatch.setattr(service, "_run", run)
     found = service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
     assert found is not None and found.start_argv == ("schtasks.exe", "/Run", "/TN", name)
+
+
+@pytest.mark.platforms("linux")
+def test_ensure_discovers_packaged_etc_user_unit_for_custom_home(tmp_path, monkeypatch):
+    """A packaged /etc/systemd/user/hermes-gateway.service pinned to a custom HERMES_HOME
+    (with a secrets-only EnvironmentFile) is discovered and started via systemctl --user."""
+    from hermes_cli import gateway as gw
+    from hermes_cli import gateway_runtime as runtime
+    from hermes_cli import gateway_runtime_service as service
+    from hermes_cli import gateway_runtime_start as start
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / "custom root"
+    home.mkdir(mode=0o700, parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
+
+    etc_user = tmp_path / "etc-systemd-user"
+    etc_user.mkdir()
+    monkeypatch.setattr(service, "_SYSTEMD_USER_DIRS", (etc_user,), raising=False)
+    monkeypatch.setattr(service, "_SYSTEMD_SYSTEM_DIRS", (tmp_path / "etc-systemd-system",), raising=False)
+
+    secrets = home / ".openrouter.env"
+    secrets.write_text("# OpenRouter key\nOPENROUTER_API_KEY=sk-test\n", encoding="utf-8")
+
+    unit = etc_user / "hermes-gateway.service"
+    unit.write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={home}"\nEnvironmentFile={secrets}\n'
+        f"ExecStart={sys.executable} -m hermes_cli.main gateway run\n",
+        encoding="utf-8",
+    )
+
+    command = f"{sys.executable} -m hermes_cli.main gateway run"
+    props = dict(
+        LoadState="loaded", ActiveState="inactive", SubState="dead", UnitFileState="enabled",
+        User=str(os.getuid()), DynamicUser="no",
+        Environment=f'"HERMES_HOME={home}" "HERMES_SUPERVISED_CHILD=1"',
+        EnvironmentFiles=f"{secrets} (ignore_errors=no)",
+        PassEnvironment="", UnsetEnvironment="", PAMName="",
+        RootDirectory="", RootImage="", ExecStartPre="", ExecCondition="", DropInPaths="",
+        ExecStart=f"{{ path={sys.executable} ; argv[]={command} ; ignore_errors=no ; }}",
+    )
+    (tmp_path / "effective.json").write_text(json.dumps({"props": props}), encoding="utf-8")
+    calls = tmp_path / "calls.jsonl"
+    supervisor = tmp_path / "inert-supervisor"
+    supervisor.write_text(
+        "#!" + sys.executable + "\nimport json,sys\nfrom pathlib import Path\n"
+        + f"p=Path({str(tmp_path)!r})\nd=json.loads((p/'effective.json').read_text())\n"
+        + 'with (p/"calls.jsonl").open("a") as f: f.write(json.dumps(sys.argv[1:])+"\\n")\n'
+        + 'if "show-environment" in sys.argv: print("")\n'
+        + 'elif "show" in sys.argv:\n'
+        + ' if "--user" in sys.argv and "hermes-gateway.service" in sys.argv:\n'
+        + '  print("\\n".join(k+"="+v for k,v in d["props"].items()))\n'
+        + ' else: print("LoadState=not-found")\n'
+        + 'elif "start" not in sys.argv: sys.exit(91)\n',
+        encoding="utf-8",
+    )
+    supervisor.chmod(0o700)
+    monkeypatch.setattr(gw, "_systemctl_cmd", lambda system=False: [str(supervisor)] + ([] if system else ["--user"]))
+    monkeypatch.setattr(start, "spawn_unmanaged_gateway", lambda *_a, **_k: pytest.fail("must not spawn unmanaged"))
+
+    result = runtime.ensure_gateway_runtime(home, timeout=2.0)
+
+    assert result.reason_code == "deadline"
+    commands = [json.loads(line) for line in calls.read_text().splitlines()]
+    starts = [cmd for cmd in commands if "start" in cmd]
+    assert starts == [["--user", "--no-ask-password", "start", "hermes-gateway.service"]]
+    assert not (home / "logs").exists()
+
+
+@pytest.mark.platforms("linux")
+def test_packaged_etc_user_unit_for_foreign_root_does_not_collide_or_touch_systemctl(tmp_path, monkeypatch):
+    """A packaged /etc/systemd/user/hermes-gateway.service pinned to another root must neither
+    claim a sandbox home nor invoke systemctl."""
+    from hermes_cli import gateway_runtime_service as service
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / "sandbox"
+    home.mkdir(mode=0o700)
+    etc_user = tmp_path / "etc-systemd-user"
+    etc_user.mkdir()
+    (etc_user / "hermes-gateway.service").write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={tmp_path / "other-root"}"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(service, "_SYSTEMD_USER_DIRS", (etc_user,), raising=False)
+    monkeypatch.setattr(service, "_SYSTEMD_SYSTEM_DIRS", (tmp_path / "etc-systemd-system",), raising=False)
+    monkeypatch.setattr(service, "_run", lambda *_a, **_k: pytest.fail("must not touch systemctl"))
+
+    assert service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5) is None
+
+
+@pytest.mark.platforms("linux")
+def test_packaged_unit_and_derived_unit_claiming_same_home_conflict(tmp_path, monkeypatch):
+    """When both a derived user unit and a packaged /etc/systemd/user/hermes-gateway.service claim
+    the same custom home, discovery still refuses with service_scope_conflict."""
+    from types import SimpleNamespace
+    from hermes_cli import gateway as gw
+    from hermes_cli import gateway_runtime_service as service
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / "custom root"
+    home.mkdir(mode=0o700)
+    derived = f"hermes-gateway-{service.service_suffix(home)}.service"
+    user_dir = tmp_path / ".config/systemd/user"
+    user_dir.mkdir(parents=True)
+    (user_dir / derived).write_text(f'[Service]\nEnvironment="HERMES_HOME={home}"\n', encoding="utf-8")
+    etc_user = tmp_path / "etc-systemd-user"
+    etc_user.mkdir()
+    (etc_user / "hermes-gateway.service").write_text(
+        f'[Service]\nEnvironment="HERMES_HOME={home}"\n', encoding="utf-8",
+    )
+    monkeypatch.setattr(service, "_SYSTEMD_USER_DIRS", (etc_user,), raising=False)
+    monkeypatch.setattr(service, "_SYSTEMD_SYSTEM_DIRS", (tmp_path / "etc-systemd-system",), raising=False)
+    monkeypatch.setattr(gw, "_systemctl_cmd", lambda system=False: ["systemctl"] + ([] if system else ["--user"]))
+
+    command = f"{sys.executable} -m hermes_cli.main gateway run"
+    loaded_stdout = "\n".join([
+        "LoadState=loaded", "ActiveState=inactive", "SubState=dead", "UnitFileState=enabled",
+        f"User={os.getuid()}", "DynamicUser=no",
+        f'Environment="HERMES_HOME={home}" "HERMES_SUPERVISED_CHILD=1"',
+        "EnvironmentFiles=", "PassEnvironment=", "UnsetEnvironment=", "PAMName=",
+        "RootDirectory=", "RootImage=", "ExecStartPre=", "ExecCondition=", "DropInPaths=",
+        f"ExecStart={{ path={sys.executable} ; argv[]={command} ; ignore_errors=no ; }}",
+    ])
+
+    def fake_run(argv, *_args, **_kwargs):
+        if "show-environment" in argv:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "--user" in argv:
+            return SimpleNamespace(returncode=0, stdout=loaded_stdout, stderr="")
+        return SimpleNamespace(returncode=0, stdout="LoadState=not-found\n", stderr="")
+
+    monkeypatch.setattr(service, "_run", fake_run)
+    with pytest.raises(service.RuntimeStartError, match="service_scope_conflict"):
+        service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
+
+
+@pytest.mark.platforms("linux")
+@pytest.mark.parametrize("case,reason", [
+    ("secrets_only", None),
+    ("missing_optional", None),
+    ("multi_secrets", None),
+    ("sets_hermes_home", "service_identity_unverified"),
+    ("sets_home", "service_identity_unverified"),
+    ("sets_suffix", "service_identity_unverified"),
+    ("missing_required", "service_identity_unverified"),
+    ("specifier_path", "service_identity_unverified"),
+    ("relative_path", "service_identity_unverified"),
+    ("line_continuation", "service_identity_unverified"),
+    ("malformed_line", "service_identity_unverified"),
+    ("unparseable_prop", "service_identity_unverified"),
+    ("multi_second_bad", "service_identity_unverified"),
+])
+def test_verify_systemd_environment_files(tmp_path, case, reason):
+    """Secrets-only EnvironmentFiles pass verification; identity-altering, missing required,
+    specifier/relative, or unparseable EnvironmentFiles fail with service_identity_unverified."""
+    from hermes_cli.gateway_runtime_service_identity import verify_systemd
+
+    home = tmp_path / "custom root"
+    home.mkdir(mode=0o700)
+    command = f"{sys.executable} -m hermes_cli.main gateway run"
+    props = dict(
+        User=str(os.getuid()), DynamicUser="no",
+        Environment=f'"HERMES_HOME={home}" "HERMES_SUPERVISED_CHILD=1"',
+        EnvironmentFiles="", PassEnvironment="", UnsetEnvironment="", PAMName="",
+        RootDirectory="", RootImage="", ExecStartPre="", ExecCondition="", DropInPaths="",
+        ExecStart=f"{{ path={sys.executable} ; argv[]={command} ; ignore_errors=no ; }}",
+    )
+    good = home / "secrets.env"
+    good.write_text("# comment\n; semicolon\n\nOPENROUTER_API_KEY=sk-test\nANTHROPIC_API_KEY=\"sk-ant\"\n", encoding="utf-8")
+    missing = home / "missing.env"
+    bad = home / "bad.env"
+    other = tmp_path / "other"
+
+    def write_bad(content: str) -> str:
+        bad.write_text(content, encoding="utf-8")
+        return f"{bad} (ignore_errors=no)"
+
+    cases = {
+        "secrets_only": lambda: f"{good} (ignore_errors=no)",
+        "missing_optional": lambda: f"{missing} (ignore_errors=yes)",
+        "multi_secrets": lambda: f"{missing} (ignore_errors=yes)\n{good} (ignore_errors=no)",
+        "sets_hermes_home": lambda: write_bad(f"OPENROUTER_API_KEY=sk-test\nHERMES_HOME={other}\n"),
+        "sets_home": lambda: write_bad(f"HOME={other}\n"),
+        "sets_suffix": lambda: write_bad("HERMES_DATA_DIR_SUFFIX=-alt\n"),
+        "missing_required": lambda: f"{missing} (ignore_errors=no)",
+        "specifier_path": lambda: "/tmp/%u/secrets.env (ignore_errors=no)",
+        "relative_path": lambda: "secrets.env (ignore_errors=no)",
+        "line_continuation": lambda: write_bad("OPENROUTER_API_KEY=sk-test \\\nHERMES_HOME=/other\n"),
+        "malformed_line": lambda: write_bad("export OPENROUTER_API_KEY=sk-test\n"),
+        "unparseable_prop": lambda: str(good),
+        "multi_second_bad": lambda: f"{good} (ignore_errors=no)\n" + write_bad(f"HERMES_HOME={other}\n"),
+    }
+    props["EnvironmentFiles"] = cases[case]()
+
+    if reason:
+        with pytest.raises(ValueError, match=reason):
+            verify_systemd(props, "", home, system=False)
+    else:
+        verify_systemd(props, "", home, system=False)
+
+
+@pytest.mark.platforms("linux")
+def test_systemd_override_service_name_and_repeated_environment_files_lines(tmp_path, monkeypatch):
+    """HERMES_GATEWAY_SERVICE_NAME discovers a custom-named unit in /etc/systemd/user, and repeated
+    EnvironmentFiles= lines in systemctl show output are ALL checked (never overwritten by the last line)."""
+    from types import SimpleNamespace
+    from hermes_cli import gateway as gw
+    from hermes_cli import gateway_runtime_service as service
+
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    home = tmp_path / "custom root"
+    home.mkdir(mode=0o700)
+    etc_user = tmp_path / "etc-systemd-user"
+    etc_user.mkdir()
+    (etc_user / "custom-gw.service").write_text(f'[Service]\nEnvironment="HERMES_HOME={home}"\n', encoding="utf-8")
+    monkeypatch.setattr(service, "_SYSTEMD_USER_DIRS", (etc_user,), raising=False)
+    monkeypatch.setattr(service, "_SYSTEMD_SYSTEM_DIRS", (tmp_path / "etc-systemd-system",), raising=False)
+    monkeypatch.setenv("HERMES_GATEWAY_SERVICE_NAME", "custom-gw")
+    monkeypatch.setattr(gw, "_systemctl_cmd", lambda system=False: ["systemctl"] + ([] if system else ["--user"]))
+
+    bad_env = home / "first-bad.env"
+    bad_env.write_text(f"HERMES_HOME={tmp_path / 'other'}\n", encoding="utf-8")
+    good_env = home / "second-good.env"
+    good_env.write_text("OPENROUTER_API_KEY=sk-test\n", encoding="utf-8")
+    command = f"{sys.executable} -m hermes_cli.main gateway run"
+
+    def make_stdout(env_lines):
+        return "\n".join([
+            "LoadState=loaded", "ActiveState=inactive", "SubState=dead", "UnitFileState=enabled",
+            f"User={os.getuid()}", "DynamicUser=no",
+            f'Environment="HERMES_HOME={home}" "HERMES_SUPERVISED_CHILD=1"',
+            *env_lines,
+            "PassEnvironment=", "UnsetEnvironment=", "PAMName=",
+            "RootDirectory=", "RootImage=", "ExecStartPre=", "ExecCondition=", "DropInPaths=",
+            f"ExecStart={{ path={sys.executable} ; argv[]={command} ; ignore_errors=no ; }}",
+        ])
+
+    env_lines = [
+        f"EnvironmentFiles={bad_env} (ignore_errors=no)",
+        f"EnvironmentFiles={good_env} (ignore_errors=no)",
+    ]
+
+    def fake_run(argv, *_args, **_kwargs):
+        if "show-environment" in argv:
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        if "--user" in argv and "custom-gw.service" in argv:
+            return SimpleNamespace(returncode=0, stdout=make_stdout(env_lines), stderr="")
+        return SimpleNamespace(returncode=0, stdout="LoadState=not-found\n", stderr="")
+
+    monkeypatch.setattr(service, "_run", fake_run)
+    with pytest.raises(service.RuntimeStartError, match="service_identity_unverified"):
+        service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
+
+    env_lines = [f"EnvironmentFiles={good_env} (ignore_errors=no)"]
+    found = service.discover_existing_gateway_service(home, deadline=time.monotonic() + 5)
+    assert found is not None
+    assert found.start_argv == ("systemctl", "--user", "--no-ask-password", "start", "custom-gw.service")

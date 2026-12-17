@@ -12,6 +12,7 @@ import io
 import os
 from pathlib import Path
 import plistlib
+import shlex
 import subprocess
 import sys
 import time
@@ -108,62 +109,192 @@ def _exists(path: Path) -> bool:
         return False
 
 
-def _systemd(home: Path, deadline: float) -> ExistingService | None:
+_SERVICE_NAME_ENV = "HERMES_GATEWAY_SERVICE_NAME"
+_PACKAGED_USER_UNIT = "hermes-gateway.service"
+_SYSTEMD_USER_DIRS = (
+    Path("/etc/systemd/user"),
+    Path("/usr/lib/systemd/user"),
+    Path("/lib/systemd/user"),
+)
+_SYSTEMD_SYSTEM_DIRS = (
+    Path("/etc/systemd/system"),
+    Path("/usr/lib/systemd/system"),
+    Path("/lib/systemd/system"),
+)
+
+
+def _parse_systemctl_show(stdout: str) -> dict[str, str]:
+    """Parse ``systemctl show`` lines, preserving repeated keys (e.g. multiple EnvironmentFiles=)."""
+    props: dict[str, str] = {}
+    for line in stdout.splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        if key in props:
+            if value:
+                props[key] = f"{props[key]}\n{value}" if props[key] else value
+        else:
+            props[key] = value
+    return props
+
+
+def _unit_file_hermes_home(path: Path) -> str | None:
+    """Return the last ``Environment=`` ``HERMES_HOME`` value in *path*, or None."""
+    from hermes_cli.gateway_runtime_service_identity import read_definition
+    from hermes_cli.gateway_service_unit_owner import _expand_systemd_env_value
+
+    try:
+        text = read_definition(path).decode("utf-8-sig")
+    except (OSError, ValueError):
+        return None
+    found: str | None = None
+    for line in text.splitlines():
+        body = line.strip()
+        if not body.startswith("Environment="):
+            continue
+        raw = body[len("Environment="):].strip()
+        if not raw:
+            found = None
+            continue
+        try:
+            tokens = shlex.split(raw)
+        except ValueError:
+            continue
+        for token in tokens:
+            key, sep, val = token.partition("=")
+            if sep and key == "HERMES_HOME":
+                found = _expand_systemd_env_value(val).strip() or None
+    return found
+
+
+def _packaged_unit_matches_home(unit_name: str, home: Path, user_dirs: tuple[Path, ...]) -> bool:
+    """True when a packaged user unit (plus drop-ins) pins *home* (or uses a specifier to resolve via systemd)."""
+    unit_file = next((d / unit_name for d in user_dirs if _exists(d / unit_name)), None)
+    if unit_file is None:
+        return False
+    pinned = _unit_file_hermes_home(unit_file)
+    dropins: dict[str, Path] = {}
+    for directory in user_dirs:
+        dropin_dir = directory / f"{unit_name}.d"
+        try:
+            entries = sorted(dropin_dir.iterdir()) if dropin_dir.is_dir() else ()
+        except OSError:
+            entries = ()
+        for entry in entries:
+            if entry.suffix == ".conf" and entry.name not in dropins:
+                dropins[entry.name] = entry
+    for name in sorted(dropins):
+        override = _unit_file_hermes_home(dropins[name])
+        if override is not None:
+            pinned = override
+    if not pinned:
+        return False
+    if "%" in pinned:
+        return True
+    if not Path(pinned).is_absolute():
+        return False
+    return os.path.normcase(str(Path(pinned).resolve())) == os.path.normcase(str(home.resolve()))
+
+
+def _systemd_candidate_units(
+    home: Path, user_dirs: tuple[Path, ...], system_dirs: tuple[Path, ...],
+) -> list[str]:
+    """Installed systemd unit names that may serve *home*, deduplicated in discovery order."""
+    candidates: list[str] = []
+    all_dirs = (*user_dirs, *system_dirs)
+
+    override = os.environ.get(_SERVICE_NAME_ENV, "").strip()
+    if override:
+        override_unit = override if override.endswith(".service") else f"{override}.service"
+        candidates.append(override_unit)
+
+    suffix = service_suffix(home)
+    derived = f"hermes-gateway{'-' + suffix if suffix else ''}.service"
+    if derived not in candidates and any(_exists(d / derived) for d in all_dirs):
+        candidates.append(derived)
+
+    if (
+        _PACKAGED_USER_UNIT not in candidates
+        and any(_exists(d / _PACKAGED_USER_UNIT) for d in _SYSTEMD_USER_DIRS)
+        and _packaged_unit_matches_home(_PACKAGED_USER_UNIT, home, user_dirs)
+    ):
+        candidates.append(_PACKAGED_USER_UNIT)
+
+    return candidates
+
+
+def _probe_systemd_scope(
+    unit: str, *, system: bool, installed_in_scope: bool, home: Path, deadline: float,
+) -> ExistingService | None:
     from hermes_cli import gateway as gw
-    from hermes_cli.service_manager import _s6_running
     from hermes_cli.gateway_runtime_service_identity import ForeignRoot, SYSTEMD_IDENTITY_PROPERTIES, verify_systemd
+
+    command = gw._systemctl_cmd(system)
+    result = _run([*command, "show", unit, "--no-pager", "--all",
+                   "--property=LoadState,ActiveState,SubState,UnitFileState," + ",".join(SYSTEMD_IDENTITY_PROPERTIES)], deadline)
+    props = _parse_systemctl_show(result.stdout)
+    if not installed_in_scope and (result.returncode or props.get("LoadState") == "not-found"):
+        # Nothing installed in this scope: an unreachable or empty manager there has no
+        # unit that could serve or block this home.
+        return None
+    if result.returncode or props.get("LoadState") != "loaded":
+        raise RuntimeStartError("service_manager_unavailable")
+    if props.get("UnitFileState") in {"masked", "masked-runtime"}:
+        raise RuntimeStartError("service_masked")
+    state = props.get("ActiveState")
+    if state == "deactivating":
+        raise RuntimeStartError("service_draining", "draining")
+    if state not in {"inactive", "active", "activating", "reloading", "failed"}:
+        raise RuntimeStartError("service_state_unknown")
+    if state == "failed":
+        raise RuntimeStartError("service_failed")
+    environment = _run([*command, "show-environment"], deadline)
+    if environment.returncode:
+        raise RuntimeStartError("service_identity_unverified", detail=_child_failure(
+            [*command, "show-environment"], environment.returncode, environment.stderr or environment.stdout))
+    try:
+        verify_systemd(props, environment.stdout, home, system=system)
+    except ForeignRoot:
+        # A unit named like ours but pinned to another HOME root belongs to a
+        # different install (a sandbox HOME beside a real one); it neither serves
+        # nor blocks this home.
+        return None
+    except ValueError as exc:
+        reason = str(exc)
+        if reason in {"profile_mismatch", "service_account_mismatch"}:
+            raise RuntimeStartError(reason) from None
+        raise RuntimeStartError("service_identity_unverified", detail=_unverified_detail(exc)) from None
+    return ExistingService("systemd", tuple([*command, "--no-ask-password", "start", unit]),
+                           state != "inactive")
+
+
+def _systemd(home: Path, deadline: float) -> ExistingService | None:
+    from hermes_cli.service_manager import _s6_running
     if _s6_running():
         raise RuntimeStartError("external_supervisor")
-    suffix = service_suffix(home)
-    unit = f"hermes-gateway{'-' + suffix if suffix else ''}.service"
-    paths = (Path.home() / ".config/systemd/user" / unit, Path("/etc/systemd/system") / unit)
+    user_dirs = (Path.home() / ".config/systemd/user", *_SYSTEMD_USER_DIRS)
+    system_dirs = _SYSTEMD_SYSTEM_DIRS
     # On non-systemd hosts there is no manager to own transient units. Installed
     # definitions still count: a broken manager is not permission to bypass one.
     # Every Hermes entrypoint ensures the gateway, so a host with no installed unit must not
     # touch the service manager at all (a headless runner has no user bus to answer it).
-    # With a unit installed anywhere, both scopes are asked: two claiming the name is a conflict.
-    installed = (*paths, Path("/usr/lib/systemd/system") / unit, Path("/lib/systemd/system") / unit)
-    if not any(_exists(p) for p in installed):
+    # With a unit installed anywhere, both scopes are asked: two claiming the home is a conflict.
+    candidates = _systemd_candidate_units(home, user_dirs, system_dirs)
+    if not candidates:
         return None
     found = []
-    for system in (False, True):
-        command = gw._systemctl_cmd(system)
-        result = _run([*command, "show", unit, "--no-pager", "--all",
-                       "--property=LoadState,ActiveState,SubState,UnitFileState," + ",".join(SYSTEMD_IDENTITY_PROPERTIES)], deadline)
-        props = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
-        if not _exists(paths[int(system)]) and (result.returncode or props.get("LoadState") == "not-found"):
-            # Nothing installed in this scope: an unreachable or empty manager there has no
-            # unit that could serve or block this home.
-            continue
-        if result.returncode or props.get("LoadState") != "loaded":
-            raise RuntimeStartError("service_manager_unavailable")
-        if props.get("UnitFileState") in {"masked", "masked-runtime"}:
-            raise RuntimeStartError("service_masked")
-        state = props.get("ActiveState")
-        if state == "deactivating":
-            raise RuntimeStartError("service_draining", "draining")
-        if state not in {"inactive", "active", "activating", "reloading", "failed"}:
-            raise RuntimeStartError("service_state_unknown")
-        if state == "failed":
-            raise RuntimeStartError("service_failed")
-        environment = _run([*command, "show-environment"], deadline)
-        if environment.returncode:
-            raise RuntimeStartError("service_identity_unverified", detail=_child_failure(
-                [*command, "show-environment"], environment.returncode, environment.stderr or environment.stdout))
-        try:
-            verify_systemd(props, environment.stdout, home, system=system)
-        except ForeignRoot:
-            # A unit named like ours but pinned to another HOME root belongs to a
-            # different install (a sandbox HOME beside a real one); it neither serves
-            # nor blocks this home.
-            continue
-        except ValueError as exc:
-            reason = str(exc)
-            if reason in {"profile_mismatch", "service_account_mismatch"}:
-                raise RuntimeStartError(reason) from None
-            raise RuntimeStartError("service_identity_unverified", detail=_unverified_detail(exc)) from None
-        found.append(ExistingService("systemd", tuple([*command, "--no-ask-password", "start", unit]),
-                                     state != "inactive"))
+    for unit in candidates:
+        scope_installed = (
+            any(_exists(d / unit) for d in user_dirs),
+            any(_exists(d / unit) for d in system_dirs),
+        )
+        for system in (False, True):
+            service = _probe_systemd_scope(
+                unit, system=system, installed_in_scope=scope_installed[int(system)],
+                home=home, deadline=deadline,
+            )
+            if service is not None:
+                found.append(service)
     if len(found) > 1:
         raise RuntimeStartError("service_scope_conflict", "conflict")
     return found[0] if found else None
