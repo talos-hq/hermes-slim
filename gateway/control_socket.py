@@ -197,6 +197,11 @@ def build_identify_payload() -> dict[str, Any]:
         **{k: record.get(k) for k in ("kind", "pid", "start_time", "hermes_home")},
         "profile": _profile_label_for_home(record.get("hermes_home") or ""),
         "supervisor": supervisor, "launch_supervisor": supervisor, **_get_code_identity_fields()}
+    with contextlib.suppress(Exception):
+        from gateway.control_resolve import _install_code_sha
+        install_sha = _install_code_sha()
+        if isinstance(install_sha, str) and install_sha:
+            payload["install_code_sha"] = install_sha
     from gateway.run_sessions_only import identity_fields
     payload.update(identity_fields())  # ``sessions_only: true`` only on such a gateway
     with contextlib.suppress(Exception):

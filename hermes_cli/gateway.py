@@ -1096,22 +1096,8 @@ def _systemctl_show(
 
 
 def _unit_environment_value(unit_path: Path, name: str) -> str | None:
-    """Value of one ``Environment="NAME=…"`` directive in the unit file at *unit_path*, with
-    systemd's ``\\"``/``\\\\``/``%%`` quoting undone; None when the file or the key is absent."""
-    try:
-        text = unit_path.read_text(encoding="utf-8-sig")
-    except OSError:
-        return None
-    for line in text.splitlines():
-        body = line.strip()
-        if not body.startswith("Environment="):
-            continue
-        body = body[len("Environment=") :].strip()
-        if body.startswith('"') and body.endswith('"'):
-            body = body[1:-1].replace('\\"', '"').replace("\\\\", "\\").replace("%%", "%")
-        if body.startswith(f"{name}="):
-            return body.split("=", 1)[1].strip() or None
-    return None
+    """Value of one ``Environment=`` directive in *unit_path*; None when absent."""
+    return gateway_service_unit_owner.unit_environment_value(unit_path, name)
 
 
 def _hermes_home_pinned_by_unit(unit_path: Path) -> str | None:
@@ -3415,6 +3401,8 @@ def systemd_install(
     from hermes_cli.gateway_service_owner import unit_belongs_to_caller
     if not force_unit_path and not unit_belongs_to_caller(unit_path, system, "overwrite", run_as_user):
         sys.exit(1)
+    if not force and gateway_service_unit_owner.refuse_duplicate_install_for_external_owner():
+        sys.exit(1)
 
     # Offer to remove legacy units first: alongside the new unit they flap-fight for the bot token.
     if has_legacy_hermes_units():
@@ -4184,7 +4172,7 @@ def _guard_supervised_gateway_conflict(force: bool = False) -> None:
     # Every entrypoint now ensures a detached gateway, so this runs on hosts with no service at
     # all (headless runners with no user bus). Without an installed unit/plist/task there is
     # nothing to conflict with; probing the manager anyway is the only systemctl call left.
-    if not _is_service_installed():
+    if not _is_service_installed() and not gateway_service_unit_owner.external_owner_running_unit():
         return
     try:
         snapshot = get_gateway_runtime_snapshot()
@@ -5113,6 +5101,8 @@ def _cmd_start(args):
             return
         if _service_mgmt_blocked():
             _no_backend_exit("start", "termux")
+        if gateway_service_unit_owner.route_to_owner_unit("start", system=system):
+            return
         backend = _service_backend()
         if backend is not None:
             _service_call(backend, "start", system)
@@ -5148,14 +5138,17 @@ def _cmd_stop(args):
     # Under s6 a bare pkill is seen as a crash and restarted; go through the supervisor.
     if stop_all and _dispatch_all_via_service_manager_if_s6("stop"):
         return
-    if not stop_all and (_dispatch_via_service_manager_if_s6("stop") or gateway_service_unit_owner.route_to_owner_unit("stop")):
+    if not stop_all and (_dispatch_via_service_manager_if_s6("stop") or gateway_service_unit_owner.route_to_owner_unit("stop", system=system)):
         return
 
     if stop_all:
         # Stop the HOST's installed service (a bare pkill under a supervisor is a restart, not a
         # stop), whichever profile invoked the CLI.
         with host_scope_for_all_verb(_host_multiplexer_for_all_verb()):
-            service_available = _stop_installed_service(system)
+            service_available = (
+                gateway_service_unit_owner.route_to_owner_unit("stop", system=system)
+                or _stop_installed_service(system)
+            )
         total = kill_gateway_processes(all_profiles=True) + (1 if service_available else 0)
         if total:
             print(f"✓ Stopped {total} gateway process(es) across all profiles")
@@ -5202,6 +5195,8 @@ def _restart_all(system: bool, detach: bool = False) -> None:
 
 
 def _restart_all_as_host(owner, system: bool, detach: bool = False, owe_online_notice=lambda: None) -> None:
+    if gateway_service_unit_owner.route_to_owner_unit("restart", system=system):
+        return
     service_stopped = _stop_installed_service(system)
     if owner is not None:
         # Stop ONLY the host process: its served set comes back with it, and any per-profile
@@ -5263,7 +5258,7 @@ def _cmd_restart(args):
     refuse_while_sessions_live("restart", args)
     if restart_all and _dispatch_all_via_service_manager_if_s6("restart"):
         return
-    if not restart_all and (_dispatch_via_service_manager_if_s6("restart") or gateway_service_unit_owner.route_to_owner_unit("restart")):
+    if not restart_all and (_dispatch_via_service_manager_if_s6("restart") or gateway_service_unit_owner.route_to_owner_unit("restart", system=system)):
         return
     if restart_all:
         _restart_all(system, getattr(args, "detach", False))

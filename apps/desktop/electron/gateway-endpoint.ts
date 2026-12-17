@@ -15,6 +15,8 @@ export interface GatewayEndpoint {
   control_home?: string | null
   /** Commit the owner booted from; null when it cannot name one (see `client_code_sha`). */
   code_sha?: string | null
+  /** Commit installed on disk in the owner's own environment; absent/null on older gateways or when unknown. */
+  install_code_sha?: string | null
   /** Set by Desktop, never by the gateway: `ssh` marks an endpoint another host advertised, whose
    *  `profile_id`, control socket and `api_origin` are that host's. Absent: this machine's gateway. */
   transport?: 'ssh'

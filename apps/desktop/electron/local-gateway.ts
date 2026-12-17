@@ -175,14 +175,22 @@ export function parseGatewayEnsureOutput(result: { code: number; stdout: string;
   throw new Error(`hermes gateway ensure produced no result (exit ${result.code})${reason ? `: ${reason}` : ''}. Update Hermes or check the profile, then retry.`)
 }
 
-/** `{ gateway, client }` commits when a ready owner provably runs other code than the ensure
- *  client (a gateway that outlived `hermes update` answers model calls 503 "Restart required");
- *  null when they match or either side cannot name its code. */
+/** `{ gateway, client }` commits when a ready owner provably outlived an update in its own install
+ *  (a gateway that outlived `hermes update` answers model calls 503 "Restart required");
+ *  null when they match, either side cannot name its code, the owner is externally/distro managed,
+ *  or the owner's own on-disk install still matches its boot commit (client-side skew where a
+ *  restart cannot change its SHA). */
 export function staleGatewayCode(payload: Record<string, any>): { gateway: string; client: string } | null {
+  if (payload?.external_service === true) {return null}
+
   const gateway = payload?.endpoint?.code_sha
   const client = payload?.client_code_sha
 
   if (typeof gateway !== 'string' || !gateway || typeof client !== 'string' || !client) {return null}
+
+  const install = payload?.endpoint?.install_code_sha
+
+  if (typeof install === 'string' && install && install.toLowerCase() === gateway.toLowerCase()) {return null}
 
   return gateway.toLowerCase() === client.toLowerCase() ? null : { gateway, client }
 }

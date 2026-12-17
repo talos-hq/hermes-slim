@@ -185,6 +185,25 @@ async def _dial_with_client_watch(
         raise
 
 
+def _has_external_systemd_owner(homes: list[Path | None]) -> bool:
+    """True when an external/packaged systemd unit supervises any home in ``homes``."""
+    with contextlib.suppress(Exception):  # health: allow BLE001 -- non-systemd hosts or missing systemctl must not break attach-only checks
+        from hermes_cli import gateway as gw
+        if not gw.supports_systemd_services():
+            return False
+        from hermes_cli.gateway_service_unit_owner import external_owner_unit
+        from hermes_scope import push_state
+        for candidate in homes:
+            if candidate is None:
+                if external_owner_unit() is not None:
+                    return True
+                continue
+            with push_state(home=str(candidate.expanduser())):
+                if external_owner_unit() is not None:
+                    return True
+    return False
+
+
 def attach_only_reason(home: Path | None = None) -> str | None:
     """Why no gateway may be started here for ``home`` (default: the launch home), only attached to:
 
@@ -194,19 +213,32 @@ def attach_only_reason(home: Path | None = None) -> str | None:
     - ``managed_install``: ``home`` or the root it belongs to is a NixOS/Home Manager install, which runs
       the gateway as its own unit (``hermes-agent``) that ``ensure`` does not know; a gateway started here
       would hold the lock against that unit when it comes back. Read from the dialed home, not the launch
-      home: a profile-launched serve may dial the managed root.
+      home: a profile-launched serve may dial the managed root;
+    - ``external_service``: ``home`` or its root is supervised by an external/packaged systemd unit
+      (e.g. a distro/NixOS-declared ``/etc/systemd/user/hermes-gateway.service`` without a ``.managed``
+      marker) that ``ensure`` does not know; starting an unmanaged ``--sessions-only`` gateway here would
+      compete with that supervisor.
     """
     from hermes_cli.gateway_runtime_attach import windows_service_session
     if windows_service_session():
         return "windows_service_session"
-    from hermes_constants import get_default_hermes_root, get_managed_system
+    from hermes_constants import get_default_hermes_root, get_hermes_home, get_managed_system
     homes: list[Path | None] = [None]
     if home is not None:
         homes = [Path(home)]
         with contextlib.suppress(Exception):  # health: allow BLE001 -- an unresolvable root reads only the home itself
-            homes.append(Path(get_default_hermes_root(home=home)))
+            root = Path(get_default_hermes_root(home=home))
+            if root != homes[0]:
+                homes.append(root)
+    else:
+        with contextlib.suppress(Exception):  # health: allow BLE001 -- an unresolvable root reads only the launch home
+            root = Path(get_default_hermes_root())
+            if root != Path(get_hermes_home()):
+                homes.append(root)
     if any(get_managed_system(candidate) in {"nixos", "home-manager"} for candidate in homes):
         return "managed_install"
+    if _has_external_systemd_owner(homes):
+        return "external_service"
     return None
 
 
