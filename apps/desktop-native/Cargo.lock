@@ -618,8 +618,7 @@ dependencies = [
 [[package]]
 name = "kernal-api"
 version = "0.1.50"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fdcb31462e1b5ae8d441dfaeb09c0d0813f4c53df1f8a4e3d48f7474a8fafbb1"
+source = "git+https://github.com/forge-ci/kernal-api?rev=c6e70a6969969af721161383fd24a95e03403a0a#c6e70a6969969af721161383fd24a95e03403a0a"
 dependencies = [
  "blake3",
  "bytes",

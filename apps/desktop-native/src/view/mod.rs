@@ -44,9 +44,6 @@ pub struct ViewCtx {
     /// Composer card height last frame (its growth is predictable, so it is applied
     /// to the estimate immediately instead of costing an overflowing frame).
     pub composer_h: f32,
-    /// The transcript's end anchor is selected this frame (scrolls it into view).
-    pub anchor_on: bool,
-    pub anchor_was_on: bool,
     pub seen_scroll_epoch: u64,
     /// Session-list lines scrolled past in the sidebar.
     pub sidebar_offset: usize,
@@ -84,8 +81,6 @@ impl ViewCtx {
             unsettled: true,
             composer_h: 0.0,
             main_scroll_h: 0.0,
-            anchor_on: false,
-            anchor_was_on: false,
             seen_scroll_epoch: u64::MAX,
             sidebar_offset: 0,
             pointer_x: f32::MAX,

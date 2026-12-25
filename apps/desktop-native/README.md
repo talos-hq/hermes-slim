@@ -4,6 +4,9 @@ A native desktop UI for Hermes, written in Rust on the `kernal-api` gfx facade. 
 to the same local gateway as the Electron app (`hermes gateway attach`, protocol
 `hermes-gateway-v1`) and never imports `egui`, `winit` or `tokio` directly.
 
+`kernal-api` is pinned to a git revision (forge-ci/kernal-api#782) for the chat widgets:
+markdown, stick-to-bottom scrolling, the cross-thread repaint handle and clipboard copy.
+
 ## Architecture
 
 ```

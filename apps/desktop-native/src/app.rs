@@ -213,26 +213,6 @@ impl App {
         }
     }
 
-    /// Decide whether the transcript's end anchor is selected this frame.
-    fn plan_anchor(&mut self) {
-        let ctx = &mut self.ctx;
-        ctx.anchor_was_on = ctx.anchor_on;
-        let streaming =
-            self.state.active.as_ref().is_some_and(|s| s.running) && self.state.follow_tail;
-        ctx.anchor_on = if self.state.scroll_epoch != ctx.seen_scroll_epoch {
-            // A jump needs an unselected -> selected edge.
-            if ctx.anchor_was_on {
-                false
-            } else {
-                ctx.seen_scroll_epoch = self.state.scroll_epoch;
-                true
-            }
-        } else {
-            // While a turn streams, pulse the anchor so the view keeps following the tail.
-            ctx.live && streaming && (ctx.elapsed_ms / 400).is_multiple_of(2)
-        };
-    }
-
     fn hooks(&mut self, f: &mut Frame<'_>) {
         let elapsed = self.ctx.elapsed_ms;
         let mut captured = None;
@@ -302,7 +282,9 @@ impl gfx::App for App {
             }
             self.route_scroll(f);
         }
-        self.plan_anchor();
+        if let Some(link) = &self.link {
+            link.set_waker(|| f.waker());
+        }
         self.frames += 1;
         self.ctx.hits.clear();
         shell::render(f, &self.state, &mut self.ctx);
@@ -316,18 +298,17 @@ impl gfx::App for App {
         if live {
             self.dump_state();
             self.hooks(f);
-            let busy = self
-                .state
-                .active
-                .as_ref()
-                .is_some_and(|s| s.running || s.loading)
-                || !self.state.connection.is_ready();
+            // Gateway actions wake the window themselves; the timer only serves the
+            // layout feedback, the file-based test hooks and the sidebar's clock.
+            let polled = self.hooks.control.is_some()
+                || self.hooks.exit_after_ms.is_some()
+                || self.hooks.screenshot_after.is_some();
             let wait = if self.ctx.unsettled {
                 0
-            } else if busy && self.link.is_some() {
-                33
+            } else if polled {
+                50
             } else {
-                250
+                1000
             };
             f.request_repaint_after(Duration::from_millis(wait));
         }

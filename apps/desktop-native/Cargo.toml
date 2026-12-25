@@ -13,7 +13,9 @@ path = "src/main.rs"
 [dependencies]
 # Only the `kernal_api::gfx` facade and `kernal_api::async_engine`/`http::websocket` are used:
 # no direct egui, winit or tokio dependency (kernal-api's boundary rules).
-kernal-api = { version = "=0.1.50", default-features = false, features = ["gfx-egui", "websocket-client"] }
+# Unreleased chat widgets (markdown, stick-to-bottom scroll, waker, clipboard):
+# forge-ci/kernal-api#782. Return to a crates.io pin once it ships.
+kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "c6e70a6969969af721161383fd24a95e03403a0a", default-features = false, features = ["gfx-egui", "websocket-client"] }
 png = "=0.18.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.151"

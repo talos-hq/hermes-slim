@@ -10,8 +10,9 @@ pub mod protocol;
 
 use crate::model::{Action, Command};
 use kernal_api::async_engine::{self, RuntimeBuilder, UnboundedSender};
+use kernal_api::gfx::Waker;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, OnceLock};
 
 /// Where and how to reach a gateway.
 #[derive(Clone, Debug, Default)]
@@ -26,9 +27,33 @@ pub struct Config {
 pub struct Link {
     pub actions: mpsc::Receiver<Action>,
     commands: UnboundedSender<client::Msg>,
+    waker: Arc<OnceLock<Waker>>,
+}
+
+/// The worker's side of the action channel: every action also wakes the window, so
+/// a streamed delta is painted when it arrives instead of on a polling timer.
+pub struct ActionSink {
+    tx: mpsc::Sender<Action>,
+    waker: Arc<OnceLock<Waker>>,
+}
+
+impl ActionSink {
+    /// A send after the window closed is dropped: there is nobody left to tell.
+    pub fn send(&self, action: Action) {
+        if self.tx.send(action).is_ok() {
+            if let Some(waker) = self.waker.get() {
+                waker.wake();
+            }
+        }
+    }
 }
 
 impl Link {
+    /// Hand the worker the window's repaint handle (first frame; later calls are no-ops).
+    pub fn set_waker(&self, waker: impl FnOnce() -> Waker) {
+        self.waker.get_or_init(waker);
+    }
+
     pub fn send(&self, command: Command) {
         // A closed worker has already reported why through `actions`.
         let _ = self.commands.send(client::Msg::Command(command));
@@ -68,7 +93,12 @@ pub fn start(config: Config) -> std::io::Result<Link> {
         .enable_all()
         .thread_name("hermes-gateway")
         .build()?;
-    let (action_tx, actions) = mpsc::channel();
+    let (tx, actions) = mpsc::channel();
+    let waker = Arc::new(OnceLock::new());
+    let action_tx = ActionSink {
+        tx,
+        waker: Arc::clone(&waker),
+    };
     let (commands, inbox) = async_engine::unbounded_channel();
     let loopback = commands.clone();
     std::thread::Builder::new()
@@ -79,5 +109,9 @@ pub fn start(config: Config) -> std::io::Result<Link> {
             let mut worker = Box::pin(client::run(config, action_tx, loopback, inbox));
             while runtime.run_within(worker.as_mut(), RUN_SLICE).is_err() {}
         })?;
-    Ok(Link { actions, commands })
+    Ok(Link {
+        actions,
+        commands,
+        waker,
+    })
 }

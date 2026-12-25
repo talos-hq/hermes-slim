@@ -3,7 +3,7 @@
 use super::{boot, composer, nav, prompts, transcript, ViewCtx};
 use crate::model::{Action, AppState, Connection};
 use crate::theme;
-use kernal_api::gfx::{Frame, TextRole, TextStyle};
+use kernal_api::gfx::{Frame, ScrollOptions, TextRole, TextStyle};
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     nav::topbar(f, state, ctx);
@@ -15,15 +15,24 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let height = (ctx.body_h - ctx.main_fixed_h).max(80.0);
     ctx.main_scroll_h = height;
     let booting = !state.connection.is_ready() && state.active.is_none();
-    f.scroll(height, |f| {
+    let jump = state.scroll_epoch != ctx.seen_scroll_epoch;
+    ctx.seen_scroll_epoch = state.scroll_epoch;
+    let view = ScrollOptions::new("transcript", height)
+        .stick_to_bottom(true)
+        .scroll_to_bottom(jump);
+    let scrolled = f.scroll_with(&view, |f| {
         if booting {
             boot::render(f, state, ctx, height);
         } else if let Some(session) = &state.active {
-            transcript::render(f, state, session, ctx);
+            transcript::render(f, state, session);
         } else {
             landing(f, state, height);
         }
     });
+    // Scrolling back down to the end re-arms following (wheel-up releases it, in app.rs).
+    if scrolled.at_bottom && !state.follow_tail && !jump {
+        ctx.emit(Action::JumpToLatest);
+    }
     if let Connection::Reconnecting { reason, .. } = &state.connection {
         let text = if reason.is_empty() {
             "Connection lost. Reconnecting…".to_string()

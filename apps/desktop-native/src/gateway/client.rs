@@ -6,13 +6,12 @@
 
 use super::attach::{self, Grant};
 use super::protocol::{self, Incoming, RpcError};
-use super::Config;
+use super::{ActionSink, Config};
 use crate::model::{Action, Command, SessionRow};
 use kernal_api::async_engine::{self, RecvTimeoutError, Task, UnboundedReceiver, UnboundedSender};
 use kernal_api::http::websocket::{self, Message, WebSocketLimits, WebSocketSender};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::sync::mpsc;
 use std::time::Duration;
 
 const IDLE_WAIT: Duration = Duration::from_secs(3600);
@@ -80,7 +79,7 @@ struct Mutation {
 
 struct Worker {
     config: Config,
-    actions: mpsc::Sender<Action>,
+    actions: ActionSink,
     inbox: UnboundedSender<Msg>,
     socket: Option<WebSocketSender>,
     reader: Option<Task<()>>,
@@ -98,7 +97,7 @@ struct Worker {
 
 pub(super) async fn run(
     config: Config,
-    actions: mpsc::Sender<Action>,
+    actions: ActionSink,
     inbox: UnboundedSender<Msg>,
     mut rx: UnboundedReceiver<Msg>,
 ) {
@@ -141,7 +140,7 @@ pub(super) async fn run(
 impl Worker {
     fn emit(&self, action: Action) {
         // The UI is gone when this fails; the worker thread ends with the process.
-        let _ = self.actions.send(action);
+        self.actions.send(action);
     }
 
     async fn grant(&mut self) -> Result<(String, String), attach::AttachError> {

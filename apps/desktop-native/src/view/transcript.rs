@@ -1,84 +1,14 @@
-//! Transcript rendering. The only module that knows how message text becomes widgets,
-//! so it can be swapped for a markdown renderer when the facade grows one.
-//!
-//! Today: paragraphs are wrapped labels, `#` headings are strong labels, fenced code
-//! blocks are `code_box`es, tool calls are cards.
+//! Transcript rendering: assistant text is the facade's markdown widget (which caches
+//! parsed blocks and skips the ones scrolled out of view), tool calls are cards.
 
-use super::ViewCtx;
 use crate::model::{ActiveSession, AppState, Item, ToolStatus};
 use crate::theme;
-use kernal_api::gfx::{Frame, TextRole};
+use kernal_api::gfx::{Frame, MarkdownOptions, TextRole};
 
 /// The facade has no virtualized list: cap what is laid out per frame.
 const MAX_ITEMS: usize = 300;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Block {
-    Paragraph(String),
-    Heading(String),
-    Code(String),
-}
-
-/// Split assistant text into paragraphs, headings and fenced code blocks.
-/// Markdown the facade cannot style, reduced to readable plain text: list markers
-/// become bullets and emphasis markers are dropped.
-pub fn plain(text: &str) -> String {
-    let lines = text.lines().map(|line| {
-        let body = line.trim_start();
-        let indent = &line[..line.len() - body.len()];
-        match body.strip_prefix("- ").or_else(|| body.strip_prefix("* ")) {
-            Some(item) => format!("{indent}  •  {item}"),
-            None => line.to_string(),
-        }
-    });
-    lines
-        .collect::<Vec<_>>()
-        .join("\n")
-        .replace("**", "")
-        .replace("__", "")
-}
-
-pub fn blocks(text: &str) -> Vec<Block> {
-    let mut out = Vec::new();
-    let mut paragraph: Vec<&str> = Vec::new();
-    let mut code: Option<Vec<&str>> = None;
-    let flush = |paragraph: &mut Vec<&str>, out: &mut Vec<Block>| {
-        if !paragraph.is_empty() {
-            out.push(Block::Paragraph(paragraph.join("\n")));
-            paragraph.clear();
-        }
-    };
-    for line in text.lines() {
-        let fence = line.trim_start().starts_with("```");
-        match (&mut code, fence) {
-            (Some(lines), true) => {
-                out.push(Block::Code(lines.join("\n")));
-                code = None;
-            }
-            (Some(lines), false) => lines.push(line),
-            (None, true) => {
-                flush(&mut paragraph, &mut out);
-                code = Some(Vec::new());
-            }
-            (None, false) if line.trim().is_empty() => flush(&mut paragraph, &mut out),
-            (None, false) if line.starts_with('#') => {
-                flush(&mut paragraph, &mut out);
-                out.push(Block::Heading(
-                    line.trim_start_matches('#').trim().to_string(),
-                ));
-            }
-            (None, false) => paragraph.push(line),
-        }
-    }
-    flush(&mut paragraph, &mut out);
-    if let Some(lines) = code {
-        // An unterminated fence is a code block still streaming.
-        out.push(Block::Code(lines.join("\n")));
-    }
-    out
-}
-
-pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx: &mut ViewCtx) {
+pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
     let muted = theme::muted(state.theme);
     if session.loading {
         f.space(24.0);
@@ -100,7 +30,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                     }
                 });
             }
-            Item::Assistant { text, .. } => assistant(f, text),
+            Item::Assistant { text, streaming } => assistant(f, text, *streaming),
             Item::Tool {
                 name,
                 context,
@@ -143,27 +73,25 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
         f.space(24.0);
         f.styled_label("No messages yet. Say something to start.", muted);
     }
-    // End anchor: a selectable row scrolls itself into view on the frame it becomes
-    // selected, which is the facade's only way to follow the tail of a scroll region.
     let label = match (session.running, session.activity.trim()) {
         (false, _) => String::new(),
         (true, "") if session.stopping => "Stopping…".to_string(),
         (true, "") => "Responding…".to_string(),
         (true, activity) => activity.to_string(),
     };
-    let _ = f.selectable_row(&label, ctx.anchor_on);
+    if !label.is_empty() {
+        f.styled_label(&label, muted);
+    }
 }
 
-fn assistant(f: &mut Frame<'_>, text: &str) {
+fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool) {
     f.horizontal(|f| {
         f.space(4.0);
         f.vertical(|f| {
-            for block in blocks(text) {
-                match block {
-                    Block::Paragraph(text) => f.label(&plain(&text)),
-                    Block::Heading(text) => f.styled_label(&text, theme::strong()),
-                    Block::Code(code) => f.code_box(&code),
-                }
+            // A clicked link is reported, not opened; opening URLs is not wired yet.
+            let _ = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
+            if !streaming && !text.trim().is_empty() && f.button("Copy") {
+                f.copy_text(text);
             }
         });
     });
