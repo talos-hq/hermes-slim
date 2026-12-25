@@ -19,6 +19,7 @@ macro_rules! rec {
 const ONLINE: PageEnv = PageEnv {
     connected: true,
     session_id: None,
+    profile_id: String::new(),
 };
 const FIRST: &str = "memory:memory:0:255faf32c96d";
 

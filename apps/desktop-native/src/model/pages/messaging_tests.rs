@@ -32,6 +32,7 @@ macro_rules! rec {
 const ONLINE: PageEnv = PageEnv {
     connected: true,
     session_id: None,
+    profile_id: String::new(),
 };
 
 fn ui(state: &mut State, name: &str, value: Value) -> Out {

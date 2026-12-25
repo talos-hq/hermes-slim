@@ -280,7 +280,7 @@ mod tests {
     }
 
     fn env(session: Option<&str>) -> PageEnv {
-        PageEnv { connected: true, session_id: session.map(str::to_string) }
+        PageEnv { connected: true, session_id: session.map(str::to_string), profile_id: String::new() }
     }
 
     fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value) -> Out {

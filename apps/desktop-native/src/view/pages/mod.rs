@@ -127,20 +127,3 @@ pub fn page_frame(
     let scrolled = f.scroll_with(&ScrollOptions::new(&id, height), |f| body(f, ctx));
     ctx.page_offsets.insert(id, scrolled.offset);
 }
-
-/// Placeholder body for a page nobody has built yet.
-pub fn stub(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title: &str, summary: &str) {
-    page_frame(f, state, ctx, |f, _ctx| {
-        f.space(12.0);
-        f.heading(title);
-        f.styled_label(summary, theme::muted(state.theme));
-        f.space(8.0);
-        f.card(|f| {
-            f.styled_label("Not built yet", theme::strong());
-            f.styled_label(
-                "This page is a stub in the native desktop app. Use the Hermes CLI for now.",
-                theme::muted(state.theme),
-            );
-        });
-    });
-}

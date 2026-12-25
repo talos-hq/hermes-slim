@@ -275,7 +275,7 @@ mod tests {
     use crate::model::Command;
 
     fn env() -> PageEnv {
-        PageEnv { connected: true, session_id: None }
+        PageEnv { connected: true, session_id: None, profile_id: String::new() }
     }
 
     fn schema() -> Value {
