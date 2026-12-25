@@ -18,6 +18,10 @@ use kernal_api::gfx::Frame;
 
 /// Height of the top bar: its row, the separator and the spacing around it (measured).
 pub const TOPBAR_H: f32 = ROW_H + theme::SPACING + 6.0 + theme::SPACING;
+/// Height of a row holding a single-line text field (measured).
+pub const FIELD_H: f32 = 20.0;
+/// Width of `Frame::text_field` when the row has room for it.
+pub const FIELD_W: f32 = 280.0;
 /// The card's border is part of its size.
 const CARD_EDGE: f32 = 1.0;
 /// Spacing between rows inside `Frame::list`.

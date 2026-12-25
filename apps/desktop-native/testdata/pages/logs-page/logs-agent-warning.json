@@ -1,0 +1,17 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/logs?file=agent&lines=200&level=WARNING",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "file": "agent",
+  "lines": [
+   "2026-12-24 17:54:39,071 WARNING hermes_cli.post_update: config migration skipped: This config predates version 12 (~2 years old) and can no longer be auto-migrated. Back up /tmp/hermes-e2e/state/config.yaml and run `hermes setup` to regenerate, or manually set _config_version: 12 after reviewing the changelog.\n",
+   "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`\n",
+   "2026-12-24 17:55:02,319 WARNING gateway.run: No messaging platforms enabled.\n",
+   "2026-12-24 17:55:27,947 WARNING tui_gateway.ws: ws send failed peer=127.0.0.1:45598 error_type=WebSocketDisconnect error=\n"
+  ]
+ }
+}

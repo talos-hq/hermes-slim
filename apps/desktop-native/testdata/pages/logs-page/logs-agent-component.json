@@ -1,0 +1,34 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/logs?file=agent&lines=200&component=gateway",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "file": "agent",
+  "lines": [
+   "2026-12-24 17:55:00,463 INFO gateway.control_socket: Gateway control socket listening at /tmp/hermes-e2e/state/gateway.sock\n",
+   "2026-12-24 17:55:01,425 INFO gateway.run: Starting Hermes Gateway...\n",
+   "2026-12-24 17:55:01,455 INFO gateway.run: Session storage: /tmp/hermes-e2e/state/sessions\n",
+   "2026-12-24 17:55:01,506 INFO gateway.run: Agent budget: max_iterations=unlimited (agent.max_turns from config.yaml, else the HERMES_MAX_ITERATIONS bridge)\n",
+   "2026-12-24 17:55:01,517 INFO gateway.run: Secret redaction: ENABLED (tool output, logs, and chat responses are scrubbed before delivery)\n",
+   "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`\n",
+   "2026-12-24 17:55:02,319 WARNING gateway.run: No messaging platforms enabled.\n",
+   "2026-12-24 17:55:02,345 INFO gateway.run: Gateway will continue running for cron job execution.\n",
+   "2026-12-24 17:55:03,717 INFO gateway.run: Channel directory built: 0 target(s)\n",
+   "2026-12-24 17:55:04,703 INFO gateway.run: Model context warmed: mock-model -> 64000 tokens (config)\n",
+   "2026-12-24 17:55:04,704 INFO gateway.run: Turn machinery warmed in 2.3s (20 tool schema(s) materialized)\n",
+   "2026-12-24 17:55:04,830 INFO gateway.run: Press Ctrl+C to stop\n",
+   "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: holding singleton dispatcher lock (/tmp/hermes-e2e/state/kanban/.dispatcher.lock)\n",
+   "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: kanban.max_in_progress unset; using memory-derived default max_in_progress=8 (set kanban.max_in_progress in config.yaml to override)\n",
+   "2026-12-24 17:55:08,121 INFO gateway.run: Cron scheduler will tick 1 profile(s): ['default']\n",
+   "2026-12-24 17:55:08,135 INFO gateway.run: Auto-started gateway: exits after 600s with no clients, adapters, cron/kanban work or admissions (gateway.unmanaged_idle_exit_seconds)\n",
+   "2026-12-24 17:55:08,154 INFO gateway.run: Gateway housekeeping started (interval=60s)\n",
+   "2026-12-24 17:55:09,845 INFO gateway.run: kanban dispatcher: embedded in gateway (interval=60.0s)\n",
+   "2026-12-24 17:55:18,672 INFO gateway.run: inbound message: platform=local user=h:c3259b098e chat=h:14355c4881 msg_len=5 reply_to_id=None\n",
+   "2026-12-24 17:55:26,398 INFO gateway.run: response ready: platform=local chat=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c session=agent:main:local:dm:local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c time=7.7s api_calls=1 response=69 chars\n",
+   "2026-12-24 17:55:27,944 INFO gateway.platforms.base: [Local] Sending response (69 chars) to local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c\n"
+  ]
+ }
+}

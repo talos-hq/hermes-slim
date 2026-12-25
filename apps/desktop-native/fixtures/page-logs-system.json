@@ -1,0 +1,334 @@
+{
+ "now": 1798160000.0,
+ "theme": "dark",
+ "profile": "",
+ "connection": {
+  "state": "ready"
+ },
+ "backend": {
+  "url": "ws://127.0.0.1:42521/api/ws",
+  "profile_id": "default",
+  "version": "0.22.6",
+  "model": "sonnet-4.5",
+  "provider": "anthropic",
+  "cwd": "~/dev/portal"
+ },
+ "page": "logs",
+ "sessions": [
+  {
+   "session_id": "local-0001",
+   "title": "Q4 launch plan for Portal",
+   "preview": "",
+   "last_active_at": 1798152800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0002",
+   "title": "Weekly investor update draft",
+   "preview": "",
+   "last_active_at": 1798073600.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0003",
+   "title": "Summarize the onboarding funnel",
+   "preview": "",
+   "last_active_at": 1798159700.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0004",
+   "title": "Refactor billing webhooks to idempotent handlers",
+   "preview": "",
+   "last_active_at": 1798157660.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0005",
+   "title": "Draft reply to Acme renewal thread",
+   "preview": "",
+   "last_active_at": 1798156400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0006",
+   "title": "Compare Postgres vs. SQLite for the edge cache",
+   "preview": "",
+   "last_active_at": 1798149200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0007",
+   "title": "Fix flaky checkout e2e test",
+   "preview": "",
+   "last_active_at": 1798142000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0008",
+   "title": "Plan a 3-day trip to Lisbon",
+   "preview": "",
+   "last_active_at": 1798052000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0009",
+   "title": "Write release notes for v2.14",
+   "preview": "",
+   "last_active_at": 1798016000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0010",
+   "title": "Clean up stale feature flags",
+   "preview": "",
+   "last_active_at": 1797900800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0011",
+   "title": "Research vector DB options",
+   "preview": "",
+   "last_active_at": 1797814400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0012",
+   "title": "Prep notes for design review",
+   "preview": "",
+   "last_active_at": 1797382400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0013",
+   "title": "",
+   "preview": "what does this stack trace mean?",
+   "last_active_at": 1797123200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  }
+ ],
+ "sessions_loaded": true,
+ "active": null,
+ "pages": {
+  "logs": {
+   "tab": "system",
+   "query": {
+    "file": "agent",
+    "level": "all",
+    "component": "all"
+   },
+   "applied": {
+    "file": "agent",
+    "level": "all",
+    "component": "all"
+   },
+   "search": "",
+   "lines": {
+    "state": "ready",
+    "value": [
+     "2026-12-24 17:54:38,277 INFO hermes_cli.main: Checkout changed since last launch (unknown -> git:refs/heads/rust-ui-pages-b:31fa9fa464cbd0f1b2ae6705c18ef5f32bdc35a1): cleared 1 stale __pycache__ directory",
+     "2026-12-24 17:54:39,046 INFO hermes_cli.boot_bootstrap: home maintenance: code changed to 31fa9fa464cb, running steps",
+     "2026-12-24 17:54:39,071 WARNING hermes_cli.post_update: config migration skipped: This config predates version 12 (~2 years old) and can no longer be auto-migrated. Back up ~/.hermes/config.yaml and run `hermes setup` to regenerate, or manually set _config_version: 12 after reviewing the changelog.",
+     "2026-12-24 17:54:44,662 INFO hermes_cli.plugins: Plugin 'browser-browser-use' registered browser provider: browser-use",
+     "2026-12-24 17:54:44,746 INFO hermes_cli.plugins: Plugin 'browser-browserbase' registered browser provider: browserbase",
+     "2026-12-24 17:54:44,798 INFO hermes_cli.plugins: Plugin 'browser-firecrawl' registered browser provider: firecrawl",
+     "2026-12-24 17:54:45,187 INFO hermes_cli.plugins: Plugin 'default' registered delegation provider: default",
+     "2026-12-24 17:54:45,228 INFO hermes_cli.plugins: Plugin 'deepinfra' registered image_gen provider: deepinfra",
+     "2026-12-24 17:54:45,266 INFO hermes_cli.plugins: Plugin 'fal' registered image_gen provider: fal",
+     "2026-12-24 17:54:45,331 INFO hermes_cli.plugins: Plugin 'krea' registered image_gen provider: krea",
+     "2026-12-24 17:54:45,373 INFO hermes_cli.plugins: Plugin 'meta-ai-image-gen' registered image_gen provider: meta-ai",
+     "2026-12-24 17:54:45,409 INFO hermes_cli.plugins: Plugin 'openai' registered image_gen provider: openai",
+     "2026-12-24 17:54:45,446 INFO hermes_cli.plugins: Plugin 'openai-codex' registered image_gen provider: openai-codex",
+     "2026-12-24 17:54:45,514 INFO hermes_cli.plugins: Plugin 'openrouter' registered image_gen provider: openrouter",
+     "2026-12-24 17:54:45,515 INFO hermes_cli.plugins: Plugin 'openrouter' registered image_gen provider: nous",
+     "2026-12-24 17:54:45,595 INFO hermes_cli.plugins: Plugin 'xai' registered image_gen provider: xai",
+     "2026-12-24 17:54:46,383 INFO hermes_cli.plugins: Plugin 'deepinfra' registered video_gen provider: deepinfra",
+     "2026-12-24 17:54:46,433 INFO hermes_cli.plugins: Plugin 'fal' registered video_gen provider: fal",
+     "2026-12-24 17:54:46,454 INFO hermes_cli.plugins: Plugin 'openrouter' registered video_gen provider: openrouter",
+     "2026-12-24 17:54:46,503 INFO hermes_cli.plugins: Plugin 'xai' registered video_gen provider: xai",
+     "2026-12-24 17:54:46,529 INFO hermes_cli.plugins: Plugin 'web-brave-free' registered web provider: brave-free",
+     "2026-12-24 17:54:46,568 INFO hermes_cli.plugins: Plugin 'web-ddgs' registered web provider: ddgs",
+     "2026-12-24 17:54:46,601 INFO hermes_cli.plugins: Plugin 'web-exa' registered web provider: exa",
+     "2026-12-24 17:54:46,627 INFO hermes_cli.plugins: Plugin 'web-firecrawl' registered web provider: firecrawl",
+     "2026-12-24 17:54:46,634 INFO hermes_cli.plugins: Plugin 'web-keenable' registered web provider: keenable",
+     "2026-12-24 17:54:46,640 INFO hermes_cli.plugins: Plugin 'web-openai-native' registered web provider: openai-native",
+     "2026-12-24 17:54:46,692 INFO hermes_cli.plugins: Plugin 'web-parallel' registered web provider: parallel",
+     "2026-12-24 17:54:46,702 INFO hermes_cli.plugins: Plugin 'web-perplexity' registered web provider: perplexity",
+     "2026-12-24 17:54:46,708 INFO hermes_cli.plugins: Plugin 'web-searxng' registered web provider: searxng",
+     "2026-12-24 17:54:46,714 INFO hermes_cli.plugins: Plugin 'web-tavily' registered web provider: tavily",
+     "2026-12-24 17:54:46,730 INFO hermes_cli.plugins: Plugin 'web-xai' registered web provider: xai",
+     "2026-12-24 17:54:46,731 INFO hermes_cli.plugins: Plugin discovery complete: 56 found, 53 enabled",
+     "2026-12-24 17:54:47,888 INFO hermes_cli.gateway_multiplex_mode: Single-profile install: gateway.multiplex_profiles unset, serving the default profile only.",
+     "2026-12-24 17:55:00,463 INFO gateway.control_socket: Gateway control socket listening at ~/.hermes/gateway.sock",
+     "2026-12-24 17:55:01,425 INFO gateway.run: Starting Hermes Gateway...",
+     "2026-12-24 17:55:01,455 INFO gateway.run: Session storage: ~/.hermes/sessions",
+     "2026-12-24 17:55:01,506 INFO gateway.run: Agent budget: max_iterations=unlimited (agent.max_turns from config.yaml, else the HERMES_MAX_ITERATIONS bridge)",
+     "2026-12-24 17:55:01,517 INFO gateway.run: Secret redaction: ENABLED (tool output, logs, and chat responses are scrubbed before delivery)",
+     "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`",
+     "2026-12-24 17:55:02,319 WARNING gateway.run: No messaging platforms enabled.",
+     "2026-12-24 17:55:02,345 INFO gateway.run: Gateway will continue running for cron job execution.",
+     "2026-12-24 17:55:02,474 INFO run_agent: No .env file found. Using system environment variables.",
+     "2026-12-24 17:55:03,717 INFO gateway.run: Channel directory built: 0 target(s)",
+     "2026-12-24 17:55:03,901 INFO tools.registry: check_fn _browser_cdp_check returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:03,903 INFO tools.registry: check_fn _browser_dialog_check returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:04,259 INFO tools.registry: check_fn check_image_generation_requirements returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:04,320 INFO agent.auxiliary_client: Vision auto-detect: using main provider custom (mock-model)",
+     "2026-12-24 17:55:04,528 INFO tools.deferral: tool_search activated (tier 1): 17 core/visible tools kept, 8 deferred (~7063 tokens), listing full (budget ~3200 tokens)",
+     "2026-12-24 17:55:04,703 INFO gateway.run: Model context warmed: mock-model -> 64000 tokens (config)",
+     "2026-12-24 17:55:04,704 INFO gateway.run: Turn machinery warmed in 2.3s (20 tool schema(s) materialized)",
+     "2026-12-24 17:55:04,830 INFO gateway.run: Press Ctrl+C to stop",
+     "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: holding singleton dispatcher lock (~/.hermes/kanban/.dispatcher.lock)",
+     "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: kanban.max_in_progress unset; using memory-derived default max_in_progress=8 (set kanban.max_in_progress in config.yaml to override)",
+     "2026-12-24 17:55:08,121 INFO gateway.run: Cron scheduler will tick 1 profile(s): ['default']",
+     "2026-12-24 17:55:08,128 INFO cron.scheduler_provider: In-process cron scheduler started (interval=60s)",
+     "2026-12-24 17:55:08,133 INFO cron.scheduler_provider: Multiplex cron scheduler started for 1 profile(s): ['default'] (re-enumerated every cycle)",
+     "2026-12-24 17:55:08,135 INFO gateway.run: Auto-started gateway: exits after 600s with no clients, adapters, cron/kanban work or admissions (gateway.unmanaged_idle_exit_seconds)",
+     "2026-12-24 17:55:08,154 INFO gateway.run: Gateway housekeeping started (interval=60s)",
+     "2026-12-24 17:55:09,446 INFO hermes_cli.mem_trim: memory trim: reason=messaging gateway housekeeping malloc_trim=1 collected=False rss_kib=335648->299332 rss_anon_kib=303968->267652 threads=19 duration_ms=12.0",
+     "2026-12-24 17:55:09,845 INFO gateway.run: kanban dispatcher: embedded in gateway (interval=60.0s)",
+     "2026-12-24 17:55:14,023 INFO hermes_cli.web_server: Mounted plugin API routes: /api/plugins/hermes-achievements/",
+     "2026-12-24 17:55:14,201 INFO hermes_cli.web_server: Mounted plugin API routes: /api/plugins/kanban/",
+     "2026-12-24 17:55:17,190 INFO tui_gateway.ws: ws accepted peer=127.0.0.1:45598",
+     "2026-12-24 17:55:17,616 INFO tools.deferral: tool_search activated (tier 1): 17 core/visible tools kept, 9 deferred (~7254 tokens), listing full (budget ~3200 tokens)",
+     "2026-12-24 17:55:17,619 INFO tools.registry: check_fn _a2a_tools_available returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:17,621 INFO tools.registry: check_fn check_discord_tool_requirements returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:17,641 INFO agent.auxiliary_client: Vision auto-detect: using main provider custom (mock-model)",
+     "2026-12-24 17:55:17,657 INFO agent.credential_pool: credential pool xai-oauth: no available entries (all exhausted or empty)",
+     "2026-12-24 17:55:17,662 INFO tools.registry: check_fn check_video_generation_requirements returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:17,666 INFO tools.registry: check_fn _check_xai_video_requirements returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:17,670 INFO agent.credential_pool: credential pool xai-oauth: no available entries (all exhausted or empty)",
+     "2026-12-24 17:55:17,676 INFO tools.registry: check_fn check_x_search_requirements returned False; dependent tools will be unavailable this turn",
+     "2026-12-24 17:55:18,672 INFO gateway.run: inbound message: platform=local user=h:c3259b098e chat=h:14355c4881 msg_len=5 reply_to_id=None",
+     "2026-12-24 17:55:20,392 INFO run_agent: OpenAI client created (agent_init, shared=True) thread=hermes-gateway_1:131344575207104 provider=custom base_url=http://127.0.0.1:44437/v1 model=mock-model",
+     "2026-12-24 17:55:20,901 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.turn_context: conversation turn: session=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c model=mock-model provider=custom platform=tui history=0 msg='hello'",
+     "2026-12-24 17:55:23,166 INFO run_agent: OpenAI client created (chat_completion_stream_request, shared=False) thread=Thread-9 (<lambda>):131344044111552 provider=custom base_url=http://127.0.0.1:44437/v1 model=mock-model",
+     "2026-12-24 17:55:23,778 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.conversation_loop: API call #1: model=mock-model provider=custom in=10 out=20 total=30 latency=0.5s id=mock-completion",
+     "2026-12-24 17:55:23,795 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.prompt_cache_lifecycle.warmer: prompt cache warming stopped: cache window not guaranteed warm (refreshes=0, spent=$0.0000)",
+     "2026-12-24 17:55:25,197 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.conversation_loop: Turn ended: reason=text_response(finish_reason=stop) model=mock-model api_calls=1/9223372036854775807 budget=1/9223372036854775807 tool_turns=0 last_msg_role=assistant response_len=69 session=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c",
+     "2026-12-24 17:55:26,398 INFO gateway.run: response ready: platform=local chat=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c session=agent:main:local:dm:local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c time=7.7s api_calls=1 response=69 chars",
+     "2026-12-24 17:55:27,944 INFO gateway.platforms.base: [Local] Sending response (69 chars) to local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c",
+     "2026-12-24 17:55:27,947 WARNING tui_gateway.ws: ws send failed peer=127.0.0.1:45598 error_type=WebSocketDisconnect error=",
+     "2026-12-24 17:55:27,954 INFO tui_gateway.ws: ws closed peer=127.0.0.1:45598 reason=client_disconnect(code=1000,reason=) messages=4 parse_errors=0 dispatch_crashes=0 send_failures=0 reaped_sessions=0 detached_sessions=0",
+     "2026-12-24 17:56:02,118 ERROR agent.conversation_loop: API call failed: 401 invalid_api_key (provider=custom model=mock-model)",
+     "Traceback (most recent call last):",
+     "  File \"agent/conversation_loop.py\", line 412, in _call_model",
+     "openai.AuthenticationError: Error code: 401 - invalid_api_key",
+     "2026-12-24 17:56:02,640 DEBUG agent.turn_context: turn closed: session=local-d4199bca30fc outcome=failed",
+     "2026-12-24 17:56:05,201 INFO gateway.run: inbound message: platform=local user=h:c3259b098e chat=h:14355c4881 msg_len=12 reply_to_id=None"
+    ]
+   },
+   "reading": false,
+   "stale": null,
+   "read_seq": 1,
+   "follow": true,
+   "polled_at_ms": 0,
+   "jump": 0,
+   "gateway": {
+    "state": "ready",
+    "value": {
+     "running": true,
+     "state": "running",
+     "version": "0.22.6",
+     "release_date": "2026.9.24",
+     "boot_at": 1798148480.0,
+     "pid": 48213,
+     "mode": "single",
+     "profiles": [
+      "default"
+     ],
+     "active_sessions": 1,
+     "active_agents": 0,
+     "platforms_configured": 0,
+     "platforms_connected": 0,
+     "overall": "ok",
+     "exit_reason": "",
+     "home": "~/.hermes",
+     "config_version": 0,
+     "latest_config_version": 57,
+     "components": [
+      [
+       "dashboard",
+       "ok"
+      ],
+      [
+       "gateway",
+       "ok"
+      ],
+      [
+       "platforms",
+       "ok"
+      ],
+      [
+       "storage",
+       "ok"
+      ]
+     ],
+     "rss_mb": 241,
+     "memory_pressure": "ok",
+     "disk_free_mb": 222604,
+     "disk_used_percent": 83.0
+    }
+   },
+   "build": {
+    "state": "ready",
+    "value": {
+     "display_version": "0.22.6+23822",
+     "commit": "31fa9fa464cbd0f1b2ae6705c18ef5f32bdc35a1"
+    }
+   },
+   "usage": {
+    "state": "ready",
+    "value": {
+     "period_days": 30,
+     "input": 10,
+     "output": 20,
+     "cache_read": 0,
+     "reasoning": 0,
+     "sessions": 1,
+     "api_calls": 1,
+     "estimated_cost": 0.0,
+     "actual_cost": 0.0,
+     "active_days": 1,
+     "models": [
+      {
+       "model": "mock-model",
+       "input": 10,
+       "output": 20,
+       "sessions": 1,
+       "api_calls": 1,
+       "cost": 0.0
+      }
+     ]
+    }
+   },
+   "usage_days": 30,
+   "refreshing": 0
+  }
+ }
+}

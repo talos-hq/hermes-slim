@@ -1,0 +1,19 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/logs?file=agent&lines=200&search=session",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "file": "agent",
+  "lines": [
+   "2026-12-24 17:55:01,455 INFO gateway.run: Session storage: /tmp/hermes-e2e/state/sessions\n",
+   "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`\n",
+   "2026-12-24 17:55:20,901 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.turn_context: conversation turn: session=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c model=mock-model provider=custom platform=tui history=0 msg='hello'\n",
+   "2026-12-24 17:55:25,197 INFO [local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c] agent.conversation_loop: Turn ended: reason=text_response(finish_reason=stop) model=mock-model api_calls=1/9223372036854775807 budget=1/9223372036854775807 tool_turns=0 last_msg_role=assistant response_len=69 session=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c\n",
+   "2026-12-24 17:55:26,398 INFO gateway.run: response ready: platform=local chat=local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c session=agent:main:local:dm:local-d4199bca30fc6c1519f32ae86b2abd9d0ae682d08634bdcb504b9f930ad97f1c time=7.7s api_calls=1 response=69 chars\n",
+   "2026-12-24 17:55:27,954 INFO tui_gateway.ws: ws closed peer=127.0.0.1:45598 reason=client_disconnect(code=1000,reason=) messages=4 parse_errors=0 dispatch_crashes=0 send_failures=0 reaped_sessions=0 detached_sessions=0\n"
+  ]
+ }
+}
