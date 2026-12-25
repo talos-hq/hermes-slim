@@ -6,12 +6,15 @@
 
 use super::attach::{self, Grant};
 use super::protocol::{self, Incoming, RpcError};
+use super::rest;
 use super::{ActionSink, Config};
-use crate::model::{Action, Command, SessionRow};
+use crate::model::pages::{Fetch, FetchError, PageEvent, Source};
+use crate::model::{Action, Command, Page, SessionRow};
 use kernal_api::async_engine::{self, RecvTimeoutError, Task, UnboundedReceiver, UnboundedSender};
 use kernal_api::http::websocket::{self, Message, WebSocketLimits, WebSocketSender};
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
 const IDLE_WAIT: Duration = Duration::from_secs(3600);
@@ -65,6 +68,11 @@ enum Pending {
     EventsSince {
         session_id: String,
     },
+    /// A page's RPC fetch.
+    Fetch {
+        page: Page,
+        tag: String,
+    },
 }
 
 #[derive(Clone)]
@@ -93,6 +101,7 @@ struct Worker {
     ever_connected: bool,
     attempt: u32,
     override_used: bool,
+    tickets: Arc<rest::Tickets>,
 }
 
 pub(super) async fn run(
@@ -101,6 +110,7 @@ pub(super) async fn run(
     inbox: UnboundedSender<Msg>,
     mut rx: UnboundedReceiver<Msg>,
 ) {
+    let tickets = Arc::new(rest::Tickets::new(config.clone()));
     let mut worker = Worker {
         config,
         actions,
@@ -115,6 +125,7 @@ pub(super) async fn run(
         ever_connected: false,
         attempt: 0,
         override_used: false,
+        tickets,
     };
     loop {
         // An idle wait is not an error: the worker lives as long as the window does.
@@ -134,6 +145,13 @@ pub(super) async fn run(
             Msg::Reconnect if worker.socket.is_none() => worker.connect().await,
             Msg::Frame { .. } | Msg::Closed { .. } | Msg::Reconnect => {}
         }
+    }
+}
+
+fn fetched(page: Page, tag: String, result: Result<serde_json::Value, FetchError>) -> Action {
+    Action::Page {
+        page,
+        event: PageEvent::Fetched { tag, result },
     }
 }
 
@@ -317,6 +335,34 @@ impl Worker {
         }
     }
 
+    /// A page's data request. REST runs on the blocking pool and answers by itself;
+    /// an RPC answers through the pending table like every other request.
+    async fn fetch(&mut self, fetch: Fetch) {
+        let Fetch { page, tag, source } = fetch;
+        match source {
+            Source::Rpc { method, params } => {
+                self.request(&method, params, Pending::Fetch { page, tag })
+                    .await
+            }
+            Source::Http { method, path, body } => {
+                let Some(authority) = rest::authority(&self.url) else {
+                    let error = FetchError {
+                        status: 0,
+                        message: "Not connected to a local gateway.".into(),
+                    };
+                    self.emit(fetched(page, tag, Err(error)));
+                    return;
+                };
+                let (tickets, actions) = (Arc::clone(&self.tickets), self.actions.clone());
+                async_engine::launch_blocking(move || {
+                    let result = rest::call(&tickets, &authority, method, &path, body.as_ref());
+                    actions.send(fetched(page, tag, result));
+                })
+                .detach();
+            }
+        }
+    }
+
     async fn command(&mut self, command: Command) {
         match command {
             Command::Connect => {}
@@ -444,6 +490,7 @@ impl Worker {
                 )
                 .await;
             }
+            Command::Fetch { fetch } => self.fetch(fetch).await,
             Command::RespondServerRequest { request_id, result } => {
                 if let Some(id) = self.server_requests.remove(&request_id) {
                     self.send_text(protocol::response(&id, result)).await;
@@ -552,6 +599,7 @@ impl Worker {
                     .map(str::to_string),
                 revision: result.get("revision").and_then(Value::as_u64),
             }),
+            Pending::Fetch { page, tag } => self.emit(fetched(page, tag, Ok(result))),
             Pending::EventsSince { session_id } => match protocol::replay(&result) {
                 Some(events) => self.emit(Action::Replayed { session_id, events }),
                 None => self.emit(Action::SnapshotRequired { session_id }),
@@ -627,6 +675,9 @@ impl Worker {
             Pending::Control { context } | Pending::Prompt { context, .. } => rpc_failed(context),
             Pending::Revision { mutation } | Pending::Mutate { mutation, .. } => {
                 rpc_failed(&format!("Could not {} the session", mutation.operation))
+            }
+            Pending::Fetch { page, tag } => {
+                fetched(page, tag, Err(FetchError { status: 0, message }))
             }
             Pending::EventsSince { session_id } => Action::SnapshotRequired { session_id },
         });

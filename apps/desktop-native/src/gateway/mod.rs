@@ -7,6 +7,7 @@
 pub mod attach;
 mod client;
 pub mod protocol;
+pub mod rest;
 
 use crate::model::{Action, Command};
 use kernal_api::async_engine::{self, RuntimeBuilder, UnboundedSender};
@@ -32,6 +33,7 @@ pub struct Link {
 
 /// The worker's side of the action channel: every action also wakes the window, so
 /// a streamed delta is painted when it arrives instead of on a polling timer.
+#[derive(Clone)]
 pub struct ActionSink {
     tx: mpsc::Sender<Action>,
     waker: Arc<OnceLock<Waker>>,

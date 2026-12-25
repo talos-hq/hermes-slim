@@ -97,6 +97,15 @@ impl ViewCtx {
         self.actions.push(action);
     }
 
+    /// Report a widget on `page` to that page's `update` (`PageEvent::Ui`).
+    pub fn page_ui(&mut self, page: crate::model::Page, name: &str, value: serde_json::Value) {
+        let event = crate::model::pages::PageEvent::Ui {
+            name: name.to_string(),
+            value,
+        };
+        self.emit(Action::Page { page, event });
+    }
+
     /// Record where a clickable widget is, for `--dump-state`. The facade reports no
     /// widget rects, so these are derived from the layout's known geometry.
     pub fn hit(&mut self, id: impl Into<String>, rect: [f32; 4]) {

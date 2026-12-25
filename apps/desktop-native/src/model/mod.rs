@@ -4,6 +4,8 @@
 //! screen can be loaded from a fixture JSON (`--fixture`) and every transition is unit
 //! tested from recorded gateway event sequences (`tests.rs`).
 
+pub mod pages;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -238,6 +240,8 @@ pub struct Notice {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppState {
+    /// Per-page state (`model/pages/<page>.rs`).
+    pub pages: pages::PagesState,
     /// Unix seconds. Fixtures supply it so snapshots carry no wall-clock text.
     pub now: f64,
     pub theme: ThemeChoice,
@@ -270,6 +274,7 @@ pub struct AppState {
 impl Default for AppState {
     fn default() -> Self {
         Self {
+            pages: pages::PagesState::default(),
             now: 0.0,
             theme: ThemeChoice::Dark,
             profile: String::new(),
@@ -332,6 +337,12 @@ pub struct GatewayEvent {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
+    /// An event for one page; `model::pages` routes it to that page's `update`.
+    Page {
+        page: Page,
+        #[serde(flatten)]
+        event: pages::PageEvent,
+    },
     // ---- user intent ----
     Navigate {
         page: Page,
@@ -502,6 +513,10 @@ pub enum Command {
         last_sequence: u64,
         replay_epoch: String,
     },
+    /// A page's data request (REST or RPC); answered with `Action::Page { Fetched }`.
+    Fetch {
+        fetch: pages::Fetch,
+    },
     /// Answer a server->client request: `Ok(result)` or `Err((code, message))`.
     RespondServerRequest {
         request_id: String,
@@ -575,7 +590,11 @@ impl AppState {
 pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
     let mut out = Vec::new();
     match action {
-        Action::Navigate { page } => state.page = page,
+        Action::Navigate { page } => {
+            state.page = page;
+            page_event(state, page, pages::PageEvent::Opened, &mut out);
+        }
+        Action::Page { page, event } => page_event(state, page, event, &mut out),
         Action::NewSession => {
             state.page = Page::Chat;
             state.active = None;
@@ -912,11 +931,28 @@ fn submit(state: &mut AppState, out: &mut Vec<Command>) {
     state.jump_to_end();
 }
 
+/// Route `event` to `page` and apply what its `update` asks for.
+fn page_event(state: &mut AppState, page: Page, event: pages::PageEvent, out: &mut Vec<Command>) {
+    let env = pages::PageEnv {
+        connected: state.connection.is_ready(),
+        session_id: state.active_id().map(str::to_string),
+    };
+    let result = pages::update(&mut state.pages, page, event, &env);
+    out.extend(result.commands);
+    if result.notice.is_some() {
+        state.notice = result.notice;
+    }
+    if let Some(next) = result.navigate {
+        state.page = next;
+    }
+}
+
 fn connected(state: &mut AppState, backend: Backend, out: &mut Vec<Command>) {
     let reconnect = matches!(state.connection, Connection::Reconnecting { .. });
     state.connection = Connection::Ready;
     state.backend = backend;
     out.push(Command::ListSessions);
+    page_event(state, state.page, pages::PageEvent::Opened, out);
     if let Some(session) = state.active.as_mut() {
         if reconnect && !session.loading && !session.replay_epoch.is_empty() {
             out.push(Command::EventsSince {

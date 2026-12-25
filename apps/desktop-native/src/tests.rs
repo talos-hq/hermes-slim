@@ -1247,3 +1247,94 @@ fn every_fixture_loads_and_round_trips() {
     }
     assert!(seen >= 6);
 }
+
+// ---- pages ------------------------------------------------------------------------
+
+#[test]
+fn opening_a_page_fetches_its_data_and_the_answer_settles_it() {
+    use crate::model::pages::{Fetch, FetchError, HttpMethod, PageEvent, Remote, Source};
+    let mut state = AppState::default();
+    assert!(
+        update(&mut state, Action::Navigate { page: Page::Models }).is_empty(),
+        "nothing is fetched while offline"
+    );
+    assert_eq!(state.pages.models.info, Remote::Idle);
+
+    // Connecting with the page open loads it.
+    let commands = update(
+        &mut state,
+        Action::Connected {
+            backend: Backend::default(),
+        },
+    );
+    let source = Source::Http {
+        method: HttpMethod::Get,
+        path: "/api/model/info".into(),
+        body: None,
+    };
+    let fetch = Fetch {
+        page: Page::Models,
+        tag: "info".into(),
+        source,
+    };
+    assert_eq!(
+        commands,
+        vec![Command::ListSessions, Command::Fetch { fetch }]
+    );
+    assert!(state.pages.models.info.is_loading());
+
+    let answer = |result| Action::Page {
+        page: Page::Models,
+        event: PageEvent::Fetched {
+            tag: "info".into(),
+            result,
+        },
+    };
+    update(
+        &mut state,
+        answer(Err(FetchError {
+            status: 401,
+            message: "bad ticket (HTTP 401)".into(),
+        })),
+    );
+    assert_eq!(
+        state.pages.models.info,
+        Remote::Failed("bad ticket (HTTP 401)".into())
+    );
+
+    let refresh = Action::Page {
+        page: Page::Models,
+        event: PageEvent::Ui {
+            name: "refresh".into(),
+            value: json!(null),
+        },
+    };
+    assert_eq!(update(&mut state, refresh).len(), 1);
+    update(
+        &mut state,
+        answer(Ok(json!({ "model": "mock-model", "provider": "custom" }))),
+    );
+    assert_eq!(
+        state.pages.models.info.ready().unwrap()["model"],
+        "mock-model"
+    );
+}
+
+#[test]
+fn page_actions_have_a_flat_wire_shape_for_the_control_file() {
+    let action: Action = serde_json::from_value(
+        json!({ "action": "page", "page": "models", "event": "ui", "name": "refresh" }),
+    )
+    .unwrap();
+    let event = crate::model::pages::PageEvent::Ui {
+        name: "refresh".into(),
+        value: json!(null),
+    };
+    assert_eq!(
+        action,
+        Action::Page {
+            page: Page::Models,
+            event
+        }
+    );
+}
