@@ -936,6 +936,7 @@ fn page_event(state: &mut AppState, page: Page, event: pages::PageEvent, out: &m
     let env = pages::PageEnv {
         connected: state.connection.is_ready(),
         session_id: state.active_id().map(str::to_string),
+        profile_id: state.backend.profile_id.clone(),
     };
     let result = pages::update(&mut state.pages, page, event, &env);
     out.extend(result.commands);

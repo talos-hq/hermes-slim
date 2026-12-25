@@ -1,0 +1,1687 @@
+{
+  "now": 1798160000.0,
+  "theme": "dark",
+  "profile": "",
+  "connection": {
+    "state": "ready"
+  },
+  "backend": {
+    "url": "ws://127.0.0.1:42521/api/ws",
+    "profile_id": "default",
+    "version": "0.22.6",
+    "model": "sonnet-4.5",
+    "provider": "anthropic",
+    "cwd": "~/dev/portal"
+  },
+  "page": "capabilities",
+  "sessions": [
+    {
+      "session_id": "local-0001",
+      "title": "Q4 launch plan for Portal",
+      "preview": "",
+      "last_active_at": 1798152800.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": true
+    },
+    {
+      "session_id": "local-0002",
+      "title": "Weekly investor update draft",
+      "preview": "",
+      "last_active_at": 1798073600.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": true
+    },
+    {
+      "session_id": "local-0003",
+      "title": "Summarize the onboarding funnel",
+      "preview": "",
+      "last_active_at": 1798159700.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0004",
+      "title": "Refactor billing webhooks to idempotent handlers",
+      "preview": "",
+      "last_active_at": 1798157660.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0005",
+      "title": "Draft reply to Acme renewal thread",
+      "preview": "",
+      "last_active_at": 1798156400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0006",
+      "title": "Compare Postgres vs. SQLite for the edge cache",
+      "preview": "",
+      "last_active_at": 1798149200.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0007",
+      "title": "Fix flaky checkout e2e test",
+      "preview": "",
+      "last_active_at": 1798142000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0008",
+      "title": "Plan a 3-day trip to Lisbon",
+      "preview": "",
+      "last_active_at": 1798052000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0009",
+      "title": "Write release notes for v2.14",
+      "preview": "",
+      "last_active_at": 1798016000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0010",
+      "title": "Clean up stale feature flags",
+      "preview": "",
+      "last_active_at": 1797900800.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0011",
+      "title": "Research vector DB options",
+      "preview": "",
+      "last_active_at": 1797814400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0012",
+      "title": "Prep notes for design review",
+      "preview": "",
+      "last_active_at": 1797382400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0013",
+      "title": "",
+      "preview": "what does this stack trace mean?",
+      "last_active_at": 1797123200.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    }
+  ],
+  "sessions_loaded": true,
+  "active": {
+    "session_id": "local-0003",
+    "title": "Summarize the onboarding funnel",
+    "model": "sonnet-4.5",
+    "cwd": "~/dev/portal",
+    "revision": 3,
+    "execution_generation": 2,
+    "replay_epoch": "fixture",
+    "last_seq": 41,
+    "running": false,
+    "items": [
+      {
+        "kind": "user",
+        "text": "Can you summarize where people drop off in the onboarding funnel this month?"
+      },
+      {
+        "kind": "assistant",
+        "text": "Let me look at the funnel events first."
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_1",
+        "name": "terminal",
+        "context": "python scripts/funnel.py --month 2026-12 --by step",
+        "status": "done",
+        "duration_s": 1.84
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_2",
+        "name": "read_file",
+        "context": "analytics/funnel_2026_12.csv",
+        "status": "done",
+        "duration_s": 0.02
+      },
+      {
+        "kind": "assistant",
+        "text": "Most of the loss happens before anyone sees the product:\n\n- Email verification is the biggest drop: 31% of sign-ups never click the link.\n- Workspace setup loses another 12%, mostly at the \"invite teammates\" step.\n- First project completion is healthy at 84% once someone gets that far.\n\nThe query I used:\n\n```sql\nSELECT step, COUNT(DISTINCT user_id) AS users\nFROM funnel_events\nWHERE month = '2026-12'\nGROUP BY step ORDER BY MIN(ts);\n```\n\nThe quickest win is letting people in before they verify. Want me to draft that as a spec?"
+      },
+      {
+        "kind": "user",
+        "text": "Yes, draft the spec and keep it under a page."
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_3",
+        "name": "write_file",
+        "context": "specs/verify-later.md",
+        "status": "done",
+        "duration_s": 0.31
+      },
+      {
+        "kind": "assistant",
+        "text": "Drafted specs/verify-later.md: problem, proposed change, nudges, and a 7-day activation metric."
+      }
+    ],
+    "usage": {
+      "total_tokens": 18234,
+      "context_used": 18234,
+      "context_max": 200000
+    }
+  },
+  "composer": "Looks good. Now open a PR\nand tag the growth team.",
+  "pages": {
+    "capabilities": {
+      "doc": {
+        "state": "ready",
+        "value": {
+          "content": "# Claude Code — Hermes Orchestration Guide\n\nDelegate coding tasks to [Claude Code](https://code.claude.com/docs/en/cli-reference) (Anthropic's autonomous coding agent CLI) via the Hermes terminal. Claude Code v2.x can read files, write code, run shell commands, spawn subagents, and manage git workflows autonomously.\n\n## Prerequisites\n\n- **Install:** `npm install -g @anthropic-ai/claude-code`\n- **Auth:** run `claude` once to log in (browser OAuth for Pro/Max, or set `ANTHROPIC_API_KEY`)\n- **Console auth:** `claude auth login --console` for API key billing\n- **SSO auth:** `claude auth login --sso` for Enterprise\n- **Check status:** `claude auth status` (JSON) or `claude auth status --text` (human-readable)\n- **Health check:** `claude doctor` — checks auto-updater and installation health\n- **Version check:** `claude --version` (requires v2.x+)\n- **Update:** `claude update` or `claude upgrade`\n\n## Two Orchestration Modes\n\nHermes interacts with Claude Code in two fundamentally different ways. Choose based on the task.\n\n### Mode 1: Print Mode (`-p`) — Non-Interactive (PREFERRED for most tasks)\n\nPrint mode runs a one-shot task, returns the result, and exits. No PTY needed. No interactive prompts. This is the cleanest integration path.\n\n```\nterminal(command=\"claude -p 'Add error handling to all API calls in src/' --allowedTools 'Read,Edit' --max-turns 10\", workdir=\"/path/to/project\", timeout=120)\n```\n\n**When to use print mode:**\n- One-shot coding tasks (fix a bug, add a feature, refactor)\n- CI/CD automation and scripting\n- Structured data extraction with `--json-schema`\n- Piped input processing (`cat file | claude -p \"analyze this\"`)\n- Any task where you don't need multi-turn conversation\n\n**Print mode skips ALL interactive dialogs** — no workspace trust prompt, no permission confirmations. This makes it ideal for automation.\n\n### Mode 2: Interactive PTY via tmux — Multi-Turn Sessions\n\nInteractive mode gives you a full conversational REPL where you can send follow-up prompts, use slash commands, and watch Claude work in real time. **Requires tmux orchestration.**\n\n```\n# Start a tmux session\nterminal(command=\"tmux new-session -d -s claude-work -x 140 -y 40\")\n\n# Launch Claude Code inside it\nterminal(command=\"tmux send-keys -t claude-work 'cd /path/to/project && claude' Enter\")\n\n# Wait for startup, then send your task\n# (after ~3-5 seconds for the welcome screen)\nterminal(command=\"sleep 5 && tmux send-keys -t claude-work 'Refactor the auth module to use JWT tokens' Enter\")\n\n# Monitor progress by capturing the pane\nterminal(command=\"sleep 15 && tmux capture-pane -t claude-work -p -S -50\")\n\n# Send follow-up tasks\nterminal(command=\"tmux send-keys -t claude-work 'Now add unit tests for the new JWT code' Enter\")\n\n# Exit when done\nterminal(command=\"tmux send-keys -t claude-work '/exit' Enter\")\n```\n\n**When to use interactive mode:**\n- Multi-turn iterative work (refactor → review → fix → test cycle)\n- Tasks requiring human-in-the-loop decisions\n- Exploratory coding sessions\n- When you need to use Claude's slash commands (`/compact`, `/review`, `/model`)\n\n## PTY Dialog Handling (CRITICAL for Interactive Mode)\n\nClaude Code presents up to two confirmation dialogs on first launch. You MUST handle these via tmux send-keys:\n\n### Dialog 1: Workspace Trust (first visit to a directory)\n```\n❯ 1. Yes, I trust this folder    ← DEFAULT (just press Enter)\n  2. No, exit\n```\n**Handling:** `tmux send-keys -t <session> Enter` — default selection is correct.\n\n### Dialog 2: Individual Permission Prompts (normal flow)\n\nEach tool use that needs approval (file write, shell command, network) shows a prompt. Answer that one prompt — this is different from disabling prompts for the whole run:\n```\n# Read the prompt before answering it\nterminal(command=\"tmux capture-pane -t <session> -p -S -30\")\n# Allow this one action (Enter = default \"Yes\"); Esc declines it\nterminal(command=\"tmux send-keys -t <session> Enter\")\n```\nNever send a blind `Enter` on a timer to approve prompts \n\n…",
+          "name": "claude-code",
+          "path": "/home/ada/.hermes/skills/autonomous-ai-agents/claude-code/SKILL.md"
+        }
+      },
+      "flash": null,
+      "mcp": {
+        "pending": [],
+        "rows": {
+          "state": "ready",
+          "value": [
+            {
+              "description": "",
+              "enabled": true,
+              "facts": [
+                [
+                  "Transport",
+                  "stdio"
+                ],
+                [
+                  "Command",
+                  "npx -y docs-mcp"
+                ],
+                [
+                  "Source",
+                  "config"
+                ]
+              ],
+              "group": "stdio",
+              "id": "docs",
+              "title": "docs"
+            }
+          ]
+        },
+        "selected": null,
+        "unavailable": false
+      },
+      "offset": 0,
+      "query": "",
+      "skills": {
+        "pending": [],
+        "rows": {
+          "state": "ready",
+          "value": [
+            {
+              "description": "Delegate coding to Claude Code CLI (features, PRs).",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "autonomous-ai-agents"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "autonomous-ai-agents",
+              "id": "claude-code",
+              "title": "claude-code"
+            },
+            {
+              "description": "Delegate autonomous runs to the clud harness.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "autonomous-ai-agents"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "autonomous-ai-agents",
+              "id": "clud",
+              "title": "clud"
+            },
+            {
+              "description": "Delegate coding to OpenAI Codex CLI (features, PRs).",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "autonomous-ai-agents"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "autonomous-ai-agents",
+              "id": "codex",
+              "title": "codex"
+            },
+            {
+              "description": "Drive the desktop background-first; escalate on signal.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "autonomous-ai-agents"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "autonomous-ai-agents",
+              "id": "computer-use",
+              "title": "computer-use"
+            },
+            {
+              "description": "Use, configure, theme, extend, and orchestrate Hermes Agent.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "autonomous-ai-agents"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "autonomous-ai-agents",
+              "id": "hermes-agent",
+              "title": "hermes-agent"
+            },
+            {
+              "description": "Dark-themed SVG architecture/cloud/infra diagrams as HTML.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "architecture-diagram",
+              "title": "architecture-diagram"
+            },
+            {
+              "description": "ASCII video: convert video/audio to colored ASCII MP4/GIF.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "ascii-video",
+              "title": "ascii-video"
+            },
+            {
+              "description": "Infographics: 21 layouts x 21 styles (信息图, 可视化).",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "baoyu-infographic",
+              "title": "baoyu-infographic"
+            },
+            {
+              "description": "Design one-off HTML artifacts (landing, deck, prototype).",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "claude-design",
+              "title": "claude-design"
+            },
+            {
+              "description": "Humanize text: strip AI-isms and add real voice.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "humanizer",
+              "title": "humanizer"
+            },
+            {
+              "description": "Manim CE animations: 3Blue1Brown math/algo videos.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "manim-video",
+              "title": "manim-video"
+            },
+            {
+              "description": "p5.js sketches: gen art, shaders, interactive, 3D.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "p5js",
+              "title": "p5js"
+            },
+            {
+              "description": "54 real design systems (Stripe, Linear, Vercel) as HTML/CSS.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "popular-web-designs",
+              "title": "popular-web-designs"
+            },
+            {
+              "description": "Songwriting craft and Suno AI music prompts.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "creative"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "creative",
+              "id": "songwriting-and-ai-music",
+              "title": "songwriting-and-ai-music"
+            },
+            {
+              "description": "Triage an inbox: prioritize threads, draft replies safely.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "email"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "email",
+              "id": "email-inbox-triage",
+              "title": "email-inbox-triage"
+            },
+            {
+              "description": "Himalaya CLI: IMAP/SMTP email from terminal.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "email"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "email",
+              "id": "himalaya",
+              "title": "himalaya"
+            },
+            {
+              "description": "YouTube transcripts to summaries, threads, blogs.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "media"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "media",
+              "id": "youtube-content",
+              "title": "youtube-content"
+            },
+            {
+              "description": "Read, search, create, and edit notes in the Obsidian vault.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "note-taking"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "note-taking",
+              "id": "obsidian",
+              "title": "obsidian"
+            },
+            {
+              "description": "Extract cited obligations, deadlines, tasks from documents.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "document-to-action-items",
+              "title": "document-to-action-items"
+            },
+            {
+              "description": "Gmail, Calendar, Drive, Docs, Sheets via gws CLI or Python.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "google-workspace",
+              "title": "google-workspace"
+            },
+            {
+              "description": "Geocode, POIs, routes, timezones via OpenStreetMap/OSRM.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "maps",
+              "title": "maps"
+            },
+            {
+              "description": "Turn meeting notes into cited decisions, owners, tickets.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "meeting-action-items",
+              "title": "meeting-action-items"
+            },
+            {
+              "description": "Create, read, and edit Word, PowerPoint, and Excel files.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "microsoft-office",
+              "title": "microsoft-office"
+            },
+            {
+              "description": "PDF files: create, read, merge, fill, OCR, edit text.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "pdf",
+              "title": "pdf"
+            },
+            {
+              "description": "Watch product, flight, or listing prices; alert on target.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "product-price-monitor",
+              "title": "product-price-monitor"
+            },
+            {
+              "description": "Teams meeting summaries, job replay, Graph subscriptions.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "teams-meeting-pipeline",
+              "title": "teams-meeting-pipeline"
+            },
+            {
+              "description": "Weekly reset: commitments, stalled work, next-week plan.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "productivity"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "productivity",
+              "id": "weekly-review-planning",
+              "title": "weekly-review-planning"
+            },
+            {
+              "description": "Search arXiv papers by keyword, author, category, or ID.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "research"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "research",
+              "id": "arxiv",
+              "title": "arxiv"
+            },
+            {
+              "description": "Ask BrightKB's knowledge base and cite what it returns.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "research"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "research",
+              "id": "brightkb",
+              "title": "brightkb"
+            },
+            {
+              "description": "Watch named companies for material news; cited digests.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "research"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "research",
+              "id": "competitor-news-monitor",
+              "title": "competitor-news-monitor"
+            },
+            {
+              "description": "Ground answers and documents in cited, verifiable sources.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "research"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "research",
+              "id": "grounded-citations",
+              "title": "grounded-citations"
+            },
+            {
+              "description": "Ask the user for an API key via a masked prompt.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "security"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "security",
+              "id": "secure-secret",
+              "title": "secure-secret"
+            },
+            {
+              "description": "X/Twitter via xurl CLI: raw post search, posting, DM, media.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "social-media"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "social-media",
+              "id": "xurl",
+              "title": "xurl"
+            },
+            {
+              "description": "Inspect codebases w/ pygount: LOC, languages, ratios.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "codebase-inspection",
+              "title": "codebase-inspection"
+            },
+            {
+              "description": "Exploratory QA of web apps: find bugs, evidence, reports.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "dogfood",
+              "title": "dogfood"
+            },
+            {
+              "description": "GitHub via gh CLI: PRs, issues, reviews, repos, auth.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "github",
+              "title": "github"
+            },
+            {
+              "description": "Pre-commit review: security scan, quality gates, auto-fix.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "requesting-code-review",
+              "title": "requesting-code-review"
+            },
+            {
+              "description": "Parallel 4-agent cleanup of recent code changes.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "simplify-code",
+              "title": "simplify-code"
+            },
+            {
+              "description": "Throwaway experiments to validate an idea before build.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "spike",
+              "title": "spike"
+            },
+            {
+              "description": "4-phase root cause debugging: understand bugs before fixing.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "systematic-debugging",
+              "title": "systematic-debugging"
+            },
+            {
+              "description": "TDD: enforce RED-GREEN-REFACTOR, tests before code.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "software-development"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "software-development",
+              "id": "test-driven-development",
+              "title": "test-driven-development"
+            },
+            {
+              "description": "Use when a fetch fails: 403/429, paywall, WAF, bot wall.",
+              "enabled": true,
+              "facts": [
+                [
+                  "Category",
+                  "web"
+                ],
+                [
+                  "Source",
+                  "bundled"
+                ],
+                [
+                  "Used",
+                  "0 times"
+                ]
+              ],
+              "group": "web",
+              "id": "blocked-page-recovery",
+              "title": "blocked-page-recovery"
+            }
+          ]
+        },
+        "selected": "claude-code",
+        "unavailable": false
+      },
+      "tab": "skills",
+      "toolsets": {
+        "pending": [],
+        "rows": {
+          "state": "ready",
+          "value": [
+            {
+              "description": "web_search, web_extract",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "web"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "web_extract, web_search"
+                ]
+              ],
+              "group": "CLI",
+              "id": "web",
+              "title": "Web Search & Scraping"
+            },
+            {
+              "description": "navigate, click, type, scroll",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "browser"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "browser_cdp, browser_dialog, browser_exec, browser_vault"
+                ]
+              ],
+              "group": "CLI",
+              "id": "browser",
+              "title": "Browser Automation"
+            },
+            {
+              "description": "terminal, process",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "terminal"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "process_manage, terminal"
+                ]
+              ],
+              "group": "CLI",
+              "id": "terminal",
+              "title": "Terminal & Processes"
+            },
+            {
+              "description": "read, write, patch, search",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "file"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "patch, read_file, search_files, write_file"
+                ]
+              ],
+              "group": "CLI",
+              "id": "file",
+              "title": "File Operations"
+            },
+            {
+              "description": "execute_code",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "code_execution"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "execute_code"
+                ]
+              ],
+              "group": "CLI",
+              "id": "code_execution",
+              "title": "Code Execution"
+            },
+            {
+              "description": "vision_analyze",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "vision"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "vision_analyze"
+                ]
+              ],
+              "group": "CLI",
+              "id": "vision",
+              "title": "Vision / Image Analysis"
+            },
+            {
+              "description": "video_analyze (requires video-capable model)",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "video"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "video_analyze"
+                ]
+              ],
+              "group": "CLI",
+              "id": "video",
+              "title": "Video Analysis"
+            },
+            {
+              "description": "image_generate",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "image_gen"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "image_generate"
+                ]
+              ],
+              "group": "CLI",
+              "id": "image_gen",
+              "title": "Image Generation"
+            },
+            {
+              "description": "video_generate (text/image/reference)",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "video_gen"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "video_generate, xai_video_edit, xai_video_extend"
+                ]
+              ],
+              "group": "CLI",
+              "id": "video_gen",
+              "title": "Video Generation"
+            },
+            {
+              "description": "x_search (requires xAI OAuth or XAI_API_KEY)",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "x_search"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "x_search"
+                ]
+              ],
+              "group": "CLI",
+              "id": "x_search",
+              "title": "X (Twitter) Search"
+            },
+            {
+              "description": "text_to_speech",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "tts"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "text_to_speech"
+                ]
+              ],
+              "group": "CLI",
+              "id": "tts",
+              "title": "Text-to-Speech"
+            },
+            {
+              "description": "voice transcription (gateway voice messages + voice mode)",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "stt"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ]
+              ],
+              "group": "CLI",
+              "id": "stt",
+              "title": "Speech-to-Text"
+            },
+            {
+              "description": "list, view, manage",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "skills"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "skill_manage, skill_view, skills_list"
+                ]
+              ],
+              "group": "CLI",
+              "id": "skills",
+              "title": "Skills"
+            },
+            {
+              "description": "todo_list",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "todo"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "todo_list"
+                ]
+              ],
+              "group": "CLI",
+              "id": "todo",
+              "title": "Task Planning"
+            },
+            {
+              "description": "opt-in task board tools for this platform",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "kanban"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "kanban_attach, kanban_attach_url, kanban_attachments, kanban_block, kanban_comment, kanban_complete, kanban_create, kanban_heartbeat, kanban_link, kanban_list, kanban_request_changes, kanban_request_review, kanban_schedule, kanban_show, kanban_unblock"
+                ]
+              ],
+              "group": "CLI",
+              "id": "kanban",
+              "title": "Kanban"
+            },
+            {
+              "description": "persistent memory across sessions",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "memory"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "memory"
+                ]
+              ],
+              "group": "CLI",
+              "id": "memory",
+              "title": "Memory"
+            },
+            {
+              "description": "runtime tools from the active context engine",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "context_engine"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ]
+              ],
+              "group": "CLI",
+              "id": "context_engine",
+              "title": "Context Engine"
+            },
+            {
+              "description": "search past conversations",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "session_search"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "session_search"
+                ]
+              ],
+              "group": "CLI",
+              "id": "session_search",
+              "title": "Session Search"
+            },
+            {
+              "description": "remote connector tools and account authorization",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "connections"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "manage_connections"
+                ]
+              ],
+              "group": "CLI",
+              "id": "connections",
+              "title": "Connections"
+            },
+            {
+              "description": "clarify",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "clarify"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "clarify"
+                ]
+              ],
+              "group": "CLI",
+              "id": "clarify",
+              "title": "Clarifying Questions"
+            },
+            {
+              "description": "delegate_task",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "delegation"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "delegate_task"
+                ]
+              ],
+              "group": "CLI",
+              "id": "delegation",
+              "title": "Task Delegation"
+            },
+            {
+              "description": "create/list/update/pause/resume/run, with optional attached skills",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "cronjob"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "cronjob_manage"
+                ]
+              ],
+              "group": "CLI",
+              "id": "cronjob",
+              "title": "Cron Jobs"
+            },
+            {
+              "description": "fetch messages, search members, create thread",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "discord"
+                ],
+                [
+                  "Platform",
+                  "Discord"
+                ],
+                [
+                  "Tools",
+                  "discord"
+                ]
+              ],
+              "group": "Discord",
+              "id": "discord",
+              "title": "Discord (read/participate)"
+            },
+            {
+              "description": "list channels/roles, pin, assign roles",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "discord_admin"
+                ],
+                [
+                  "Platform",
+                  "Discord"
+                ],
+                [
+                  "Tools",
+                  "discord_admin"
+                ]
+              ],
+              "group": "Discord",
+              "id": "discord_admin",
+              "title": "Discord Server Admin"
+            },
+            {
+              "description": "background desktop control via cua-driver",
+              "enabled": true,
+              "facts": [
+                [
+                  "Toolset",
+                  "computer_use"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "computer_use"
+                ]
+              ],
+              "group": "CLI",
+              "id": "computer_use",
+              "title": "Computer Use (macOS/Windows/Linux)"
+            },
+            {
+              "description": "A2A (Agent-to-Agent) protocol v1.0 support for Hermes Agent — both directions of the open Linux Foundation standard for inter-agent communication.\nOUTBOUND (client tools): a2a_discover, a2a_call, a2a_list, a2a_history, and a2a_orchestrate let the agent fetch another agent's Agent Card and send it tasks over JSON-RPC — works with any A2A-compliant peer (Hermes, LangChain, CrewAI, Google ADK, OpenClaw, ...).\nINBOUND (platform adapter): exposes Hermes as an A2A-discoverable agent. An Agent Card is served at /.well-known/agent-card.json (v1.0 canonical path; legacy agent.json also answers) and incoming tasks are routed into the agent's live gateway session like any other platform — so the agent that replies is the same one talking to its user, with full memory and context, not a throwaway clone.\nSecurity is on by default: no bearer token configured => localhost-only bind. Inbound task text passes through prompt-injection filters; outbound text is scrubbed of credential-shaped strings; every exchange is audit-logged and persisted to disk outside the context-compaction pipeline so conversations survive compaction and restarts.\nPure stdlib transport (http.server + urllib) — no a2a-sdk dependency required.\n",
+              "enabled": false,
+              "facts": [
+                [
+                  "Toolset",
+                  "a2a"
+                ],
+                [
+                  "Platform",
+                  "CLI"
+                ],
+                [
+                  "Tools",
+                  "a2a_call, a2a_discover, a2a_history, a2a_list, a2a_orchestrate"
+                ]
+              ],
+              "group": "CLI",
+              "id": "a2a",
+              "title": "A2A"
+            }
+          ]
+        },
+        "selected": null,
+        "unavailable": false
+      }
+    }
+  }
+}
