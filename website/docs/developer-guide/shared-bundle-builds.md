@@ -1,7 +1,7 @@
 # Shared bundle builds
 
 :::caution Partly out of date
-The Electron desktop and Webapp builders (`scripts/build/desktop.mjs`, `webapp.mjs`, `electron-runtime.mjs`) were removed with the Electron app. The desktop app is now the Rust crate `apps/desktop-native`, built with `soldr cargo build --release --locked`; bundles do not carry a desktop product until a native one is staged.
+The Electron desktop and Webapp builders (`scripts/build/desktop.mjs`, `webapp.mjs`, `electron-runtime.mjs`) were removed with the Electron app. The desktop app is now the Rust crate `apps/desktop-native`, built with `soldr cargo build --release --locked`; bundles do not carry a desktop product until a native one is staged. The Electron bundle release pipeline is gone as well: `scripts/bundles/desktop.py`, `scripts/bundles/stage.py`, `desktop-bundled-release.yml`, `desktop-bundle-smoke.yml` and `tests/install/BUNDLED_UPDATES.md` no longer exist, and no workflow builds, signs or publishes a desktop bundle. What remains is the standalone PM payload (`scripts/bundles/native_build.py`, accepted by `pm-bundle.yml`) and the slim bundle (`slim/`).
 :::
 
 Hermes separates dependency preparation, product builds, and distribution

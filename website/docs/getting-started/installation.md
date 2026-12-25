@@ -21,6 +21,13 @@ platform-gated features are supported), see **[Platform Support](./platform-supp
 ## Quick Install
 ### Desktop packages on macOS, Windows, and Linux
 
+:::caution No desktop package is published any more
+The packaged Electron desktop app (MSIX, DMG, AppImage, the `Hermes-Setup` bootstrap installer
+and their update feeds) is no longer built or published. The desktop app is now the native
+app that `hermes desktop` builds from a source install. The rest of this section describes
+the packages already installed in the field.
+:::
+
 Download the macOS or Windows package from the
 [Hermes website](https://hermes-agent.nousresearch.com/). Linux AppImages are
 built on canary and opt-in `--with linux` stable releases, but no download page

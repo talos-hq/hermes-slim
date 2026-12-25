@@ -66,11 +66,9 @@ Native desktop bundles stage the supported tool set and all target-compatible
 Python extras before packaging. `--extra all` and `--all-extras` are not
 synonyms. Platform markers still exclude dependencies that cannot run on a target.
 
-The complete desktop builder composes PM with the Node/native packaging providers.
-From a clean checkout at a release tag, `python scripts/bundles/desktop.py --tag vX.Y.Z`
-prepares dependencies and builds the installer. Add `--prepare-only` to stop after
-preparation; consume its job-local result with
-`python scripts/bundles/desktop.py --prepared .build/desktop-job/prepared.json`.
+`python scripts/bundles/native_build.py` prepares the standalone PM payload (no desktop
+products); the Electron bundle builder that composed PM with the Node packaging providers
+is gone with the Electron app.
 `--work` and `--cache` select separate build-owned roots. Preparation, not the
 caller, creates the work directory. A full commit SHA can replace the tag through
 `--commit`; the checkout must match.
