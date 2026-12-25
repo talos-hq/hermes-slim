@@ -348,7 +348,7 @@ def test_runtime_node_comes_from_pm_without_legacy_repair(tmp_path, monkeypatch)
 def test_tui_rebuild_preserves_the_prepared_web_union(tui_source):
     from hermes_cli.source_build import build_update_products
 
-    root, acquired = tui_source
+    root, _acquired = tui_source
     build_update_products(root, desktop=False)
     before = _events(root)
     main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False)
