@@ -38,6 +38,22 @@ pub struct App {
     control_offset: u64,
     /// The hit map of the frame before, to notice widgets that are still moving.
     last_hits: std::collections::BTreeMap<String, [f32; 4]>,
+    press: Press,
+}
+
+/// The last primary-button press, for `--dump-state`: a test reads it to tell a click
+/// that reached its widget from one that landed beside it.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+struct Press {
+    /// How many presses this window has seen.
+    count: u64,
+    /// The frame that received it.
+    frame: u64,
+    x: f32,
+    y: f32,
+    /// The clickable widgets under it in the frame that was on screen (a row and the
+    /// button in it both count).
+    widgets: Vec<String>,
 }
 
 impl App {
@@ -66,6 +82,7 @@ impl App {
             dump_at: None,
             control_offset: 0,
             last_hits: std::collections::BTreeMap::new(),
+            press: Press::default(),
         }
     }
 
@@ -138,6 +155,40 @@ impl App {
         }
     }
 
+    /// Note each primary press against the hit map of the frame that was on screen
+    /// (call before that map is cleared for the next render).
+    fn note_presses(&mut self, f: &Frame<'_>) {
+        for event in f.events() {
+            let Event::PointerButton {
+                button: gfx::PointerButton::Primary,
+                pressed: true,
+                x,
+                y,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let under = |rect: &&[f32; 4]| {
+                *x >= rect[0] && *x < rect[0] + rect[2] && *y >= rect[1] && *y < rect[1] + rect[3]
+            };
+            let widgets = self
+                .ctx
+                .hits
+                .iter()
+                .filter(|(_, rect)| under(rect))
+                .map(|(id, _)| id.clone())
+                .collect();
+            self.press = Press {
+                count: self.press.count + 1,
+                frame: self.frames + 1,
+                x: *x,
+                y: *y,
+                widgets,
+            };
+        }
+    }
+
     /// `--control`: apply the complete JSON lines appended since the last frame.
     fn drain_control(&mut self) {
         let Some(path) = self.hooks.control.clone() else {
@@ -187,7 +238,9 @@ impl App {
         {
             return;
         }
-        let body = serde_json::json!({ "state": self.state, "hit": self.ctx.hits }).to_string();
+        let body =
+            serde_json::json!({ "state": self.state, "hit": self.ctx.hits, "press": self.press })
+                .to_string();
         if body == self.dump_last {
             return;
         }
@@ -200,6 +253,7 @@ impl App {
             "state": self.state,
             "hit": self.ctx.hits,
             "hit_source": "estimated",
+            "press": self.press,
         });
         let tmp = path.with_extension("tmp");
         let written =
@@ -287,6 +341,9 @@ impl gfx::App for App {
         }
         if let Some(link) = &self.link {
             link.set_waker(|| f.waker());
+        }
+        if self.hooks.dump_state.is_some() {
+            self.note_presses(f);
         }
         self.frames += 1;
         self.ctx.hits.clear();

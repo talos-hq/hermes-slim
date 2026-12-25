@@ -140,12 +140,14 @@ def cron_job(dump: dict, job_id: str) -> dict:
 
 
 def cron_settled(dump: dict, job_id: str) -> bool:
+    """No request for the job is in flight. ``pending`` holds ``{id, before}`` rows, ``busy`` plain ids:
+    Pause and Resume change the row at once, so only this says the gateway has answered."""
     page = page_state(dump, "cron")
-    return job_id not in page["pending"] and job_id not in page["busy"]
+    return all(row["id"] != job_id for row in page["pending"]) and job_id not in page["busy"]
 
 
-def cron(app: App, ctx: dict) -> None:
-    """(n) S9 scheduled jobs: create with the form -> pause -> resume -> run now -> delete with confirm"""
+def cron_create(app: App, ctx: dict) -> tuple:
+    """Open the page and create ``JOB`` with the form: ``(profile, jobs_path, job_id)``."""
     open_page(app, "cron")
     profile = app.wait("the job list", lambda dump: (
         page_state(dump, "cron")["jobs"]["state"] == "ready" and page_state(dump, "cron")["profile"]))
@@ -167,7 +169,12 @@ def cron(app: App, ctx: dict) -> None:
     served = rest_ok(app, jobs_path)
     expect([job["name"] for job in served] == [JOB["name"]] and served[0]["id"] == job_id
            and served[0]["enabled"] is True, f"GET {jobs_path} after create: {str(served)[:300]}")
+    return profile, jobs_path, job_id
 
+
+def cron(app: App, ctx: dict) -> None:
+    """(n) S9 scheduled jobs: create with the form -> pause -> resume -> run now -> delete with confirm"""
+    profile, jobs_path, job_id = cron_create(app, ctx)
     app.click("cron.action.pause")
     app.wait("the job paused", lambda dump: cron_job(dump, job_id)["enabled"] is False and cron_settled(dump, job_id))
     served = rest_ok(app, jobs_path)

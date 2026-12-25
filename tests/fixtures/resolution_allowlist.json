@@ -570,5 +570,29 @@
     "symbol": "_installed_git",
     "kind": "bare_which",
     "reason": "only asks whether the caller's bare git is on PATH; when it is not (Desktop on a Windows install whose only git is install.ps1's PM-staged copy) it defers to update_pause_record._git_executable, the updater's own resolution"
+  },
+  {
+    "path": "apps/desktop-native/e2e/common.py",
+    "symbol": "app_binary",
+    "kind": "bare_which",
+    "reason": "stdlib-only test harness for the Rust app (runs without a Hermes environment, so hermes_platform is not importable); only asks whether the developer's soldr is on PATH before building with it"
+  },
+  {
+    "path": "apps/desktop-native/e2e/snapshots.py",
+    "symbol": "load_rgb",
+    "kind": "bare_which",
+    "reason": "stdlib-only test harness for the Rust app (runs without a Hermes environment, so hermes_platform is not importable); asks whether the developer's own ImageMagick is on PATH and does without it (pure-Python decode, no diff image, no contact sheet)"
+  },
+  {
+    "path": "apps/desktop-native/e2e/snapshots.py",
+    "symbol": "pixel_diff",
+    "kind": "bare_which",
+    "reason": "stdlib-only test harness for the Rust app (runs without a Hermes environment, so hermes_platform is not importable); asks whether the developer's own ImageMagick is on PATH and does without it (pure-Python decode, no diff image, no contact sheet)"
+  },
+  {
+    "path": "apps/desktop-native/e2e/snapshots.py",
+    "symbol": "write_contact_sheet",
+    "kind": "bare_which",
+    "reason": "stdlib-only test harness for the Rust app (runs without a Hermes environment, so hermes_platform is not importable); asks whether the developer's own ImageMagick is on PATH and does without it (pure-Python decode, no diff image, no contact sheet)"
   }
 ]

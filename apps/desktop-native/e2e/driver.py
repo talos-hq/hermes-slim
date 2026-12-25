@@ -19,6 +19,8 @@ import x11
 STEP_TIMEOUT = 30
 CLICK_SETTLE = 0.12
 RECT_SETTLE = 0.07  # longer than the dump interval (50 ms)
+CLICK_ATTEMPTS = 3
+PRESS_TIMEOUT = 10  # for the app to report a press the X server has delivered
 
 
 class ScenarioFailed(AssertionError):
@@ -47,6 +49,7 @@ class App:
         self.process: subprocess.Popen | None = None
         self.window = x11.Window(0, 0, 0, *common.SIZE)  # replaced by the real one in start()
         self._last_dump: dict = {}
+        self.clicks_retried = 0  # presses that landed on no widget and were repeated
 
     def start(self) -> None:
         env = {
@@ -130,15 +133,35 @@ class App:
             rect = again
 
     def click(self, widget: str, timeout: float = STEP_TIMEOUT) -> None:
-        """Click the middle of a widget, then give the app frames to act on it.
+        """Click the middle of a widget and confirm the press reached it.
+
+        The app answers every press with a receipt in the dump: where it landed and which
+        widgets were under it in the frame that was on screen. A rect is read from a dump, so
+        the layout can move between the read and the press (an answer from the gateway
+        arriving in between): a press that landed on no widget is repeated at the widget's
+        new place, one that landed on another widget fails the scenario.
 
         egui hit-tests once per frame at the latest pointer position, so a click and the next
         pointer move landing in one frame are attributed to the wrong widget. No person is that
         fast; scenarios also confirm each click's effect in the model before the next input.
         """
-        x, y, width, height = self.settled_rect(widget, timeout)
-        self.display.click(self.window.x + round(x + width / 2), self.window.y + round(y + height / 2), hold=0.05)
-        time.sleep(CLICK_SETTLE)
+        deadline = time.monotonic() + timeout
+        for _attempt in range(CLICK_ATTEMPTS):
+            x, y, width, height = self.settled_rect(widget, max(deadline - time.monotonic(), 0.1))
+            seen = (self._last_dump.get("press") or {}).get("count", 0)
+            self.display.click(self.window.x + round(x + width / 2), self.window.y + round(y + height / 2),
+                               hold=0.05)
+            press = self.wait(f"the app to see the press on {widget!r}", lambda dump: (
+                dump["press"]["count"] > seen and dump["press"]), max(deadline - time.monotonic(), PRESS_TIMEOUT))
+            time.sleep(CLICK_SETTLE)
+            if widget in press["widgets"]:
+                return
+            if press["widgets"]:
+                raise ScenarioFailed(f"the click on {widget!r} at {[x, y, width, height]} landed on "
+                                     f"{press['widgets']} ({press['x']}, {press['y']}, frame {press['frame']})")
+            self.clicks_retried += 1
+        raise ScenarioFailed(f"{CLICK_ATTEMPTS} clicks on {widget!r} landed on no widget; the last at "
+                             f"({press['x']}, {press['y']}) in frame {press['frame']}, aimed at {[x, y, width, height]}")
 
     def new_session(self) -> None:
         self.click("sidebar.new_session")
