@@ -11,9 +11,8 @@ layout or colour regression shows up as a pixel diff in a couple of seconds.
     python3 snapshots.py chat settings   # only fixtures whose stem contains one of the words
 
 A render that is byte-identical to its golden passes at once. Otherwise pixels are compared
-with a small per-channel tolerance (ImageMagick ``compare -metric AE -fuzz``, or a pure-Python
-PNG decode when ImageMagick is absent) and the fixture passes while fewer than
-``--max-diff`` pixels differ. Review output lands in a scratch directory:
+with a small per-channel tolerance (decoded by ImageMagick when present, else by a pure-Python
+PNG decoder) and the fixture passes while at most ``--max-diff`` pixels differ. Review output lands in a scratch directory:
 ``index.html`` (golden / actual / diff side by side) and ``contact.png``.
 """
 from __future__ import annotations
@@ -116,32 +115,48 @@ def decode_png(path: Path) -> tuple:
     return width, height, channels, bytes(out)
 
 
-def python_diff(golden: Path, actual: Path, fuzz_percent: float) -> int:
-    gw, gh, gc, gdata = decode_png(golden)
-    aw, ah, ac, adata = decode_png(actual)
-    if (gw, gh) != (aw, ah):
-        raise common.E2EError(f"size changed: golden {gw}x{gh}, actual {aw}x{ah}")
-    limit = int(255 * fuzz_percent / 100)
-    count = 0
-    for pixel in range(gw * gh):
-        g, a = pixel * gc, pixel * ac
-        if (abs(gdata[g] - adata[a]) > limit or abs(gdata[g + 1] - adata[a + 1]) > limit
-                or abs(gdata[g + 2] - adata[a + 2]) > limit):
-            count += 1
-    return count
+def load_rgb(path: Path) -> tuple:
+    """``(width, height, rgb bytes)``; ImageMagick decodes when present, else the decoder above."""
+    tool = shutil.which("magick")
+    if tool:
+        width, height = struct.unpack_from(">II", path.read_bytes()[:24], 16)
+        result = subprocess.run([tool, str(path), "-alpha", "off", "-depth", "8", "rgb:-"], capture_output=True,
+                                timeout=RENDER_TIMEOUT, check=False)
+        if result.returncode == 0 and len(result.stdout) == width * height * 3:
+            return width, height, result.stdout
+    width, height, channels, data = decode_png(path)
+    if channels == 4:
+        rgb = bytearray(width * height * 3)
+        rgb[0::3], rgb[1::3], rgb[2::3] = data[0::4], data[1::4], data[2::4]
+        data = bytes(rgb)
+    return width, height, data
 
 
 def pixel_diff(golden: Path, actual: Path, diff: Path, fuzz_percent: float) -> int:
-    """Pixels differing by more than the tolerance; writes a highlighted diff image when it can."""
+    """Pixels where any channel differs by more than the tolerance; also writes a highlighted diff image.
+
+    Counted here, not by ``compare -metric AE``: ImageMagick 7.1.2 reports a weighted fraction there.
+    """
+    gw, gh, gdata = load_rgb(golden)
+    aw, ah, adata = load_rgb(actual)
+    if (gw, gh) != (aw, ah):
+        raise common.E2EError(f"size changed: golden {gw}x{gh}, actual {aw}x{ah}")
+    limit = int(255 * fuzz_percent / 100)
+    stride = gw * 3
+    count = 0
+    for start in range(0, len(gdata), stride):
+        grow, arow = gdata[start:start + stride], adata[start:start + stride]
+        if grow == arow:
+            continue
+        for i in range(0, stride, 3):
+            if (abs(grow[i] - arow[i]) > limit or abs(grow[i + 1] - arow[i + 1]) > limit
+                    or abs(grow[i + 2] - arow[i + 2]) > limit):
+                count += 1
     tool = shutil.which("compare")
-    if not tool:
-        return python_diff(golden, actual, fuzz_percent)
-    result = subprocess.run([tool, "-metric", "AE", "-fuzz", f"{fuzz_percent}%", str(golden), str(actual), str(diff)],
-                            capture_output=True, text=True, timeout=RENDER_TIMEOUT, check=False)
-    words = result.stderr.strip().split()
-    if result.returncode > 1 or not words:
-        raise common.E2EError(f"compare failed: {result.stderr.strip()[:300]}")
-    return int(float(words[0]))
+    if count and tool:
+        subprocess.run([tool, "-fuzz", f"{fuzz_percent}%", str(golden), str(actual), str(diff)],
+                       capture_output=True, timeout=RENDER_TIMEOUT, check=False)
+    return count
 
 
 def run_fixture(binary: Path, fixture: Path, out_dir: Path, args) -> Result:

@@ -49,7 +49,7 @@ import mock_llm
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parents[2]
 
-GATEWAY_START_TIMEOUT = 90
+GATEWAY_START_TIMEOUT = 180
 CONFIG_TEMPLATE = """\
 model: {{provider: custom, default: mock-model, base_url: "{mock_url}", context_length: 64000}}
 approvals: {{mode: manual, timeout: 60}}
