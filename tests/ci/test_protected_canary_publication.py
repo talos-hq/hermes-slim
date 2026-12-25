@@ -32,6 +32,11 @@ from tests.scripts.test_release_r2 import r2_server
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.platforms("posix")
 
+# These tests execute the Electron bundle release pipeline, which reads
+# apps/desktop/product-identity.cjs; that tree is gone on rust-ui.
+_ELECTRON_PIPELINE_RETIRED = pytest.mark.skip(
+    reason="Electron bundle release pipeline is retired on rust-ui; port or removal tracked in #258 follow-up")
+
 
 def workflow_jobs():
     return hermes_yaml.safe_load((ROOT / ".github/workflows/desktop-bundled-release.yml").read_text())["jobs"]
@@ -182,6 +187,7 @@ def native_leg(root, identity, env, platform, arch, *, channel_request: dict | N
         }, sort_keys=False))
 
 
+@_ELECTRON_PIPELINE_RETIRED
 @pytest.mark.parametrize("platform", ["win32", "darwin"])
 @pytest.mark.parametrize("variant,phase,commit_build", [
     ("bundled", "", False), ("bundled", "candidate", False),
@@ -216,6 +222,7 @@ def test_canary_metadata_is_recorded_and_receipt_bound(canary, r2_server, platfo
     assert metadata["version"] == (env["FIXTURE_WINDOWS_VERSION"] if platform == "win32" else _version(env["RELEASE_TAG"]))
 
 
+@_ELECTRON_PIPELINE_RETIRED
 def test_darwin_channel_record_and_all_macos_record_steps_provision_ruamel(canary, r2_server, tmp_path):  # health: allow F811 -- pytest injects the imported r2_server fixture by parameter name
     """Every macOS ``release_artifacts record`` workflow step that can see a ``*-mac.yml`` feed
     provisions ``ruamel.yaml`` via ``scripts.ci.python_packages`` under bare bootstrap Python."""

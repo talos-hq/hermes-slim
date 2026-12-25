@@ -26,6 +26,11 @@ from tests.ci.desktop_release_roles import (
 from tests.ci.test_desktop_release_tag_admission import _seed_repo, _git, _workflow
 from tests.scripts.test_release_r2 import r2_server
 
+# These tests execute the Electron bundle release pipeline, which reads
+# apps/desktop/product-identity.cjs; that tree is gone on rust-ui.
+_ELECTRON_PIPELINE_RETIRED = pytest.mark.skip(
+    reason="Electron bundle release pipeline is retired on rust-ui; port or removal tracked in #258 follow-up")
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -139,6 +144,7 @@ def test_channel_handoff_binds_full_request_and_feed_bytes(tmp_path, r2_server, 
         channel_publish.assemble(request, fetched, needs=needs)
 
 
+@_ELECTRON_PIPELINE_RETIRED
 @pytest.mark.parametrize("staged_channel", ["receiver"], indirect=True)
 def test_scoped_receiver_publication_preserves_existing_head_and_requires_smoke(tmp_path, r2_server, staged_channel):
     from scripts.releases.channels import ChannelPublisher, R2ChannelStore
@@ -447,6 +453,7 @@ def test_disposable_controller_allocates_then_separate_admission(tmp_path):
             assert objects == before
 
 
+@_ELECTRON_PIPELINE_RETIRED
 @pytest.mark.platforms("posix")
 def test_receiver_allocation_uses_official_identity_only_inside_scope(tmp_path):
     from tests.scripts.test_release_channels import object_server, publisher

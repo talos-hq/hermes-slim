@@ -10,6 +10,11 @@ import pytest
 from tests.scripts.test_release_r2 import r2_server as _r2_server
 from tests.scripts.test_stable_release import https_origin as _https_origin
 
+# These tests execute the Electron bundle release pipeline, which reads
+# apps/desktop/product-identity.cjs; that tree is gone on rust-ui.
+_ELECTRON_PIPELINE_RETIRED = pytest.mark.skip(
+    reason="Electron bundle release pipeline is retired on rust-ui; port or removal tracked in #258 follow-up")
+
 r2_fixture = _r2_server
 origin_fixture = _https_origin
 
@@ -198,6 +203,7 @@ def test_downloads_page_prefers_single_arch_msixbundle_over_bare_msix_regardless
     assert legacy["HermesBundled"][("win", "arm64")][1] == "msix"
 
 
+@_ELECTRON_PIPELINE_RETIRED
 def test_channel_artifacts_assemble_validates_per_arch_bundles_and_rejects_incomplete(tmp_path: Path):
     """channel_artifacts.assemble selects the universal bundle for manifests/feeds, validates
     single-arch bundles when local_bytes=True, and rejects incomplete 2-of-3 sets."""
