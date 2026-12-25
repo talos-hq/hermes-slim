@@ -77,7 +77,7 @@ Hermes starts the app with three environment variables, each kept as it is when 
 | `HERMES_DESKTOP_PYTHON` | The Python interpreter of this install. The app runs `<python> -m hermes_cli.main` with it. |
 | `HERMES_DESKTOP_CWD` | The working directory (`--cwd`). |
 
-On Linux, a launch from a terminal installs `$XDG_DATA_HOME/applications/hermes.desktop` (by default `~/.local/share/applications/hermes.desktop`) and its icon, so Hermes appears in the application menu. To keep a hand-edited entry, turn the refresh off; a missing entry is still created:
+On Linux, a launch from a terminal installs `$XDG_DATA_HOME/applications/com.nousresearch.hermes.desktop` (by default under `~/.local/share/applications/`) and its icon, so Hermes appears in the application menu. To keep a hand-edited entry, turn the refresh off; a missing entry is still created:
 
 ```bash
 hermes config set desktop.manage_launcher_entry false
