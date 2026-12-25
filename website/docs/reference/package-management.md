@@ -81,14 +81,12 @@ utilities. Reusable dependency caches are not live installations or portable
 virtual environments. The prepared result binds the source, target and paths;
 missing or changed inputs fail consumption rather than trigger a download.
 Reprepare after a move or input change. Signing and notarization can still use
-the network. See the
-[desktop build guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/desktop/BUILDING.md)
-for native compiler requirements and release verification limits.
+the network.
 
 A packaged application's base payload is immutable. Hermes runs its backend
 from that payload, rather than copying a source checkout on first launch.
 The bundle builder checks its files and writes the launch paths into the desktop
-build stamp. Electron uses those paths without probing or repairing the payload.
+build stamp. The app uses those paths without probing or repairing the payload.
 Additional pinned tools can use the writable tool store. Python additions use
 a complete writable environment outside the signed package. Its first generation
 retains the shipped extras along with the new requirements. Later generations
@@ -468,7 +466,7 @@ repository root, then run the relevant workspace command. For example:
 
 ```bash
 pnpm --dir ui-tui run build
-pnpm --dir apps/desktop run dev
+pnpm --dir web run build
 ```
 
 `just` lists these developer commands as recipes (`just js-install`, `just desktop`,
@@ -506,8 +504,8 @@ or npm does not satisfy, where it would only warn outside the checkout.
 
 The website is a separate npm project: `npm ci --prefix website`, then
 `npm run build:fast --prefix website` (`just docs-install`, `just docs-build`). PM activation supplies tools, not these
-`node_modules` directories or built assets. Native desktop builds have additional
-requirements in the [desktop build guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/desktop/BUILDING.md).
+`node_modules` directories or built assets. The desktop app is a Rust crate
+(`apps/desktop-native`) built with `soldr cargo`; see [Hermes Desktop](../user-guide/desktop.md#building-from-source).
 
 ### Refresh dependencies without changing branches
 
@@ -682,9 +680,8 @@ after any change to `pnpm-lock.yaml`, run `nix run .#update-pnpm-lockfile`
 ([Nix setup](../getting-started/nix-setup.md#updating-the-pnpm-lockfile)) or
 copy the hash the `nix` workflow's `pnpm-deps-hash` job reports.
 
-The complete desktop builder also builds the JavaScript surfaces, generates
-launchers, and invokes native packaging. Maintainers can read
-[Building the Desktop Installers](https://github.com/NousResearch/hermes-agent/blob/main/apps/desktop/BUILDING.md).
+The Electron desktop builder that used to drive this was removed with that app;
+a bundle does not carry a desktop product until a native one is staged.
 
 ## Network retries
 

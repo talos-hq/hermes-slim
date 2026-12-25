@@ -1,5 +1,9 @@
 # macOS bundle updates
 
+:::caution Describes the removed Electron app
+The updater on this page (`electron-updater`, its feeds and its signing checks) belonged to the Electron desktop app, which has been removed. No native desktop bundle is published yet.
+:::
+
 Tagged macOS bundles use `electron-updater`. The bundled and Light stamps
 name that owner. Stable and canary are separate application identities; each
 updates within its baked channel. Development and bootstrap installs keep

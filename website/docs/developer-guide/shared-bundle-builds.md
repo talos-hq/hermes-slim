@@ -1,5 +1,9 @@
 # Shared bundle builds
 
+:::caution Partly out of date
+The Electron desktop and Webapp builders (`scripts/build/desktop.mjs`, `webapp.mjs`, `electron-runtime.mjs`) were removed with the Electron app. The desktop app is now the Rust crate `apps/desktop-native`, built with `soldr cargo build --release --locked`; bundles do not carry a desktop product until a native one is staged.
+:::
+
 Hermes separates dependency preparation, product builds, and distribution
 packaging. The compiler and agent-assembly interfaces live in
 [`scripts/build/README.md`](https://github.com/NousResearch/hermes-agent/blob/main/scripts/build/README.md). These are current

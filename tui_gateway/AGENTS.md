@@ -223,5 +223,5 @@ Python tests: `tests/tui_gateway/` via `scripts/run_tests.sh`. TS tests: vitest 
 Python test that asserts about `package.json` / `.ts` sources will not run on a JS-only PR — keep
 JS-side assertions in vitest (root testing rules). Root TypeScript style rules apply.
 
-Related: `web/AGENTS.md` (dashboard embeds this TUI over a PTY), `apps/desktop/AGENTS.md` (own
+Related: `web/AGENTS.md` (dashboard embeds this TUI over a PTY), `apps/desktop-native/README.md` (own
 renderer on the same backend).

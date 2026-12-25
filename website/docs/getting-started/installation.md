@@ -25,11 +25,9 @@ Download the macOS or Windows package from the
 [Hermes website](https://hermes-agent.nousresearch.com/). Linux AppImages are
 built on canary and opt-in `--with linux` stable releases, but no download page
 lists them yet. Until one does, install Hermes on Linux with
-[`install.sh`](#linux--macos--wsl2), or build an AppImage yourself with
-`scripts/build-bundle.sh` (see the
-[desktop build guide](https://github.com/NousResearch/hermes-agent/blob/main/apps/desktop/BUILDING.md)).
-A local build is a one-off commit build: its CLI command is
-`hermes-<short-sha>`, and it does not update itself.
+[`install.sh`](#linux--macos--wsl2) and open the app with `hermes desktop`,
+which builds the native app with soldr on first use (see
+[Hermes Desktop](../user-guide/desktop.md#install)).
 
 - **Windows (Windows 11 22H2 / `10.0.22621.0` or later, x64 or ARM64):**
   install from the Microsoft Store, or download the `.appinstaller` file and
@@ -209,9 +207,9 @@ runtime support on 3.11–3.13. PM selects the managed tool versions from
 installed runtime.
 
 Source builds can require a native compiler and platform development libraries.
-Building Electron from source adds Node native-module requirements. These
-build prerequisites do not apply to installing a complete desktop package.
-Linux Chromium also requires system libraries supplied by the distribution.
+Building the desktop app from source needs [soldr](https://pypi.org/project/soldr/),
+which supplies the pinned Rust toolchain. These build prerequisites do not apply
+to an install that ships a prebuilt `hermes-desktop`.
 
 On glibc Linux, the managed Node.js links `libatomic.so.1`, which minimal
 Debian, Ubuntu and RHEL-family images do not ship. When the library is

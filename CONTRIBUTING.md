@@ -175,7 +175,7 @@ script or tool in this repository, so the commands below also work without
 | `just test <paths>` | `scripts/run_tests.sh <paths>`; refuses to start without a path, even with flags |
 | `just test-all` | the full Python suite |
 | `just js-install`, `just check-js`, `just test-js` | `pnpm install --frozen-lockfile`, `pnpm -r check`, `pnpm -r test` (after building `@hermes/ink`) |
-| `just desktop`, `just tui` | the desktop and TUI dev servers |
+| `just desktop`, `just tui` | the desktop app (built with soldr) and the TUI dev server |
 | `just docs-install`, `just docs-build` | the website's `npm ci` and `build:fast` |
 | `just docs-generate`, `just docs-check` | regenerate the skill docs pages; then every docs check CI runs (committed pages match, links, diagrams) |
 | `just lock` | `scripts/relock.sh`: refreshes `uv.lock` after a `pyproject.toml` change, then re-syncs |
@@ -240,7 +240,7 @@ than copying production credentials into the checkout.
 
 ### JavaScript workspaces and website
 
-From the repository root, run `pnpm install --frozen-lockfile` (`just js-install`) for the desktop,
+From the repository root, run `pnpm install --frozen-lockfile` (`just js-install`) for the
 TUI, dashboard, and shared JS workspaces. `pm/lock.json` pins pnpm
 (`source ./activate`, or `. .\activate.ps1` in PowerShell, provides that exact
 version). An install that runs lifecycle scripts refuses any other pnpm, a direct or
@@ -273,7 +273,7 @@ when it or any non-optional dependency it pulls in declares `engines` the curren
 or npm does not satisfy, where it would only warn outside the checkout.
 
 Use a Node version accepted by the corresponding `package.json` engines.
-Native desktop dependencies can also require the platform build toolchain.
+The desktop app is Rust: build it with `soldr cargo` in `apps/desktop-native`, never bare `cargo`.
 
 Logos and icons are generated from `assets/nous-girl-*.svg` and
 `assets/backgrounds/`. `node scripts/generate-icons.mjs` (`just icons`) renders them with the

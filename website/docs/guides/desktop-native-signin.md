@@ -4,6 +4,10 @@ title: "Desktop Native Sign-In (RFC 8252)"
 description: "How the Hermes Desktop app signs in to a gated machine using your system browser and PKCE, and how Hermes Cloud accounts and machines are signed in"
 ---
 
+:::caution Describes the removed Electron app
+This sign-in flow was implemented by the Electron desktop app. The native [Hermes Desktop](../user-guide/desktop.md) app attaches to the local gateway and does not sign in to gated machines yet. The gateway endpoints described here are unchanged.
+:::
+
 # Desktop Native Sign-In (RFC 8252)
 
 When the Hermes Desktop app connects to a **gated machine** (a hosted or

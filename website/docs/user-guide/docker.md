@@ -27,7 +27,7 @@ promotion moves `stable` and `latest`; a main push does not advance those tags.
 
 The image's Python environment follows `pyproject.toml` and `uv.lock` (currently
 Python 3.14). Its curated extras are not the native desktop bundle's
-`--all-extras` set. It does not include an Electron desktop app.
+`--all-extras` set. It does not include the desktop app.
 
 ## Quick start
 
@@ -116,7 +116,11 @@ Opening any port on an internet facing machine is a security risk. You should no
 
 ## Running the Webapp {#running-the-webapp}
 
-The container image ships the [Webapp](./desktop.md#use-the-desktop-workspace-from-a-browser) (Hermes Desktop in a browser) prebuilt. The gateway serves it on port `9120` when the mounted `config.yaml` enables it (see [Configuration → Webapp](./configuration.md#webapp)):
+:::caution The image no longer ships the Webapp
+The Webapp was the browser build of the removed Electron app, and the image is built without it. This section applies only when you supply a bundle yourself (mount one and point `HERMES_WEBAPP_DIST` at it). For a browser interface, use the [Web Dashboard](./features/web-dashboard.md).
+:::
+
+With a [Webapp](./desktop.md#use-the-desktop-workspace-from-a-browser) bundle present: The gateway serves it on port `9120` when the mounted `config.yaml` enables it (see [Configuration → Webapp](./configuration.md#webapp)):
 
 ```yaml
 webapp:

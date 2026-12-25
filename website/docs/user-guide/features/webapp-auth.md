@@ -3,6 +3,10 @@ title: "Webapp Authentication"
 description: "Configure remote sign-in for the Hermes gateway Webapp and remote Desktop connections — Nous Portal OAuth, username/password, deployment session tokens, and self-hosted OIDC"
 ---
 
+:::caution The Webapp is no longer built
+The Webapp was the browser build of the removed Electron app, and Hermes no longer produces it. The gateway listener and its sign-in gate described here are unchanged, and apply to a gateway that still has a Webapp bundle (an earlier build, or one a package supplies).
+:::
+
 # Webapp Authentication
 
 When the Hermes gateway serves the [Webapp](../desktop.md#use-the-desktop-workspace-from-a-browser) on loopback (`127.0.0.1`, `::1`, or `localhost`) with no `webapp.public_url`, `hermes webapp` opens it with a private one-use link — no sign-in gate is needed.
