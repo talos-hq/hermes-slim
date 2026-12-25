@@ -30,7 +30,7 @@ for root in "$top" "$common"; do
     done
     # The hoisted layouts (npm, `pnpm --node-linker=hoisted`): the generated hook's own list,
     # minus its package-manager and `uv run` fallbacks.
-    for dir in "" /web /apps/bootstrap-installer /apps/desktop /ui-tui /apps/shared /tests-js; do
+    for dir in "" /web /ui-tui /apps/shared /tests-js; do
         pick "$root$dir/node_modules/$pkg/bin/lefthook$exe"
         pick "$root$dir/node_modules/@evilmartians/lefthook/bin/$pkg/lefthook$exe"
         pick "$root$dir/node_modules/@evilmartians/lefthook-installer/bin/lefthook$exe"

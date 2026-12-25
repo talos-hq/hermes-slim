@@ -1,5 +1,5 @@
 packages:
-  - apps/*
+  - apps/shared
   - ui-tui
   - ui-tui/packages/*
   - web

@@ -86,7 +86,6 @@ _COVERED_CHECK_NAMES = frozenset(
         "dockerfile-downloads",
         "lazy-deps",
         "profile-archives",
-        "desktop-design-tokens",
         "backend-imports",
         "blob-size",
         "ruff",
@@ -115,23 +114,11 @@ WORKSPACES: tuple[WorkspaceSpec, ...] = (
         dependents=("ui-tui",),
     ),
     WorkspaceSpec(
-        name="bootstrap-installer",
-        root="apps/bootstrap-installer",
-        lint_roots=("src/",),
-        diff_scoped_oxlint=False,
-    ),
-    WorkspaceSpec(
-        name="desktop",
-        root="apps/desktop",
-        lint_roots=("src/", "electron/", "e2e/"),
-        diff_scoped_oxlint=True,
-    ),
-    WorkspaceSpec(
         name="shared",
         root="apps/shared",
         lint_roots=("src/",),
         diff_scoped_oxlint=False,
-        dependents=("desktop", "web", "ui-tui"),
+        dependents=("web", "ui-tui"),
     ),
     WorkspaceSpec(
         name="ui-tui",
@@ -355,7 +342,6 @@ _DISK_WALKING_FULL_GUARDS = frozenset(
         "profile-create-entry",
         "backend-imports",
         "os-marker-fakes",
-        "desktop-design-tokens",
         "agents-md",
         "dockerfile-downloads",
     }
@@ -410,17 +396,6 @@ def _select_fast_guards(
         for p in changed
     ):
         guards.append("agents-md")
-    if any(
-        (p.startswith("apps/desktop/src/") and Path(p).suffix in {".css", ".ts", ".tsx", ".mts"})
-        or p
-        in {
-            "apps/desktop/DESIGN.md",
-            "scripts/desktop_design_tokens_baseline.json",
-            "scripts/check_desktop_design_tokens.py",
-        }
-        for p in changed
-    ):
-        guards.append("desktop-design-tokens")
     for name in extra_full:
         if name not in guards:
             guards.append(name)
