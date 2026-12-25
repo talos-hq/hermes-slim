@@ -28,8 +28,9 @@ const FORM_LABEL_W: f32 = 70.0;
 const FORM_FIELD_W: f32 = 290.0;
 /// Lines of the SOUL editor.
 const SOUL_ROWS: usize = 14;
-/// One "label value" line of a card with the spacing under it.
-const FACT_H: f32 = LINE_H;
+/// One "label value" row of a card with the spacing under it (a horizontal row is as
+/// tall as a button).
+const FACT_H: f32 = BUTTON_ROW_H;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.profiles;
@@ -366,7 +367,8 @@ fn detail(
             Remote::Idle | Remote::Loading => f.status("Loading…", TextRole::Accent),
             Remote::Failed(message) => f.status(message, TextRole::Danger),
             Remote::Ready(soul) => {
-                let area_y = top + card_h + theme::SPACING + CARD_PAD.1 + 2.0 * LINE_H;
+                // Two label lines head the card (measured: one pixel short of two lines).
+                let area_y = top + card_h + theme::SPACING + CARD_PAD.1 + 2.0 * LINE_H - 1.0;
                 let area_w = f.available_width();
                 ctx.hit(
                     "profiles.soul",
