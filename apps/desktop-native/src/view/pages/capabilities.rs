@@ -121,7 +121,7 @@ fn tabs(f: &mut Frame<'_>, page: &State, ctx: &mut ViewCtx, at: &mut Cursor) {
             let x = at.left + (TAB_W + theme::SPACING) * index as f32;
             ctx.hit(
                 format!("capabilities.tab.{}", tab.slug()),
-                [x, at.y, TAB_W, ROW_H],
+                [x, at.y + GRID_INSET, TAB_W, ROW_H],
             );
             if grid.cell(|f| f.selectable_row(&label, page.tab == tab)) && page.tab != tab {
                 ctx.page_ui(PAGE, "tab", json!(tab.slug()));
@@ -131,7 +131,7 @@ fn tabs(f: &mut Frame<'_>, page: &State, ctx: &mut ViewCtx, at: &mut Cursor) {
     if drawn.is_err() {
         f.label("Capabilities");
     }
-    at.y += GRID_ROW_H;
+    at.y += GRID_INSET + GRID_ROW_H;
 }
 
 fn toolbar(
@@ -215,7 +215,7 @@ fn list(
     let muted = theme::muted(state.theme);
     let drawn = f.grid("capabilities.list", &columns, |grid| {
         for (index, item) in shown.iter().enumerate() {
-            let y = at.y + BESIDE_INSET + GRID_ROW_H * index as f32;
+            let y = at.y + GRID_INSET + GRID_ROW_H * index as f32;
             let pending = listing.pending.contains(&item.id);
             if !pending {
                 ctx.hit(
@@ -300,10 +300,10 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State) {
 pub(super) const ROW_H: f32 = crate::view::ROW_H;
 /// Vertical pitch of a grid of one-line rows (row + grid spacing).
 pub(super) const GRID_ROW_H: f32 = 26.0;
-/// A grid drawn beside a taller column starts this far below the row's top.
-pub(super) const BESIDE_INSET: f32 = 10.0;
+/// A grid's first row starts this far below the grid's top (measured).
+pub(super) const GRID_INSET: f32 = 9.0;
 /// Height of a single-line text field.
-pub(super) const FIELD_H: f32 = 18.0;
+pub(super) const FIELD_H: f32 = 19.0;
 /// Width of a single-line text field.
 pub(super) const FIELD_W: f32 = 280.0;
 /// A horizontal row holding a text field, with the spacing under it.
@@ -313,7 +313,7 @@ pub(super) const LINE_H: f32 = 17.0 + theme::SPACING;
 /// A horizontal row of plain buttons, with the spacing under it.
 pub(super) const BUTTON_ROW_H: f32 = ROW_H + theme::SPACING;
 /// The heading line with the spacing under it (measured).
-const HEADING_H: f32 = 29.0 + theme::SPACING;
+const HEADING_H: f32 = 20.0 + theme::SPACING;
 
 /// Where the next widget of a page body starts, in window pixels. The facade reports
 /// no widget rects, so a page advances this by the known height of what it draws.
@@ -331,10 +331,9 @@ impl Cursor {
         (self.bottom - self.y).max(40.0)
     }
 
-    /// One-line rows of a grid beside the detail column that fit under the cursor once
-    /// `reserved` pixels are drawn.
+    /// One-line grid rows that fit under the cursor once `reserved` pixels are drawn.
     pub fn rows_that_fit(&self, reserved: f32) -> usize {
-        (((self.rest() - reserved - BESIDE_INSET) / GRID_ROW_H).floor() as usize).max(3)
+        (((self.rest() - reserved - GRID_INSET) / GRID_ROW_H).floor() as usize).max(3)
     }
 }
 
@@ -384,7 +383,7 @@ pub(super) fn flash(
         let x = ctx.right_edge() - f.available_width();
         ctx.hit(
             format!("{slug}.action.dismiss"),
-            [x, at.y + 1.0, button_width(f, "Dismiss"), ROW_H],
+            [x, at.y, button_width(f, "Dismiss"), ROW_H],
         );
         if f.button("Dismiss") {
             ctx.page_ui(page, "dismiss", json!(null));
