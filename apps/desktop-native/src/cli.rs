@@ -22,7 +22,7 @@ OPTIONS:
     --exit-after-ms <MS>             Close the window after MS milliseconds
     --screenshot-after-ms <MS> <PNG> Capture the live window after MS milliseconds
     --dump-state <PATH>              Keep PATH (JSON, replaced atomically) in step with the
-                                     model: {seq, frame, window, state, hit}
+                                     model: {seq, frame, window, state, hit, press}
     --control <PATH>                 Read model actions (one JSON object per line) appended
                                      to PATH and apply them as if the user had acted
     --probe <TEXT>                   Headless: attach, create a session, submit TEXT, print

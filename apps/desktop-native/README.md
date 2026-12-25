@@ -76,7 +76,7 @@ The gateway command is `hermes` from `PATH`. Override it with `HERMES_DESKTOP_HE
 | `--size WxH`, `--scale F` | Logical window size and pixel scale. |
 | `--screenshot-after-ms <ms> <path>` | Live window: capture the real surface after `ms`. |
 | `--exit-after-ms <ms>` | Live window: close after `ms` (exit code 0). |
-| `--dump-state <path>` | Mirror `{seq, frame, window, state, hit}` to `path` (written to `path.tmp`, then renamed) whenever it changes, at most every 50 ms. Also works with `--fixture --screenshot`. |
+| `--dump-state <path>` | Mirror `{seq, frame, window, state, hit, press}` to `path` (written to `path.tmp`, then renamed) whenever it changes, at most every 50 ms. `press` is the last primary-button press: its `count`, `frame`, position and the `hit` ids under it in the frame that was on screen. Also works with `--fixture --screenshot`. |
 | `--control <path>` | Apply `Action`s appended to `path` as JSON lines (`{"action":"submit"}`), for driving the model without pointer input. |
 | `--probe "text"` | No window: connect, send one prompt, print every action and command as JSON lines, exit when the turn completes. `--probe-answer once` answers an approval or clarify prompt; `--probe-timeout-ms` bounds the run. |
 
