@@ -7,7 +7,7 @@
  "status": 200,
  "body": {
   "signature": "5b044317a7f132bb",
-  "env_path": "/tmp/hermes-e2e/state/.env",
+  "env_path": "/srv/hermes-e2e/state/.env",
   "gateway_start_command": "hermes -p default gateway start",
   "platforms": [
    {

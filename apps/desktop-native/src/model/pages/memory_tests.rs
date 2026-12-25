@@ -273,7 +273,7 @@ fn a_reset_names_this_windows_profile_once_it_is_known() {
     let env = PageEnv {
         connected: true,
         session_id: None,
-        profile_id: "/tmp/hermes-e2e/state".into(),
+        profile_id: "/srv/hermes-e2e/state".into(),
     };
     let profiles: Value =
         serde_json::from_str(include_str!("../../../testdata/pages/profiles.json")).unwrap();

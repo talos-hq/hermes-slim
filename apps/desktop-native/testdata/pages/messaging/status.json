@@ -87,9 +87,9 @@
   "isolated_profile": null,
   "gateway_mode": "single",
   "multiplex_standalone_reason": null,
-  "hermes_home": "/tmp/hermes-e2e/state",
-  "config_path": "/tmp/hermes-e2e/state/config.yaml",
-  "env_path": "/tmp/hermes-e2e/state/.env",
+  "hermes_home": "/srv/hermes-e2e/state",
+  "config_path": "/srv/hermes-e2e/state/config.yaml",
+  "env_path": "/srv/hermes-e2e/state/.env",
   "gateway_pid": 4045491,
   "gateway_health_url": null,
   "gateways": [

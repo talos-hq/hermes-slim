@@ -67,7 +67,7 @@
   "live_execution": null,
   "profile": "default",
   "profile_name": "default",
-  "hermes_home": "/tmp/hermes-e2e/state",
+  "hermes_home": "/srv/hermes-e2e/state",
   "is_default_profile": true,
   "scheduler_heartbeat_age_s": 13.461574792861938
  },
@@ -117,7 +117,7 @@
   "live_execution": null,
   "profile": "default",
   "profile_name": "default",
-  "hermes_home": "/tmp/hermes-e2e/state",
+  "hermes_home": "/srv/hermes-e2e/state",
   "is_default_profile": true,
   "scheduler_heartbeat_age_s": 13.461574792861938
  }

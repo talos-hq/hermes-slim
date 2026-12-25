@@ -2,7 +2,7 @@
  "profiles": [
   {
    "name": "default",
-   "path": "/tmp/hermes-e2e/state",
+   "path": "/srv/hermes-e2e/state",
    "is_default": true,
    "model": "mock-model",
    "provider": "custom",
@@ -21,7 +21,7 @@
   },
   {
    "name": "research",
-   "path": "/tmp/hermes-e2e/state/profiles/research",
+   "path": "/srv/hermes-e2e/state/profiles/research",
    "is_default": false,
    "model": "mock-model",
    "provider": "custom",

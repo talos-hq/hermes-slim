@@ -186,7 +186,7 @@
    "platforms": {
     "state": "ready",
     "value": {
-     "env_path": "/tmp/hermes-e2e/state/.env",
+     "env_path": "/srv/hermes-e2e/state/.env",
      "start_command": "hermes -p default gateway start",
      "list": [
       {

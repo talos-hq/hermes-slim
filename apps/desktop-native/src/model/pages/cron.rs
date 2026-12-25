@@ -499,7 +499,7 @@ mod tests {
         PageEnv {
             connected: true,
             session_id: None,
-            profile_id: "/tmp/hermes-e2e/state".into(),
+            profile_id: "/srv/hermes-e2e/state".into(),
         }
     }
 

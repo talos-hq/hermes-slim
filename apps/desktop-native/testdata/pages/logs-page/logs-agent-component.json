@@ -8,9 +8,9 @@
  "body": {
   "file": "agent",
   "lines": [
-   "2026-12-24 17:55:00,463 INFO gateway.control_socket: Gateway control socket listening at /tmp/hermes-e2e/state/gateway.sock\n",
+   "2026-12-24 17:55:00,463 INFO gateway.control_socket: Gateway control socket listening at /srv/hermes-e2e/state/gateway.sock\n",
    "2026-12-24 17:55:01,425 INFO gateway.run: Starting Hermes Gateway...\n",
-   "2026-12-24 17:55:01,455 INFO gateway.run: Session storage: /tmp/hermes-e2e/state/sessions\n",
+   "2026-12-24 17:55:01,455 INFO gateway.run: Session storage: /srv/hermes-e2e/state/sessions\n",
    "2026-12-24 17:55:01,506 INFO gateway.run: Agent budget: max_iterations=unlimited (agent.max_turns from config.yaml, else the HERMES_MAX_ITERATIONS bridge)\n",
    "2026-12-24 17:55:01,517 INFO gateway.run: Secret redaction: ENABLED (tool output, logs, and chat responses are scrubbed before delivery)\n",
    "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`\n",
@@ -20,7 +20,7 @@
    "2026-12-24 17:55:04,703 INFO gateway.run: Model context warmed: mock-model -> 64000 tokens (config)\n",
    "2026-12-24 17:55:04,704 INFO gateway.run: Turn machinery warmed in 2.3s (20 tool schema(s) materialized)\n",
    "2026-12-24 17:55:04,830 INFO gateway.run: Press Ctrl+C to stop\n",
-   "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: holding singleton dispatcher lock (/tmp/hermes-e2e/state/kanban/.dispatcher.lock)\n",
+   "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: holding singleton dispatcher lock (/srv/hermes-e2e/state/kanban/.dispatcher.lock)\n",
    "2026-12-24 17:55:04,845 INFO gateway.run: kanban dispatcher: kanban.max_in_progress unset; using memory-derived default max_in_progress=8 (set kanban.max_in_progress in config.yaml to override)\n",
    "2026-12-24 17:55:08,121 INFO gateway.run: Cron scheduler will tick 1 profile(s): ['default']\n",
    "2026-12-24 17:55:08,135 INFO gateway.run: Auto-started gateway: exits after 600s with no clients, adapters, cron/kanban work or admissions (gateway.unmanaged_idle_exit_seconds)\n",

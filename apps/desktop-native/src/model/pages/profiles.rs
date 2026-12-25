@@ -350,7 +350,7 @@ mod tests {
         PageEnv {
             connected: true,
             session_id: None,
-            profile_id: "/tmp/hermes-e2e/state".into(),
+            profile_id: "/srv/hermes-e2e/state".into(),
         }
     }
 
@@ -431,7 +431,7 @@ mod tests {
             (selected.model.as_str(), selected.provider.as_str()),
             ("mock-model", "custom")
         );
-        assert_eq!(selected.path, "/tmp/hermes-e2e/state");
+        assert_eq!(selected.path, "/srv/hermes-e2e/state");
 
         answer(&mut state, "active", Ok(recorded(ACTIVE)));
         assert_eq!(state.sticky.as_deref(), Some("default"));
@@ -443,9 +443,9 @@ mod tests {
     fn the_own_profile_is_found_by_path_then_by_layout() {
         let profiles = parse_profiles(&recorded(PROFILES)).unwrap();
         let own = |id: &str| own_profile(&profiles, id);
-        assert_eq!(own("/tmp/hermes-e2e/state").as_deref(), Some("default"));
+        assert_eq!(own("/srv/hermes-e2e/state").as_deref(), Some("default"));
         assert_eq!(
-            own("/tmp/hermes-e2e/state/profiles/research/").as_deref(),
+            own("/srv/hermes-e2e/state/profiles/research/").as_deref(),
             Some("research")
         );
         // A resolved symlink: the path differs from the list, the layout still tells.
@@ -571,7 +571,7 @@ mod tests {
     fn selecting_another_profile_asks_the_gateway_for_nothing() {
         let mut state = loaded();
         assert!(ui(&mut state, "select", json!("research")).commands.is_empty());
-        assert_eq!(state.selected().map(|p| p.path.as_str()), Some("/tmp/hermes-e2e/state/profiles/research"));
+        assert_eq!(state.selected().map(|p| p.path.as_str()), Some("/srv/hermes-e2e/state/profiles/research"));
         ui(&mut state, "copied", json!("research"));
         assert!(state
             .flash

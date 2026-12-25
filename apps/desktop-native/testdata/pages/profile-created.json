@@ -1,7 +1,7 @@
 {
  "ok": true,
  "name": "research",
- "path": "/tmp/hermes-e2e/state/profiles/research",
+ "path": "/srv/hermes-e2e/state/profiles/research",
  "model_set": false,
  "model_error": "",
  "mcp_written": 0,
