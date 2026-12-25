@@ -1,0 +1,42 @@
+{
+ "profiles": [
+  {
+   "name": "default",
+   "path": "/tmp/hermes-e2e/state",
+   "is_default": true,
+   "model": "mock-model",
+   "provider": "custom",
+   "has_env": false,
+   "skill_count": 47,
+   "gateway_running": true,
+   "description": "",
+   "description_auto": false,
+   "display_name": "",
+   "bot_title": "",
+   "ui_meta": {},
+   "distribution_name": null,
+   "distribution_version": null,
+   "distribution_source": null,
+   "has_alias": false
+  },
+  {
+   "name": "research",
+   "path": "/tmp/hermes-e2e/state/profiles/research",
+   "is_default": false,
+   "model": "mock-model",
+   "provider": "custom",
+   "has_env": true,
+   "skill_count": 0,
+   "gateway_running": true,
+   "description": "",
+   "description_auto": false,
+   "display_name": "",
+   "bot_title": "",
+   "ui_meta": {},
+   "distribution_name": null,
+   "distribution_version": null,
+   "distribution_source": null,
+   "has_alias": true
+  }
+ ]
+}

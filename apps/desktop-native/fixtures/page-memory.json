@@ -1,0 +1,213 @@
+{
+ "now": 1798160000.0,
+ "theme": "dark",
+ "profile": "",
+ "connection": {
+  "state": "ready"
+ },
+ "backend": {
+  "url": "ws://127.0.0.1:42521/api/ws",
+  "profile_id": "default",
+  "version": "0.22.6",
+  "model": "sonnet-4.5",
+  "provider": "anthropic",
+  "cwd": "~/dev/portal"
+ },
+ "page": "memory",
+ "sessions": [
+  {
+   "session_id": "local-0001",
+   "title": "Q4 launch plan for Portal",
+   "preview": "",
+   "last_active_at": 1798152800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0002",
+   "title": "Weekly investor update draft",
+   "preview": "",
+   "last_active_at": 1798073600.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0003",
+   "title": "Summarize the onboarding funnel",
+   "preview": "",
+   "last_active_at": 1798159700.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0004",
+   "title": "Refactor billing webhooks to idempotent handlers",
+   "preview": "",
+   "last_active_at": 1798157660.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0005",
+   "title": "Draft reply to Acme renewal thread",
+   "preview": "",
+   "last_active_at": 1798156400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0006",
+   "title": "Compare Postgres vs. SQLite for the edge cache",
+   "preview": "",
+   "last_active_at": 1798149200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0007",
+   "title": "Fix flaky checkout e2e test",
+   "preview": "",
+   "last_active_at": 1798142000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0008",
+   "title": "Plan a 3-day trip to Lisbon",
+   "preview": "",
+   "last_active_at": 1798052000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0009",
+   "title": "Write release notes for v2.14",
+   "preview": "",
+   "last_active_at": 1798016000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0010",
+   "title": "Clean up stale feature flags",
+   "preview": "",
+   "last_active_at": 1797900800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0011",
+   "title": "Research vector DB options",
+   "preview": "",
+   "last_active_at": 1797814400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0012",
+   "title": "Prep notes for design review",
+   "preview": "",
+   "last_active_at": 1797382400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0013",
+   "title": "",
+   "preview": "what does this stack trace mean?",
+   "last_active_at": 1797123200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  }
+ ],
+ "sessions_loaded": true,
+ "active": null,
+ "pages": {
+  "memory": {
+   "status": {
+    "state": "ready",
+    "value": {
+     "active": "",
+     "providers": [
+      {
+       "name": "honcho",
+       "description": "Honcho cloud memory",
+       "available": true,
+       "configured": false
+      },
+      {
+       "name": "mem0",
+       "description": "Mem0 memory layer",
+       "available": false,
+       "configured": false
+      }
+     ],
+     "memory_bytes": 234,
+     "user_bytes": 74
+    }
+   },
+   "entries": {
+    "state": "ready",
+    "value": [
+     {
+      "id": "memory:memory:0:255faf32c96d",
+      "source": "memory",
+      "title": "Project uses soldr for every Rust command; never bare cargo.",
+      "preview": "Project uses soldr for every Rust command; never bare cargo."
+     },
+     {
+      "id": "memory:memory:1:b29a85dfb8d8",
+      "source": "memory",
+      "title": "Deploy notes",
+      "preview": "# Deploy notes\nThe staging gateway runs on port 8642 behind the loopback proxy.\nRestart it with `hermes gateway restart`."
+     },
+     {
+      "id": "memory:memory:2:37db4a42708f",
+      "source": "memory",
+      "title": "Tests always go through scripts/run_tests.sh.",
+      "preview": "Tests always go through scripts/run_tests.sh."
+     },
+     {
+      "id": "memory:profile:3:7ff995aca3bd",
+      "source": "profile",
+      "title": "Prefers concise answers with file paths.",
+      "preview": "Prefers concise answers with file paths."
+     },
+     {
+      "id": "memory:profile:4:d3c7cf0e6c5c",
+      "source": "profile",
+      "title": "Timezone: America/Los_Angeles.",
+      "preview": "Timezone: America/Los_Angeles."
+     }
+    ]
+   },
+   "refreshing": 0,
+   "open": {
+    "id": "memory:memory:1:b29a85dfb8d8",
+    "content": {
+     "state": "ready",
+     "value": "# Deploy notes\nThe staging gateway runs on port 8642 behind the loopback proxy.\nRestart it with `hermes gateway restart`."
+    },
+    "draft": null,
+    "saving": false
+   },
+   "confirm": null,
+   "deleting": null,
+   "resetting": null,
+   "reopen": null
+  }
+ }
+}

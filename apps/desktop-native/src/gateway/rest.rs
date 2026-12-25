@@ -96,9 +96,9 @@ impl Serve {
             .map_err(|_| "the ticket helper sent a line that is not JSON".to_string())
     }
 
-    fn mint(&mut self) -> Result<String, String> {
+    fn mint(&mut self, purpose: &str) -> Result<String, String> {
         self.next_id += 1;
-        let request = json!({ "id": self.next_id, "purpose": "native-http" });
+        let request = json!({ "id": self.next_id, "purpose": purpose });
         writeln!(self.stdin, "{request}")
             .and_then(|()| self.stdin.flush())
             .map_err(|error| error.to_string())?;
@@ -132,20 +132,20 @@ impl Tickets {
         }
     }
 
-    pub fn mint(&self) -> Result<String, String> {
+    pub fn mint(&self, purpose: &str) -> Result<String, String> {
         let mut guard = self
             .serve
             .lock()
             .map_err(|_| "the ticket helper is unusable".to_string())?;
         if let Some(serve) = guard.as_mut() {
-            if let Ok(ticket) = serve.mint() {
+            if let Ok(ticket) = serve.mint(purpose) {
                 return Ok(ticket);
             }
             // The gateway restarted under the helper: start a new one against the new daemon.
             *guard = None;
         }
         let mut serve = Serve::start(&self.config)?;
-        let ticket = serve.mint()?;
+        let ticket = serve.mint(purpose)?;
         *guard = Some(serve);
         Ok(ticket)
     }
@@ -317,6 +317,18 @@ pub fn call_with_ticket(
     }
 }
 
+/// The grant a request needs. Creating a profile is a registry operation with a grant of
+/// its own (`hermes_cli/dashboard_auth/native_http.py`); every other route this app
+/// calls is `native-http`.
+pub fn ticket_purpose(method: HttpMethod, path: &str) -> &'static str {
+    let route = path.split('?').next().unwrap_or(path).trim_end_matches('/');
+    if method == HttpMethod::Post && route == "/api/profiles" {
+        "native-profile-create"
+    } else {
+        "native-http"
+    }
+}
+
 /// Mint a ticket and make one request.
 pub fn call(
     tickets: &Tickets,
@@ -325,10 +337,12 @@ pub fn call(
     path: &str,
     body: Option<&Value>,
 ) -> Result<Value, FetchError> {
-    let ticket = tickets.mint().map_err(|message| FetchError {
-        status: 0,
-        message: format!("No gateway ticket: {message}"),
-    })?;
+    let ticket = tickets
+        .mint(ticket_purpose(method, path))
+        .map_err(|message| FetchError {
+            status: 0,
+            message: format!("No gateway ticket: {message}"),
+        })?;
     call_with_ticket(authority, &ticket, method, path, body)
 }
 
@@ -375,6 +389,28 @@ mod tests {
             "The gateway answered HTTP 500."
         );
         assert!(parse_response(b"garbage").is_err());
+    }
+
+    #[test]
+    fn only_creating_a_profile_asks_for_the_profile_create_grant() {
+        let purpose = ticket_purpose;
+        assert_eq!(
+            purpose(HttpMethod::Post, "/api/profiles"),
+            "native-profile-create"
+        );
+        assert_eq!(
+            purpose(HttpMethod::Post, "/api/profiles/?x=1"),
+            "native-profile-create"
+        );
+        assert_eq!(purpose(HttpMethod::Get, "/api/profiles"), "native-http");
+        assert_eq!(
+            purpose(HttpMethod::Put, "/api/profiles/default/soul"),
+            "native-http"
+        );
+        assert_eq!(
+            purpose(HttpMethod::Post, "/api/cron/jobs?profile=default"),
+            "native-http"
+        );
     }
 
     #[test]

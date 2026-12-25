@@ -195,5 +195,139 @@
       "context_used": 18234,
       "context_max": 200000
     }
+  },
+  "composer": "",
+  "pages": {
+    "settings": {
+      "config": {
+        "state": "ready",
+        "value": {
+          "model": "sonnet-4.5",
+          "model_context_length": 0,
+          "display": {
+            "personality": "default",
+            "streaming": true,
+            "compact": false
+          },
+          "agent": {
+            "max_turns": 90
+          },
+          "approvals": {
+            "mode": "manual",
+            "timeout": 60,
+            "destructive_slash_confirm": true,
+            "mcp_reload_confirm": true
+          }
+        }
+      },
+      "fields": {
+        "state": "ready",
+        "value": [
+          {
+            "section": "Model",
+            "key": "model",
+            "label": "Default model",
+            "kind": "string",
+            "options": []
+          },
+          {
+            "section": "Model",
+            "key": "model_context_length",
+            "label": "Context window override (0 = auto)",
+            "kind": "number",
+            "options": []
+          },
+          {
+            "section": "Chat",
+            "key": "display.personality",
+            "label": "Personality",
+            "kind": "string",
+            "options": []
+          },
+          {
+            "section": "Chat",
+            "key": "display.streaming",
+            "label": "Stream replies as they are written",
+            "kind": "boolean",
+            "options": []
+          },
+          {
+            "section": "Chat",
+            "key": "display.compact",
+            "label": "Compact transcript",
+            "kind": "boolean",
+            "options": []
+          },
+          {
+            "section": "Chat",
+            "key": "agent.max_turns",
+            "label": "Maximum tool turns per reply",
+            "kind": "string",
+            "options": []
+          },
+          {
+            "section": "Safety",
+            "key": "approvals.mode",
+            "label": "Dangerous command approval",
+            "kind": "select",
+            "options": [
+              "manual",
+              "smart",
+              "off"
+            ]
+          },
+          {
+            "section": "Safety",
+            "key": "approvals.timeout",
+            "label": "Approval timeout (seconds)",
+            "kind": "number",
+            "options": []
+          },
+          {
+            "section": "Safety",
+            "key": "approvals.destructive_slash_confirm",
+            "label": "Confirm destructive slash commands",
+            "kind": "boolean",
+            "options": []
+          },
+          {
+            "section": "Safety",
+            "key": "approvals.mcp_reload_confirm",
+            "label": "Confirm MCP reloads",
+            "kind": "boolean",
+            "options": []
+          }
+        ]
+      },
+      "keys": {
+        "state": "ready",
+        "value": [
+          {
+            "key": "ANTHROPIC_API_KEY",
+            "provider": "Anthropic",
+            "description": "Anthropic API key",
+            "is_set": true,
+            "redacted": "sk-a...9f2c"
+          },
+          {
+            "key": "OPENROUTER_API_KEY",
+            "provider": "OpenRouter",
+            "description": "OpenRouter API key",
+            "is_set": false,
+            "redacted": ""
+          },
+          {
+            "key": "GOOGLE_API_KEY",
+            "provider": "Google AI Studio",
+            "description": "Google AI Studio API key",
+            "is_set": false,
+            "redacted": ""
+          }
+        ]
+      },
+      "edits": {
+        "approvals.mode": "smart"
+      }
+    }
   }
 }

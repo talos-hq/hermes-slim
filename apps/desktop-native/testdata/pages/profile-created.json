@@ -1,0 +1,12 @@
+{
+ "ok": true,
+ "name": "research",
+ "path": "/tmp/hermes-e2e/state/profiles/research",
+ "model_set": false,
+ "model_error": "",
+ "mcp_written": 0,
+ "skills_disabled": 0,
+ "hub_installs": [],
+ "soul_set": false,
+ "warnings": []
+}

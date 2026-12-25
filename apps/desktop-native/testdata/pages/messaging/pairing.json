@@ -1,0 +1,27 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/pairing",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "pending": [
+   {
+    "platform": "telegram",
+    "request_id": "3de6a3e5b937631b",
+    "user_id": "424242",
+    "user_name": "Alice Example",
+    "age_minutes": 0
+   },
+   {
+    "platform": "discord",
+    "request_id": "1ec288fbf6149681",
+    "user_id": "998877",
+    "user_name": "bob#1234",
+    "age_minutes": 0
+   }
+  ],
+  "approved": []
+ }
+}

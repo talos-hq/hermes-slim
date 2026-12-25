@@ -1,0 +1,12 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/pairing",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "pending": [],
+  "approved": []
+ }
+}

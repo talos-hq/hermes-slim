@@ -936,6 +936,7 @@ fn page_event(state: &mut AppState, page: Page, event: pages::PageEvent, out: &m
     let env = pages::PageEnv {
         connected: state.connection.is_ready(),
         session_id: state.active_id().map(str::to_string),
+        profile_id: state.backend.profile_id.clone(),
     };
     let result = pages::update(&mut state.pages, page, event, &env);
     out.extend(result.commands);
@@ -944,6 +945,9 @@ fn page_event(state: &mut AppState, page: Page, event: pages::PageEvent, out: &m
     }
     if let Some(next) = result.navigate {
         state.page = next;
+    }
+    if let Some(model) = result.model {
+        state.backend.model = model;
     }
 }
 

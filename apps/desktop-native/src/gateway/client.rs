@@ -83,6 +83,8 @@ struct Mutation {
     expected_generation: Option<u64>,
     operation: String,
     payload: Value,
+    /// A page asked for this mutation: it gets the result (or the refusal) back.
+    reply: Option<(Page, String)>,
 }
 
 struct Worker {
@@ -146,6 +148,12 @@ pub(super) async fn run(
             Msg::Frame { .. } | Msg::Closed { .. } | Msg::Reconnect => {}
         }
     }
+}
+
+/// Only a rename is fenced by revision alone; every other mutation also names the
+/// execution generation it was decided against.
+fn needs_generation(operation: &str) -> bool {
+    operation != "rename"
 }
 
 fn fetched(page: Page, tag: String, result: Result<serde_json::Value, FetchError>) -> Action {
@@ -344,6 +352,28 @@ impl Worker {
                 self.request(&method, params, Pending::Fetch { page, tag })
                     .await
             }
+            Source::Mutate {
+                session_id,
+                operation,
+                payload,
+            } => {
+                self.next_id += 1;
+                let nanos = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos());
+                let request_id = format!("native-{nanos:x}-{}", self.next_id);
+                let reply = Some((page, tag));
+                let mutation = Mutation {
+                    session_id,
+                    request_id,
+                    expected_revision: None,
+                    expected_generation: None,
+                    operation,
+                    payload,
+                    reply,
+                };
+                self.start_mutation(mutation).await;
+            }
             Source::Http { method, path, body } => {
                 let Some(authority) = rest::authority(&self.url) else {
                     let error = FetchError {
@@ -465,17 +495,9 @@ impl Worker {
                     expected_generation,
                     operation,
                     payload,
+                    reply: None,
                 };
-                let complete = mutation.expected_revision.is_some()
-                    && (mutation.operation != "delete" || mutation.expected_generation.is_some());
-                match complete {
-                    true => self.mutate(mutation, false).await,
-                    false => {
-                        let params = json!({ "session_id": mutation.session_id });
-                        self.request("session.info", params, Pending::Revision { mutation })
-                            .await;
-                    }
-                }
+                self.start_mutation(mutation).await;
             }
             Command::EventsSince {
                 session_id,
@@ -499,6 +521,19 @@ impl Worker {
         }
     }
 
+    /// Send a mutation, first reading the revision/generation fence it lacks.
+    async fn start_mutation(&mut self, mutation: Mutation) {
+        let fenced = mutation.expected_revision.is_some()
+            && (!needs_generation(&mutation.operation) || mutation.expected_generation.is_some());
+        if fenced {
+            self.mutate(mutation, false).await;
+        } else {
+            let params = json!({ "session_id": mutation.session_id });
+            self.request("session.info", params, Pending::Revision { mutation })
+                .await;
+        }
+    }
+
     async fn mutate(&mut self, mutation: Mutation, retried: bool) {
         let mut params = json!({
             "session_id": mutation.session_id,
@@ -509,7 +544,7 @@ impl Worker {
         });
         if let Some(generation) = mutation
             .expected_generation
-            .filter(|_| mutation.operation == "delete")
+            .filter(|_| needs_generation(&mutation.operation))
         {
             params["expected_generation"] = json!(generation);
         }
@@ -590,15 +625,23 @@ impl Worker {
                 );
                 self.mutate(mutation, false).await;
             }
-            Pending::Mutate { mutation, .. } => self.emit(Action::Mutated {
-                session_id: mutation.session_id,
-                operation: mutation.operation,
-                title: result
+            Pending::Mutate { mutation, .. } => {
+                let revision = result.get("revision").and_then(Value::as_u64);
+                let title = result
                     .get("title")
                     .and_then(Value::as_str)
-                    .map(str::to_string),
-                revision: result.get("revision").and_then(Value::as_u64),
-            }),
+                    .map(str::to_string);
+                let (session_id, operation) = (mutation.session_id, mutation.operation);
+                self.emit(Action::Mutated {
+                    session_id,
+                    operation,
+                    title,
+                    revision,
+                });
+                if let Some((page, tag)) = mutation.reply {
+                    self.emit(fetched(page, tag, Ok(result)));
+                }
+            }
             Pending::Fetch { page, tag } => self.emit(fetched(page, tag, Ok(result))),
             Pending::EventsSince { session_id } => match protocol::replay(&result) {
                 Some(events) => self.emit(Action::Replayed { session_id, events }),
@@ -674,7 +717,10 @@ impl Worker {
             },
             Pending::Control { context } | Pending::Prompt { context, .. } => rpc_failed(context),
             Pending::Revision { mutation } | Pending::Mutate { mutation, .. } => {
-                rpc_failed(&format!("Could not {} the session", mutation.operation))
+                match mutation.reply {
+                    Some((page, tag)) => fetched(page, tag, Err(FetchError { status: 0, message })),
+                    None => rpc_failed(&format!("Could not {} the session", mutation.operation)),
+                }
             }
             Pending::Fetch { page, tag } => {
                 fetched(page, tag, Err(FetchError { status: 0, message }))

@@ -9,7 +9,7 @@
 //! back into the next frame's scroll-region height.
 
 use super::{pages, sidebar, ViewCtx};
-use crate::model::{AppState, Connection};
+use crate::model::{Action, AppState, Connection, Page};
 use crate::theme;
 use kernal_api::gfx::{Frame, TextRole};
 
@@ -47,10 +47,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     if rest > 0.0 {
         f.space(rest);
     }
-    footer(f, state);
+    footer(f, state, ctx);
 }
 
-fn footer(f: &mut Frame<'_>, state: &AppState) {
+fn footer(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let muted = theme::muted_small(state.theme);
     f.horizontal(|f| {
         match &state.connection {
@@ -64,11 +64,27 @@ fn footer(f: &mut Frame<'_>, state: &AppState) {
             Connection::Failed { .. } => f.status("Backend unavailable", TextRole::Danger),
         }
         let backend = &state.backend;
-        for text in [&backend.model, &backend.cwd] {
-            if !text.is_empty() {
-                f.styled_label("·", muted);
-                f.styled_label(text, muted);
+        if !backend.model.is_empty() {
+            f.styled_label("·", muted);
+            // The model label opens the picker.
+            let x = ctx.right_edge() - f.available_width();
+            let y = ctx.window.1 - super::PANEL_MARGIN - FOOTER_H;
+            ctx.hit(
+                "footer.model",
+                [
+                    x,
+                    y,
+                    super::widgets::button_width(f, &backend.model),
+                    super::ROW_H,
+                ],
+            );
+            if f.button(&backend.model) {
+                ctx.emit(Action::Navigate { page: Page::Models });
             }
+        }
+        if !backend.cwd.is_empty() {
+            f.styled_label("·", muted);
+            f.styled_label(&backend.cwd, muted);
         }
         if let Some(session) = state.active.as_ref().filter(|s| s.usage.context_max > 0) {
             f.styled_label("·", muted);

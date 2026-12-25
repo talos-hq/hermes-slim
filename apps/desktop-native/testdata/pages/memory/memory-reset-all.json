@@ -1,0 +1,16 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/memory/reset",
+  "body": {
+   "target": "all"
+  }
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "deleted": [
+   "MEMORY.md"
+  ]
+ }
+}

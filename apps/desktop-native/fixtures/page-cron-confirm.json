@@ -1,0 +1,305 @@
+{
+  "now": 1798160000.0,
+  "theme": "dark",
+  "profile": "",
+  "connection": {
+    "state": "ready"
+  },
+  "backend": {
+    "url": "ws://127.0.0.1:42521/api/ws",
+    "profile_id": "default",
+    "version": "0.22.6",
+    "model": "sonnet-4.5",
+    "provider": "anthropic",
+    "cwd": "~/dev/portal"
+  },
+  "page": "cron",
+  "sessions": [
+    {
+      "session_id": "local-0001",
+      "title": "Q4 launch plan for Portal",
+      "preview": "",
+      "last_active_at": 1798152800.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": true
+    },
+    {
+      "session_id": "local-0002",
+      "title": "Weekly investor update draft",
+      "preview": "",
+      "last_active_at": 1798073600.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": true
+    },
+    {
+      "session_id": "local-0003",
+      "title": "Summarize the onboarding funnel",
+      "preview": "",
+      "last_active_at": 1798159700.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0004",
+      "title": "Refactor billing webhooks to idempotent handlers",
+      "preview": "",
+      "last_active_at": 1798157660.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0005",
+      "title": "Draft reply to Acme renewal thread",
+      "preview": "",
+      "last_active_at": 1798156400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0006",
+      "title": "Compare Postgres vs. SQLite for the edge cache",
+      "preview": "",
+      "last_active_at": 1798149200.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0007",
+      "title": "Fix flaky checkout e2e test",
+      "preview": "",
+      "last_active_at": 1798142000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0008",
+      "title": "Plan a 3-day trip to Lisbon",
+      "preview": "",
+      "last_active_at": 1798052000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0009",
+      "title": "Write release notes for v2.14",
+      "preview": "",
+      "last_active_at": 1798016000.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0010",
+      "title": "Clean up stale feature flags",
+      "preview": "",
+      "last_active_at": 1797900800.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0011",
+      "title": "Research vector DB options",
+      "preview": "",
+      "last_active_at": 1797814400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0012",
+      "title": "Prep notes for design review",
+      "preview": "",
+      "last_active_at": 1797382400.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    },
+    {
+      "session_id": "local-0013",
+      "title": "",
+      "preview": "what does this stack trace mean?",
+      "last_active_at": 1797123200.0,
+      "message_count": 4,
+      "running": false,
+      "pinned": false
+    }
+  ],
+  "sessions_loaded": true,
+  "active": {
+    "session_id": "local-0003",
+    "title": "Summarize the onboarding funnel",
+    "model": "sonnet-4.5",
+    "cwd": "~/dev/portal",
+    "revision": 3,
+    "execution_generation": 2,
+    "replay_epoch": "fixture",
+    "last_seq": 41,
+    "running": false,
+    "items": [
+      {
+        "kind": "user",
+        "text": "Can you summarize where people drop off in the onboarding funnel this month?"
+      },
+      {
+        "kind": "assistant",
+        "text": "Let me look at the funnel events first."
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_1",
+        "name": "terminal",
+        "context": "python scripts/funnel.py --month 2026-12 --by step",
+        "status": "done",
+        "duration_s": 1.84
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_2",
+        "name": "read_file",
+        "context": "analytics/funnel_2026_12.csv",
+        "status": "done",
+        "duration_s": 0.02
+      },
+      {
+        "kind": "assistant",
+        "text": "Most of the loss happens before anyone sees the product:\n\n- Email verification is the biggest drop: 31% of sign-ups never click the link.\n- Workspace setup loses another 12%, mostly at the \"invite teammates\" step.\n- First project completion is healthy at 84% once someone gets that far.\n\nThe query I used:\n\n```sql\nSELECT step, COUNT(DISTINCT user_id) AS users\nFROM funnel_events\nWHERE month = '2026-12'\nGROUP BY step ORDER BY MIN(ts);\n```\n\nThe quickest win is letting people in before they verify. Want me to draft that as a spec?"
+      },
+      {
+        "kind": "user",
+        "text": "Yes, draft the spec and keep it under a page."
+      },
+      {
+        "kind": "tool",
+        "tool_id": "call_3",
+        "name": "write_file",
+        "context": "specs/verify-later.md",
+        "status": "done",
+        "duration_s": 0.31
+      },
+      {
+        "kind": "assistant",
+        "text": "Drafted specs/verify-later.md: problem, proposed change, nudges, and a 7-day activation metric."
+      }
+    ],
+    "usage": {
+      "total_tokens": 18234,
+      "context_used": 18234,
+      "context_max": 200000
+    }
+  },
+  "composer": "Looks good. Now open a PR\nand tag the growth team.",
+  "pages": {
+    "cron": {
+      "busy": [],
+      "confirm_delete": "506ea460a23c",
+      "flash": {
+        "text": "Hourly build check paused.",
+        "error": false
+      },
+      "form": {
+        "error": null,
+        "name": "",
+        "open": false,
+        "prompt": "",
+        "saving": false,
+        "schedule": ""
+      },
+      "jobs": {
+        "state": "ready",
+        "value": [
+          {
+            "deliver": "local",
+            "enabled": true,
+            "id": "506ea460a23c",
+            "last_error": "",
+            "last_run": "2026-12-24 18:21",
+            "last_status": "ok",
+            "name": "Morning brief",
+            "next_run": "2026-12-25 09:00",
+            "prompt": "Summarize my inbox and calendar for today. Lead with anything that needs a reply before noon.",
+            "running": false,
+            "schedule": "0 9 * * *",
+            "state": "scheduled"
+          },
+          {
+            "deliver": "local",
+            "enabled": false,
+            "id": "fd725c739864",
+            "last_error": "",
+            "last_run": "",
+            "last_status": "",
+            "name": "Hourly build check",
+            "next_run": "2026-12-24 19:21",
+            "prompt": "Check the build.",
+            "running": false,
+            "schedule": "every 60m",
+            "state": "paused"
+          },
+          {
+            "deliver": "local",
+            "enabled": true,
+            "id": "217ca0cbf700",
+            "last_error": "",
+            "last_run": "",
+            "last_status": "",
+            "name": "Weekly review",
+            "next_run": "2026-12-28 09:00",
+            "prompt": "Draft the weekly review from the notes.",
+            "running": false,
+            "schedule": "every monday 9am",
+            "state": "scheduled"
+          }
+        ]
+      },
+      "offset": 0,
+      "pending": [],
+      "profile": "default",
+      "runs": {
+        "state": "ready",
+        "value": [
+          {
+            "active": false,
+            "end_reason": "cron_complete",
+            "ended_at": 1798154603.6,
+            "id": "local-50ae3a35b3698c54e3c7cf61fcfb966ac5ba9207117d0aa065681aafbb1bbdb6",
+            "messages": 2,
+            "model": "mock-model",
+            "started_at": 1798154600.0,
+            "title": "Morning brief · Dec 24 18:21"
+          },
+          {
+            "active": false,
+            "end_reason": "cron_complete",
+            "ended_at": 1798072441.0,
+            "id": "local-2",
+            "messages": 6,
+            "model": "mock-model",
+            "started_at": 1798072400.0,
+            "title": "Morning brief · Dec 23 09:00"
+          },
+          {
+            "active": false,
+            "end_reason": "error",
+            "ended_at": 1797986128.0,
+            "id": "local-3",
+            "messages": 9,
+            "model": "mock-model",
+            "started_at": 1797986000.0,
+            "title": "Morning brief · Dec 22 09:00"
+          }
+        ]
+      },
+      "selected": "506ea460a23c",
+      "unavailable": false
+    }
+  }
+}

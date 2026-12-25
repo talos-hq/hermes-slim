@@ -85,4 +85,20 @@ The gateway command is `hermes` from `PATH`. Override it with `HERMES_DESKTOP_HE
 `clarify.choice.<index>`) to `[x, y, w, h]` in logical pixels. The facade reports no
 widget rectangles, so they are computed from the layout's known geometry
 (`hit_source: "estimated"`); an id is present only while its widget is drawn and enabled.
+`footer.model` (the model label, which opens the picker) is in the map too.
+
+Models and Settings controls have rectangles as well, derived from the layout cursor
+(`ViewCtx::mark`: the space left in a layout says where its cursor is), valid while the
+page is not scrolled and present only while the control is inside the visible region:
+`models.filter`, `models.refresh`, `models.row.<provider>.<model>`,
+`models.apply.session`, `models.apply.default`, `settings.save`,
+`settings.option.<key>.<option>`, `settings.key.open.<KEY>`, `settings.key.remove.<KEY>`
+and `settings.key.save`. A new page control gets one the same way: take a mark before
+and after the widget and call `hit_between` (in a row) or `hit_stacked` (a list row).
+Everything else in a page (toggles, text fields, the confirm card) has none yet: drive
+it with `--control` page events and assert on `state.pages.<page>`, for example
+`{"action":"page","page":"models","event":"ui","name":"select","value":{"provider":"custom","model":"m"}}`
+then `..."name":"apply","value":"session"` (or `"default"`); for Settings
+`"name":"edit","value":{"key":"approvals.mode","value":"smart"}` then `"name":"save"`,
+and `"name":"set_key"` / `"remove_key"` with `{"key":"OPENROUTER_API_KEY","value":"..."}`.
 SIGTERM closes the window and exits 0. Escape does nothing.

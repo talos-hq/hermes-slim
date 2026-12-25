@@ -64,6 +64,14 @@ pub enum Source {
         #[serde(default)]
         params: Value,
     },
+    /// A revision-fenced `session.mutate`; the worker supplies the fence and retries
+    /// once on a conflict. The answer is the mutation's result.
+    Mutate {
+        session_id: String,
+        operation: String,
+        #[serde(default)]
+        payload: Value,
+    },
 }
 
 /// One request a page makes. The answer comes back to `page` under `tag`.
@@ -125,6 +133,21 @@ pub struct PageEnv {
     pub connected: bool,
     /// The open chat session, if any (the model picker applies to it).
     pub session_id: Option<String>,
+    /// The gateway's id for the profile this window is attached to (its home path).
+    pub profile_id: String,
+}
+
+/// `text` as one URL path segment or query value (everything but unreserved bytes escaped).
+pub fn encode_segment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// What a page's `update` asks the app to do.
@@ -134,6 +157,8 @@ pub struct Out {
     pub notice: Option<Notice>,
     /// Leave the page for this one (e.g. back to Chat after picking a model).
     pub navigate: Option<Page>,
+    /// The model the footer should show from now on (a switch the page just made).
+    pub model: Option<String>,
 }
 
 // The page toolkit: pages are being built in parallel, so not every helper has a
@@ -168,6 +193,26 @@ impl Out {
     pub fn rpc(&mut self, page: Page, tag: &str, method: &str, params: Value) {
         let method = method.to_string();
         self.fetch(page, tag, Source::Rpc { method, params });
+    }
+
+    pub fn mutate(
+        &mut self,
+        page: Page,
+        tag: &str,
+        session_id: &str,
+        operation: &str,
+        payload: Value,
+    ) {
+        let (session_id, operation) = (session_id.to_string(), operation.to_string());
+        self.fetch(
+            page,
+            tag,
+            Source::Mutate {
+                session_id,
+                operation,
+                payload,
+            },
+        );
     }
 
     pub fn notice(&mut self, text: impl Into<String>, error: bool) {

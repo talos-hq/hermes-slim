@@ -38,10 +38,11 @@ def layer_probe(_options) -> dict:
 
 
 def layer_clickthrough(options) -> dict:
-    args = SimpleNamespace(only=[], no_build=True, profile=options.profile, slow_interval=0.25)
+    args = SimpleNamespace(only=[], no_build=True, profile=options.profile, slow_interval=0.25,
+                           serial=options.serial)
     passed, outcomes, timings = clickthrough.run(args)
-    rows = [("click:setup", "ok", round(timings["xvfb+backend_start"] + timings.get("app_window", 0), 2),
-             "Xvfb + backend + app window")]
+    rows = [(f"click:setup[{group}]", "ok", timing["setup"], f"Xvfb + backend + app window; group total {timing['total']}s")
+            for group, timing in timings["groups"].items()]
     rows += [(f"click:{o.name}", o.status, o.seconds, o.detail) for o in outcomes]
     return {"ok": passed, "rows": rows, "note": timings["artifacts"]}
 

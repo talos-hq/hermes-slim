@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/definitely/not/here",
+  "body": null
+ },
+ "status": 404,
+ "body": {
+  "detail": "No such API endpoint: /api/definitely/not/here"
+ }
+}
