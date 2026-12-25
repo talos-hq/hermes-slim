@@ -1,0 +1,13 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/gateway/restart",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "pid": 515733,
+  "name": "gateway-restart"
+ }
+}

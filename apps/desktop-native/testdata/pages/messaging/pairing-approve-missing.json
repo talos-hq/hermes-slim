@@ -1,0 +1,14 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/pairing/approve",
+  "body": {
+   "platform": "telegram",
+   "request_id": "pr_doesnotexist"
+  }
+ },
+ "status": 404,
+ "body": {
+  "detail": "Pairing request or code not found or expired for platform 'telegram'."
+ }
+}

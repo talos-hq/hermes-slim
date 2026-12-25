@@ -1,0 +1,19 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/pairing/approve",
+  "body": {
+   "platform": "telegram",
+   "request_id": "3de6a3e5b937631b",
+   "code": ""
+  }
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "user": {
+   "user_id": "424242",
+   "user_name": "Alice Example"
+  }
+ }
+}
