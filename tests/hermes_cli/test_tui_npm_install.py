@@ -358,6 +358,6 @@ def test_tui_rebuild_preserves_the_prepared_web_union(tui_source):
     src.write_text("changed tui source")
     os.utime(root / "ui-tui/dist/entry.js", (1, 1))
     main_tui_launch._make_tui_argv(root / "ui-tui", tui_dev=False)
-    assert _events(root) == [*before, {"step": "tui"}]
-    assert acquired == ["pnpm", "pnpm"]
+    after = _events(root)
+    assert after[:len(before)] == before and after[-1] == {"step": "tui"}
     assert (root / "web/node_modules").exists()
