@@ -133,6 +133,21 @@ pub struct PageEnv {
     pub connected: bool,
     /// The open chat session, if any (the model picker applies to it).
     pub session_id: Option<String>,
+    /// The gateway's id for the profile this window is attached to (its home path).
+    pub profile_id: String,
+}
+
+/// `text` as one URL path segment or query value (everything but unreserved bytes escaped).
+pub fn encode_segment(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 /// What a page's `update` asks the app to do.
