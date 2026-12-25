@@ -34,6 +34,7 @@ import x11
 
 NAV_PAGES = ("settings", "models", "capabilities", "cron", "profiles", "messaging", "memory", "logs")
 STEP_TIMEOUT = 30
+CLICK_SETTLE = 0.12
 
 
 class ScenarioFailed(AssertionError):
@@ -59,7 +60,7 @@ class App:
         self.log_path = artifacts / "app.log"
         self.display = x11.Display(server.display)
         self.process: subprocess.Popen | None = None
-        self.window: x11.Window | None = None
+        self.window = x11.Window(0, 0, 0, *common.SIZE)  # replaced by the real one in start()
         self._last_dump: dict = {}
 
     def start(self) -> None:
@@ -128,8 +129,20 @@ class App:
         return self.wait(f"widget {widget!r} on screen", lambda dump: dump["hit"].get(widget), timeout)
 
     def click(self, widget: str, timeout: float = STEP_TIMEOUT) -> None:
+        """Click the middle of a widget, then give the app frames to act on it.
+
+        egui hit-tests once per frame at the latest pointer position, so a click and the next
+        pointer move landing in one frame are attributed to the wrong widget. No person is that
+        fast; scenarios also confirm each click's effect in the model before the next input.
+        """
         x, y, width, height = self.rect(widget, timeout)
-        self.display.click(self.window.x + round(x + width / 2), self.window.y + round(y + height / 2))
+        self.display.click(self.window.x + round(x + width / 2), self.window.y + round(y + height / 2), hold=0.05)
+        time.sleep(CLICK_SETTLE)
+
+    def new_session(self) -> None:
+        self.click("sidebar.new_session")
+        self.wait("the empty new-session screen after clicking New session",
+                  lambda dump: dump["state"]["page"] == "chat" and dump["state"]["active"] is None, 10)
 
     def submit(self, text: str) -> None:
         """Focus the composer by clicking it, type ``text`` key by key, press Enter."""
@@ -184,7 +197,7 @@ def boot(app: App, ctx: dict) -> None:
 
 def hello(app: App, ctx: dict) -> None:
     """(b) New session -> type "hello" -> Enter -> the mock reply appears"""
-    app.click("sidebar.new_session")
+    app.new_session()
     app.submit("hello")
     app.wait("the mock reply in the transcript",
              lambda dump: mock_llm.DEFAULT_REPLY in assistant_text(dump) and idle(dump))
@@ -235,7 +248,7 @@ def switch(app: App, ctx: dict) -> None:
     first = ctx.get("first_session") or app.state()["active"]["session_id"]
     app.wait("the first session in the sidebar",
              lambda dump: any(row["session_id"] == first for row in dump["state"]["sessions"]))
-    app.click("sidebar.new_session")
+    app.new_session()
     app.submit("second session says hello")
     second = app.wait("a second session with its reply", lambda dump: (
         dump["state"]["active"]["session_id"] != first and mock_llm.DEFAULT_REPLY in assistant_text(dump)

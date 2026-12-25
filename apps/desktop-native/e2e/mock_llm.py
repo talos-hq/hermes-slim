@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import cast
 
 DEFAULT_REPLY = "Hello from the mock inference server! The full boot chain is working."
 MODEL_ID = "mock-model"
@@ -118,11 +119,14 @@ def wire_tool_calls(calls: list, turn: int, streaming: bool) -> list:
 
 class MockHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    server: MockServer
 
-    def log_message(self, fmt, *args):  # quiet by default; --verbose logs to stderr
-        if self.server.verbose:
-            sys.stderr.write("[mock-llm] " + fmt % args + "\n")
+    @property
+    def mock(self) -> MockServer:
+        return cast(MockServer, self.server)
+
+    def log_message(self, format, *args):  # quiet by default; --verbose logs to stderr
+        if self.mock.verbose:
+            sys.stderr.write("[mock-llm] " + format % args + "\n")
 
     def _json(self, status: int, payload: dict) -> None:
         body = json.dumps(payload).encode()
@@ -137,10 +141,10 @@ class MockHandler(BaseHTTPRequestHandler):
         if path == "/v1/models":
             self._json(200, {"object": "list", "data": [
                 {"id": model, "object": "model", "created": 0, "owned_by": "mock"}
-                for model in self.server.models]})
+                for model in self.mock.models]})
         elif path == "/__mock/requests":
-            with self.server.lock:
-                self._json(200, {"requests": list(self.server.requests)})
+            with self.mock.lock:
+                self._json(200, {"requests": list(self.mock.requests)})
         else:
             self._json(404, {"error": {"message": f"mock: no route {path}", "type": "not_found"}})
 
@@ -154,15 +158,18 @@ class MockHandler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except ValueError:
             body = {}
-        messages = body.get("messages") if isinstance(body.get("messages"), list) else []
+        if not isinstance(body, dict):
+            body = {}
+        listed = body.get("messages")
+        messages = listed if isinstance(listed, list) else []
         model = body.get("model") or MODEL_ID
         streaming = body.get("stream") is True
         reply = plan(messages)
         users = [message_text(m) for m in messages if isinstance(m, dict) and m.get("role") == "user"]
-        with self.server.lock:
-            self.server.turn += 1
-            turn = self.server.turn
-            self.server.requests.append({
+        with self.mock.lock:
+            self.mock.turn += 1
+            turn = self.mock.turn
+            self.mock.requests.append({
                 "turn": turn, "model": model, "stream": streaming,
                 "prompt": users[-1] if users else None,
                 "tools": sorted(t.get("function", {}).get("name", "") for t in body.get("tools") or []
@@ -201,7 +208,7 @@ class MockHandler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {json.dumps(payload)}\n\n".encode())
             self.wfile.flush()
 
-        interval = self.server.slow_interval if reply["slow"] else self.server.word_interval
+        interval = self.mock.slow_interval if reply["slow"] else self.mock.word_interval
         try:
             chunk({"role": "assistant", "content": ""})
             # Split keeping whitespace attached so newlines in markdown survive verbatim.
@@ -217,8 +224,8 @@ class MockHandler(BaseHTTPRequestHandler):
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
             # The gateway hung up mid-stream: that is the interrupt path working.
-            with self.server.lock:
-                self.server.requests[-1 if self.server.requests[-1]["turn"] == turn else 0]["aborted"] = True
+            with self.mock.lock:
+                self.mock.requests[-1 if self.mock.requests[-1]["turn"] == turn else 0]["aborted"] = True
 
 
 def _pieces(text: str) -> list:

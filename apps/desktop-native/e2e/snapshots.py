@@ -96,6 +96,8 @@ def decode_png(path: Path) -> tuple:
         elif kind == b"IDAT":
             idat.append(body)
         offset += 12 + length
+    if header is None:
+        raise common.E2EError(f"{path}: PNG without IHDR")
     width, height, depth, colour, _compression, _filter, interlace = header
     if depth != 8 or colour not in (2, 6) or interlace:
         raise common.E2EError(f"{path}: unsupported PNG (depth {depth}, colour type {colour}, interlace {interlace})")
