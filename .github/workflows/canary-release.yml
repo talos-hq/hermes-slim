@@ -2,24 +2,22 @@ name: Canary Release
 
 # Automatic canaries are daily: the schedule caps new tags at one per 24h.
 # With no new commits, release.py resumes an existing unpublished canary until
-# its protected head is live; only a published canary makes a quiet day a no-op.
+# its GitHub prerelease is public; only a published canary makes a quiet day a no-op.
 # workflow_dispatch fires one on demand at any time.
 #
-# The canary tag is canary.<YYYYMMDDTHHMMSSZ>-v<stable>; the version it publishes
+# The canary tag is canary.<YYYYMMDDTHHMMSSZ>-v<stable>; the version it names
 # is the stable plus build metadata (<stable>+canary.<stamp>), so it compares
-# equal to the stable and only the protected R2 canary head moves subscribers. A dispatch queued behind a
-# running canary has conclusion=cancelled if a newer one supersedes it; only
-# conclusion=failure is a canary failure signal.
+# equal to the stable. A dispatch queued behind a running canary has
+# conclusion=cancelled if a newer one supersedes it; only conclusion=failure is
+# a canary failure signal.
 #
 # The canary build itself is a Stable Release run (stable-release.yml) on the
 # canary tag: the exact job graph a stable release runs, with every lane on
-# (Termux included; scripts/releases/lanes.py CANARY) except
-# the signed-package upgrade arms -- the canary app cannot upgrade a stable
-# install; install-e2e tests old stable -> this commit -- so the two never drift.
-# It differs only in where it publishes (the canary channels, never the Store or a
-# stable head) and in what gates publication: the scheduled canary publishes once
-# its candidate is built and smoked (--no-require-green) and every other suite
-# reports in the same run; a manual dispatch waits for every suite unless told not to.
+# (scripts/releases/lanes.py CANARY), so the two never drift. It differs only in
+# where it publishes (the :canary Docker aliases and a GitHub prerelease, never a
+# stable alias) and in what gates publication: the scheduled canary publishes once
+# its image is pushed (--no-require-green) and every other suite reports in the
+# same run; a manual dispatch waits for every suite unless told not to.
 
 on:
   schedule:
@@ -74,14 +72,6 @@ jobs:
     # runs in its own workflow run, so this does not wait on it — the
     # window is 14 days, far wider than any build.
     if: always() && needs.tag.result != 'cancelled' && needs.tag.result != 'skipped'
-    # Job-level so the R2 prune step can gate on `env` (a step `if` cannot
-    # read `secrets`): an unprovisioned release-signing environment skips
-    # the R2 prune instead of failing the canary run.
-    env:
-      CLOUDFLARE_R2_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_R2_ACCOUNT_ID }}
-      CLOUDFLARE_R2_ACCESS_KEY_ID: ${{ secrets.CLOUDFLARE_R2_ACCESS_KEY_ID }}
-      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${{ secrets.CLOUDFLARE_R2_SECRET_ACCESS_KEY }}
-      CLOUDFLARE_R2_BUCKET: ${{ vars.CLOUDFLARE_R2_BUCKET }}
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a  # v1
         with:
@@ -91,10 +81,3 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release.py --prune-canaries --publish --remote origin
-      - uses: ./.github/actions/setup-pm
-        if: env.CLOUDFLARE_R2_ACCOUNT_ID != ''
-        with:
-          cache-python: false
-      - name: Prune R2 canary objects
-        if: env.CLOUDFLARE_R2_ACCOUNT_ID != ''
-        run: python -m scripts.ci.python_packages ruamel.yaml==0.18.17 -- -m scripts.releases.r2 prune-canaries --keep-days 14
