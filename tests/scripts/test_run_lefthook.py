@@ -213,9 +213,9 @@ def test_commit_no_job_matches_sets_up_no_environment(checkout: Path, tmp_path: 
 
 
 def test_root_job_in_a_linked_worktree_finds_the_checkouts_hook_just(checkout: Path, tmp_path: Path):
-    """A `root: apps/desktop/` job committed from a linked worktree resolves `{just}` at the
+    """A `root: apps/shared/` job committed from a linked worktree resolves `{just}` at the
     worktree root. Git exports GIT_DIR to hooks there, and with it set `--show-toplevel`
-    answers the job's cwd, so the job died on `apps/desktop/scripts/hook-just`."""
+    answers the job's cwd, so the job died on `apps/shared/scripts/hook-just`."""
     pinned, env = _install_hooks(checkout, tmp_path)
     native = _native_lefthook(checkout)
     native.parent.mkdir(parents=True)
@@ -227,9 +227,9 @@ def test_root_job_in_a_linked_worktree_finds_the_checkouts_hook_just(checkout: P
     linked = tmp_path / "linked"
     subprocess.run([*GIT, "worktree", "add", "-q", "--detach", str(linked)], cwd=checkout, env=env, check=True,
                    timeout=60)
-    (linked / "apps" / "desktop").mkdir(parents=True)
+    (linked / "apps" / "shared").mkdir(parents=True)
 
-    commit = _commit(linked, env, "apps/desktop/a.ts")
+    commit = _commit(linked, env, "apps/shared/a.ts")
 
     assert commit.returncode == 0, commit.stdout + commit.stderr
-    assert received.read_text(encoding="utf-8").split() == [posix(linked / "apps" / "desktop"), "oxlint", "./a.ts"]
+    assert received.read_text(encoding="utf-8").split() == [posix(linked / "apps" / "shared"), "oxlint", "./a.ts"]

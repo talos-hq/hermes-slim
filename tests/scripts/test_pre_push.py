@@ -59,8 +59,8 @@ def test_plan_checks_handles_dependents_deletions_and_package_owned_typecheck(tm
         "pkg/mod.py",
         "apps/shared/src/format.ts",
         "ui-tui/packages/hermes-ink/src/box.ts",
-        "apps/desktop/src/app.tsx",
-        "apps/desktop/scripts/helper.mjs",
+        "web/src/app.tsx",
+        "web/scripts/helper.mjs",
         "scripts/ci/oxlint-check.mjs",
         "scripts/check_no_tmp_literals.py",
         "scripts/check",
@@ -70,7 +70,7 @@ def test_plan_checks_handles_dependents_deletions_and_package_owned_typecheck(tm
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text("", encoding="utf-8")
 
-    # Editing apps/shared expands typecheck to dependent workspaces (desktop, web, ui-tui)
+    # Editing apps/shared expands typecheck to dependent workspaces (web, ui-tui)
     # via package-owned `pnpm --dir <ws> run typecheck`, while oxlint stays scoped to shared.
     shared_jobs, shared_notes = pre_push.plan_checks(
         repo, ["apps/shared/src/format.ts"], "base", "head", ruff_cmd=["ruff"], has_js_tools=True
@@ -78,18 +78,18 @@ def test_plan_checks_handles_dependents_deletions_and_package_owned_typecheck(tm
     shared_labels = [j.label for j in shared_jobs]
     assert not shared_notes
     assert "oxlint (shared, 1 file(s))" in shared_labels
-    assert not any(label.startswith("oxlint (desktop") or label.startswith("oxlint (web") for label in shared_labels)
-    for ws in ("shared", "desktop", "web", "ui-tui"):
+    assert not any(label.startswith("oxlint (web") or label.startswith("oxlint (web") for label in shared_labels)
+    for ws in ("shared", "web", "ui-tui"):
         assert f"typecheck ({ws})" in shared_labels
-    tc_job = next(j for j in shared_jobs if j.label == "typecheck (desktop)")
-    assert tc_job.argv == ("pnpm", "--dir", "apps/desktop", "run", "typecheck")
+    tc_job = next(j for j in shared_jobs if j.label == "typecheck (web)")
+    assert tc_job.argv == ("pnpm", "--dir", "web", "run", "typecheck")
 
     # Deleting a TS module (path absent on disk) still triggers workspace typecheck, not 0 checks.
     del_jobs, _ = pre_push.plan_checks(
-        repo, ["apps/desktop/src/deleted.ts"], "base", "head", ruff_cmd=["ruff"], has_js_tools=True
+        repo, ["web/src/deleted.ts"], "base", "head", ruff_cmd=["ruff"], has_js_tools=True
     )
     del_labels = [j.label for j in del_jobs]
-    assert "typecheck (desktop)" in del_labels
+    assert "typecheck (web)" in del_labels
     assert not any(label.startswith("oxlint (") for label in del_labels)
 
     # no-tmp delegates to --base (preserving exclusions and _BASELINE) and profile-archives is not disk-walked.
@@ -215,20 +215,20 @@ def test_snapshot_fallback_runs_js_lane_isolated_from_dirty_or_other_checkout(tm
     (repo / "scripts/check").write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n", encoding="utf-8")
     (repo / "apps/shared/src").mkdir(parents=True)
     (repo / "apps/shared/src/ok.ts").write_text("export const x: number = 1;\n", encoding="utf-8")
-    (repo / "apps/desktop/src").mkdir(parents=True)
-    (repo / "apps/desktop/src/app.ts").write_text("export const a: number = 1;\n", encoding="utf-8")
+    (repo / "web/src").mkdir(parents=True)
+    (repo / "web/src/app.ts").write_text("export const a: number = 1;\n", encoding="utf-8")
     _git(repo, "add", "--all")
     _git(repo, "commit", "-q", "-m", "base with workspaces")
     base_sha = _git(repo, "rev-parse", "HEAD")
     _git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
 
-    # Create mock node_modules with a workspace symlink apps/desktop/node_modules/@hermes/shared -> apps/shared.
+    # Create mock node_modules with a workspace symlink web/node_modules/@hermes/shared -> apps/shared.
     (repo / "node_modules/oxlint/bin").mkdir(parents=True)
     (repo / "node_modules/oxlint/bin/oxlint").write_text("", encoding="utf-8")
-    (repo / "apps/desktop/node_modules/@hermes").mkdir(parents=True)
+    (repo / "web/node_modules/@hermes").mkdir(parents=True)
     pre_push._symlink_path(
         repo / "apps/shared",
-        repo / "apps/desktop/node_modules/@hermes/shared",
+        repo / "web/node_modules/@hermes/shared",
         is_dir=True,
     )
     (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
@@ -237,9 +237,9 @@ def test_snapshot_fallback_runs_js_lane_isolated_from_dirty_or_other_checkout(tm
     base_sha = _git(repo, "rev-parse", "HEAD")
     _git(repo, "update-ref", "refs/remotes/origin/main", base_sha)
 
-    # Commit a TS change in apps/desktop on a feature branch.
+    # Commit a TS change in web on a feature branch.
     _git(repo, "checkout", "-q", "-b", "feat-ts")
-    (repo / "apps/desktop/src/app.ts").write_text("export const a: number = 'bad';\n", encoding="utf-8")
+    (repo / "web/src/app.ts").write_text("export const a: number = 'bad';\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "ts change")
     feat_sha = _git(repo, "rev-parse", "HEAD")
 
@@ -252,16 +252,16 @@ def test_snapshot_fallback_runs_js_lane_isolated_from_dirty_or_other_checkout(tm
     def fake_execute(jobs, *, dry_run=False, env=None, t_start=None):
         del dry_run, env, t_start
         for job in jobs:
-            snap_root = job.cwd if job.label.startswith("typecheck") else job.cwd.parents[1]
+            snap_root = job.cwd if job.label.startswith("typecheck") else job.cwd.parent
             untracked_visible = (snap_root / "untracked_noise.txt").exists()
-            shared_link = (snap_root / "apps/desktop/node_modules/@hermes/shared").resolve()
+            shared_link = (snap_root / "web/node_modules/@hermes/shared").resolve()
             observed.append((job.label, snap_root, untracked_visible, shared_link))
         return 1  # Simulate TS2322 failure
 
     monkeypatch.setattr(pre_push, "_execute_jobs", fake_execute)
     monkeypatch.setattr("sys.stdin", io.StringIO(f"refs/heads/feat-ts {feat_sha} refs/heads/feat-ts {base_sha}\n"))
     assert pre_push.main(["--repo", str(repo), "--from-stdin"]) == 1
-    assert any(label == "typecheck (desktop)" for label, _, _, _ in observed)
+    assert any(label == "typecheck (web)" for label, _, _, _ in observed)
     for _label, snap_root, untracked_visible, shared_link in observed:
         assert snap_root != repo.resolve()
         assert not untracked_visible
@@ -273,14 +273,14 @@ def test_snapshot_fallback_runs_js_lane_isolated_from_dirty_or_other_checkout(tm
     observed.clear()
     monkeypatch.setattr("sys.stdin", io.StringIO(f"refs/heads/feat-ts {feat_sha} refs/heads/feat-ts {base_sha}\n"))
     assert pre_push.main(["--repo", str(repo), "--from-stdin"]) == 1
-    assert any(label == "typecheck (desktop)" for label, _, _, _ in observed)
+    assert any(label == "typecheck (web)" for label, _, _, _ in observed)
 
     # Windows directory junctions (where is_symlink() is False) must also redirect into the snapshot.
     snap = tmp_path / "junction-snap"
     (snap / "apps/shared").mkdir(parents=True)
-    (snap / "apps/desktop/node_modules/@hermes").mkdir(parents=True)
-    dest = snap / "apps/desktop/node_modules/@hermes/shared"
-    entry = repo / "apps/desktop/node_modules/@hermes/shared"
+    (snap / "web/node_modules/@hermes").mkdir(parents=True)
+    dest = snap / "web/node_modules/@hermes/shared"
+    entry = repo / "web/node_modules/@hermes/shared"
     monkeypatch.setattr(Path, "is_symlink", lambda _self: False)
     monkeypatch.setattr(pre_push, "is_junction", lambda p: p == entry)
     pre_push._mirror_nm_entry(
@@ -308,9 +308,6 @@ def test_guards_reuse_real_selectors_for_extensionless_shebangs_and_suffix_docke
     # Suffix-style docker/demo.Dockerfile must select dockerfile-downloads and fail on streamed download.
     guards = pre_push._select_fast_guards(["docker/demo.Dockerfile"])
     assert "dockerfile-downloads" in guards
-    # Desktop TSX/DESIGN.md changes must also select desktop-design-tokens.
-    assert "desktop-design-tokens" in pre_push._select_fast_guards(["apps/desktop/src/App.tsx"])
-    assert "desktop-design-tokens" in pre_push._select_fast_guards(["apps/desktop/DESIGN.md"])
 
     (repo / "bin/helper").write_text("#!/usr/bin/env bash\necho hi\n", encoding="utf-8")
     (repo / "docker").mkdir()
@@ -334,8 +331,8 @@ def test_guards_reuse_real_selectors_for_extensionless_shebangs_and_suffix_docke
 
 def test_rename_sources_and_mts_cts_select_workspaces(tmp_path):
     repo = _init_repo(tmp_path)
-    (repo / "apps/bootstrap-installer/src").mkdir(parents=True)
-    (repo / "apps/bootstrap-installer/src/mod.ts").write_text("export const v = 1;\n", encoding="utf-8")
+    (repo / "tests-js/src").mkdir(parents=True)
+    (repo / "tests-js/src/mod.ts").write_text("export const v = 1;\n", encoding="utf-8")
     (repo / "node_modules/oxlint/bin").mkdir(parents=True)
     (repo / "node_modules/oxlint/bin/oxlint").write_text("", encoding="utf-8")
     (repo / ".gitignore").write_text("node_modules/\n", encoding="utf-8")
@@ -343,33 +340,33 @@ def test_rename_sources_and_mts_cts_select_workspaces(tmp_path):
     _git(repo, "commit", "-q", "-m", "base installer module")
     base = _git(repo, "rev-parse", "HEAD")
 
-    # Pure R100 move out of apps/bootstrap-installer must still trigger bootstrap-installer typecheck.
+    # Pure R100 move out of tests-js must still trigger tests-js typecheck.
     (repo / "other").mkdir()
-    _git(repo, "mv", "apps/bootstrap-installer/src/mod.ts", "other/mod.ts")
-    _git(repo, "commit", "-q", "-m", "R100 move out of bootstrap-installer")
+    _git(repo, "mv", "tests-js/src/mod.ts", "other/mod.ts")
+    _git(repo, "commit", "-q", "-m", "R100 move out of tests-js")
     changed = pre_push._changed_files(repo, base, "HEAD")
-    assert "apps/bootstrap-installer/src/mod.ts" in changed
+    assert "tests-js/src/mod.ts" in changed
     assert "other/mod.ts" in changed
     jobs, _ = pre_push.plan_checks(repo, changed, base, "HEAD", ruff_cmd=["ruff"], has_js_tools=True)
     labels = [j.label for j in jobs]
-    assert "typecheck (bootstrap-installer)" in labels
-    assert not any(label.startswith("oxlint (bootstrap-installer") for label in labels)
+    assert "typecheck (tests-js)" in labels
+    assert not any(label.startswith("oxlint (tests-js") for label in labels)
 
     # .mts and .cts files must trigger both oxlint and typecheck (and health).
-    (repo / "apps/bootstrap-installer/src/helper.mts").write_text("export const m: number = 1;\n", encoding="utf-8")
-    (repo / "apps/bootstrap-installer/src/cfg.cts").write_text("export const c: number = 2;\n", encoding="utf-8")
+    (repo / "tests-js/src/helper.mts").write_text("export const m: number = 1;\n", encoding="utf-8")
+    (repo / "tests-js/src/cfg.cts").write_text("export const c: number = 2;\n", encoding="utf-8")
     mts_jobs, _ = pre_push.plan_checks(
         repo,
-        ["apps/bootstrap-installer/src/helper.mts", "apps/bootstrap-installer/src/cfg.cts"],
+        ["tests-js/src/helper.mts", "tests-js/src/cfg.cts"],
         base,
         "HEAD",
         ruff_cmd=["ruff"],
         has_js_tools=True,
     )
     mts_labels = [j.label for j in mts_jobs]
-    assert "oxlint (bootstrap-installer, 2 file(s))" in mts_labels
-    assert "typecheck (bootstrap-installer)" in mts_labels
-    assert "health" in pre_push._select_fast_guards(["apps/bootstrap-installer/src/helper.mts"])
+    assert "oxlint (tests-js, 2 file(s))" in mts_labels
+    assert "typecheck (tests-js)" in mts_labels
+    assert "health" in pre_push._select_fast_guards(["tests-js/src/helper.mts"])
 
 
 def test_empty_stdin_does_nothing_and_head_other_uses_snapshot(tmp_path, monkeypatch):
@@ -400,23 +397,6 @@ def test_empty_stdin_does_nothing_and_head_other_uses_snapshot(tmp_path, monkeyp
 
     # Combining --files with --head != HEAD must be rejected cleanly (exit 2).
     assert pre_push.main(["--repo", str(repo), "--base", base, "--head", clean_sha, "--files", "pkg/a.py"]) == 2
-
-
-def test_desktop_design_tokens_skips_gitignored_files(tmp_path):
-    from scripts import check_desktop_design_tokens as ddt
-
-    repo = _init_repo(tmp_path)
-    (repo / ".gitignore").write_text("apps/desktop/src/tmp/\n", encoding="utf-8")
-    (repo / "apps/desktop/src/tmp").mkdir(parents=True)
-    (repo / "apps/desktop/src/tmp/scratch.ts").write_text(
-        'export const bad = "var(--portal-missing-token)";\n', encoding="utf-8"
-    )
-    (repo / "apps/desktop/src/ok.ts").write_text("export const ok = 1;\n", encoding="utf-8")
-    _git(repo, "add", ".gitignore", "apps/desktop/src/ok.ts")
-    _git(repo, "commit", "-q", "-m", "track ok.ts and ignore tmp/")
-
-    _, refs = ddt.references(repo / "apps/desktop/src")
-    assert "--portal-missing-token" not in refs
 
 
 def test_fast_path_catches_windows_footgun_and_detached_spawn(tmp_path, capsys):
@@ -524,10 +504,10 @@ def test_untracked_files_keep_python_push_fast_but_snapshot_js_push(tmp_path, mo
     (repo / "scripts/ci").mkdir(parents=True, exist_ok=True)
     shutil.copy2(REPO / "scripts/ci/check_blob_size.py", repo / "scripts/ci/check_blob_size.py")
     (repo / "scripts/check").write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n", encoding="utf-8")
-    (repo / "apps/desktop/src").mkdir(parents=True)
-    (repo / "apps/desktop/src/app.ts").write_text("export const v: number = 1;\n", encoding="utf-8")
+    (repo / "web/src").mkdir(parents=True)
+    (repo / "web/src/app.ts").write_text("export const v: number = 1;\n", encoding="utf-8")
     _git(repo, "add", "--all")
-    _git(repo, "commit", "-q", "-m", "base with check and desktop")
+    _git(repo, "commit", "-q", "-m", "base with check and web")
     base_sha = _git(repo, "rev-parse", "HEAD")
 
     snapped: list[str] = []
@@ -563,10 +543,10 @@ def test_untracked_files_keep_python_push_fast_but_snapshot_js_push(tmp_path, mo
     snapped.clear()
     (repo / "NOTES.txt").unlink()
     (repo / "scratch_dump.bin").unlink()
-    (repo / "apps/desktop/src/app.ts").write_text("export const v: number = 2;\n", encoding="utf-8")
+    (repo / "web/src/app.ts").write_text("export const v: number = 2;\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "ts change")
     js_sha = _git(repo, "rev-parse", "HEAD")
-    (repo / "apps/desktop/src/scratch.ts").write_text("export const s = 1;\n", encoding="utf-8")
+    (repo / "web/src/scratch.ts").write_text("export const s = 1;\n", encoding="utf-8")
     monkeypatch.setattr("sys.stdin", io.StringIO(f"refs/heads/main {js_sha} refs/heads/main {pyproj_sha}\n"))
     assert pre_push.main(["--repo", str(repo), "--from-stdin"]) == 0
     assert snapped == [js_sha]

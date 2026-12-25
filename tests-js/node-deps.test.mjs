@@ -105,20 +105,6 @@ test('one locked preparation retains the requested union without provisioning de
   expect(createRequire(join(source, 'web/package.json'))('web-only')).toBe('web-only')
 }, 30000)
 
-test('electron: false installs Desktop without preparing its Electron binary', () => {
-  const { env, source } = fixture()
-  json(join(source, 'vendor/electron/package.json'), { name: 'electron', version: '1.0.0' })
-  json(join(source, 'apps/desktop/package.json'), {
-    devDependencies: { electron: 'file:../../vendor/electron' },
-    name: 'desktop',
-    version: '1.0.0'
-  })
-  execFileSync(pnpmCommand(), ['install', '--lockfile-only'], { cwd: source, env, stdio: 'pipe' })
-  expect(() => prepareNodeDependencies({ env, source, workspaces: ['apps/desktop'] })).toThrow(/lock-pinned/)
-  prepareNodeDependencies({ electron: false, env, source, workspaces: ['apps/desktop'] })
-  expect(existsSync(join(source, 'apps/desktop/node_modules/electron/package.json'))).toBe(true)
-}, 30000)
-
 test('web-only selection excludes siblings and rejects stale locks without rewriting them', () => {
   const { env, source } = fixture()
   rmSync(join(source, 'apps/desktop'), { recursive: true })

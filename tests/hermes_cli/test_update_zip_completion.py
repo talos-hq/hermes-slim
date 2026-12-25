@@ -46,8 +46,8 @@ def zip_update(tmp_path, monkeypatch, isolated_source_completion):
     root.mkdir()
     (root / "pyproject.toml").write_text('[project]\nversion="1.0"\n', encoding="utf-8")
     (root / "payload.txt").write_text("old", encoding="utf-8")
-    for name in ("tools/code.py", "apps/desktop/source.js", "apps/desktop/release/Hermes.exe",
-                 "venv/keep", "node_modules/keep", ".env"):
+    for name in ("tools/code.py", "apps/desktop-native/src/main.rs",
+                 "apps/desktop-native/target/release/hermes-desktop", "venv/keep", "node_modules/keep", ".env"):
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("retained", encoding="utf-8")
@@ -55,7 +55,7 @@ def zip_update(tmp_path, monkeypatch, isolated_source_completion):
     with zipfile.ZipFile(archive, "w") as out:
         out.writestr("hermes-agent-main/pyproject.toml", '[project]\nversion="2.0"\n')
         out.writestr("hermes-agent-main/payload.txt", "new")
-        for name in ("new-entry/data", "tools/code.py", "apps/desktop/source.js",
+        for name in ("new-entry/data", "tools/code.py", "apps/desktop-native/src/main.rs",
                      "venv/keep", "node_modules/keep", ".env"):
             out.writestr("hermes-agent-main/" + name, "new")
         out.comment = b"8192da90e0afb20010a1c2f5da83db305d05ac5a"  # git archive's commit identity
@@ -147,9 +147,9 @@ def test_zip_command_migrates_profiles_recovers_snapshot_and_verifies_fleet(
     assert b"EXAMPLE_TOKEN" not in (state.sibling / ".env").read_bytes()
     assert json.loads(state.jobs.read_text()) == state.original_jobs
     assert (state.root / "payload.txt").read_text() == "new"
-    for name in ("tools/code.py", "apps/desktop/source.js", "new-entry/data"):
+    for name in ("tools/code.py", "apps/desktop-native/src/main.rs", "new-entry/data"):
         assert (state.root / name).read_text(encoding="utf-8") == "new"
-    for name in ("apps/desktop/release/Hermes.exe", "venv/keep", "node_modules/keep", ".env"):
+    for name in ("apps/desktop-native/target/release/hermes-desktop", "venv/keep", "node_modules/keep", ".env"):
         assert (state.root / name).read_text(encoding="utf-8") == "retained"
     assert state.events == ["prepare", *([("marker", True)] if gateway_mode else []),
                             "restart", "resume", "finalize"]

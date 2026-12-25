@@ -39,8 +39,6 @@
   "desktop.auto_continue.enabled",
   "desktop.auto_continue.freshness_minutes",
   "desktop.auto_continue.max_attempts",
-  "desktop.disable_gpu",
-  "desktop.password_store",
   "desktop.renderer_accessibility",
   "discord.approval_mentions",
   "discord.dm_role_auth_guild",
