@@ -15,7 +15,7 @@ path = "src/main.rs"
 # no direct egui, winit or tokio dependency (kernal-api's boundary rules).
 # Unreleased chat widgets (markdown, stick-to-bottom scroll, waker, clipboard):
 # forge-ci/kernal-api#782. Return to a crates.io pin once it ships.
-kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "c6e70a6969969af721161383fd24a95e03403a0a", default-features = false, features = ["gfx-egui", "websocket-client"] }
+kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "2825b12f419ce817e9c442e0073e262aa6db902c", default-features = false, features = ["gfx-egui", "websocket-client", "app-catalog"] }
 png = "=0.18.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.151"
