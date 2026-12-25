@@ -354,24 +354,22 @@ for (const [product, out] of [['tui', 'ui-tui/dist'], ['web', 'hermes_cli/web_di
     result = subprocess.run(command, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     assert snapshot() == before
-    if fault == "uv-lock":
-        (root / "uv.lock").write_text("changed graph without preparation", encoding="utf-8")
-    elif fault == "foreign-launcher":
+
+    def foreign_launcher():
         foreign = tmp_path / "foreign"
         shutil.copytree(root, foreign)
         from hermes_cli._launchers import mint_launcher
-        launcher = mint_launcher("hermes", foreign, root / ".hermes/bin", Path(sys.executable), None)
-        assert launcher is not None
-    elif fault == "missing-launcher":
-        (root / ".hermes/bin/hermes").unlink()
-    elif fault == "incomplete":
-        (root / ".update-incomplete").write_text("incomplete", encoding="utf-8")
-    else:
-        damaged = root / "hermes_cli/web_dist/index.html"
-        if fault == "web-missing":
-            damaged.unlink()
-        else:
-            damaged.write_bytes(b"damaged")
+        assert mint_launcher("hermes", foreign, root / ".hermes/bin", Path(sys.executable), None) is not None
+
+    web = root / "hermes_cli/web_dist/index.html"
+    {
+        "uv-lock": lambda: (root / "uv.lock").write_text("changed graph without preparation", encoding="utf-8"),
+        "foreign-launcher": foreign_launcher,
+        "missing-launcher": (root / ".hermes/bin/hermes").unlink,
+        "incomplete": lambda: (root / ".update-incomplete").write_text("incomplete", encoding="utf-8"),
+        "web-missing": web.unlink,
+        "web-changed": lambda: web.write_bytes(b"damaged"),
+    }[fault]()
     before = snapshot()
     result = subprocess.run(command, env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode != 0

@@ -89,13 +89,17 @@ def dispatch_release_pipeline(tag: str, gh_repo: str | None) -> bool:
     dispatch_ref = _default_branch(gh_repo) or "main"
     cmd[cmd.index("--ref") + 1] = dispatch_ref
 
-    result = subprocess.run(
-        cmd, capture_output=True, text=True, encoding="utf-8",
-        errors="replace", cwd=str(REPO_ROOT),
-        check=False,
-    )
-    if result.returncode != 0:
-        print(f"  ✗ Could not start the release pipeline: {result.stderr.strip()}")
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", cwd=str(REPO_ROOT),
+            check=False, timeout=120,
+        )
+        failure = result.stderr.strip() if result.returncode != 0 else None
+    except subprocess.TimeoutExpired:
+        failure = "gh did not answer within 120 seconds"
+    if failure is not None:
+        print(f"  ✗ Could not start the release pipeline: {failure}")
         print(f"    Start it manually: {' '.join(cmd)}")
         return False
 

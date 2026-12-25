@@ -555,13 +555,13 @@ def gate(required: list[str], env: dict, run=output) -> None:
 
 def main(argv: list[str] | None = None, env: dict | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
-    env = os.environ if env is None else env
+    environment = dict(os.environ) if env is None else env
     if argv and argv[0] == "gate":
-        gate(argv[1:], env)
+        gate(argv[1:], environment)
         return
     if argv != ["admit"]:
         raise ValueError("Expected admit or gate")
-    admit(env)
+    admit(environment)
 
 
 if __name__ == "__main__":
