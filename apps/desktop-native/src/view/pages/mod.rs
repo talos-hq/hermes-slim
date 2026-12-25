@@ -12,7 +12,6 @@ pub mod settings;
 
 use super::{chat, nav, ViewCtx};
 use crate::model::{AppState, Page};
-use crate::theme;
 use kernal_api::gfx::{Frame, ScrollOptions};
 
 /// Where a page's entry point is drawn.
