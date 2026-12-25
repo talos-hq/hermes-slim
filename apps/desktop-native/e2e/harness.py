@@ -470,19 +470,20 @@ def interrupt_turn(client: GatewayClient, session_id: str, timeout: float = 30) 
             "words_before_stop": words}
 
 
-def probe(args) -> int:
+def run_probe(*, keep: bool = False, trace: bool = False) -> tuple:
+    """Prompt, approval and interrupt round trips; ``(timings, receipts)`` or an exception."""
     timings = {}
     receipts = {}
     began = time.monotonic()
 
-    def trace(frame):
-        if args.trace:
+    def show(frame):
+        if trace:
             print("  <- " + json.dumps(frame)[:600], file=sys.stderr)
 
-    with backend(keep=args.keep) as instance:
+    with backend(keep=keep) as instance:
         timings["backend_start"] = instance.timings["backend_start_s"]
         step = time.monotonic()
-        client = instance.connect(trace=trace)
+        client = instance.connect(trace=show)
         try:
             session_id = open_session(client)
             timings["connect+session"] = round(time.monotonic() - step, 2)
@@ -515,6 +516,11 @@ def probe(args) -> int:
     timings["total"] = round(time.monotonic() - began, 2)
     assert not instance.root.exists(), f"temp home survived: {instance.root}"
     assert not instance.owned_pids(), "gateway processes survived the harness"
+    return timings, receipts
+
+
+def probe(args) -> int:
+    timings, receipts = run_probe(keep=args.keep, trace=args.trace)
     print(json.dumps({"ok": True, "timings_s": timings, "receipts": receipts}, indent=2))
     return 0
 
