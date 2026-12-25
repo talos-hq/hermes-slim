@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from tests.ci.desktop_release_roles import evaluate
+from tests.ci.workflow_expressions import evaluate
 from tests.ci.test_stable_release_graph import workflow
 
 
