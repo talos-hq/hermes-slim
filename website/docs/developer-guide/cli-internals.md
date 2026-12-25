@@ -34,7 +34,7 @@ it guards. `plan → snapshot → apply → restart-per-kind → verify → repo
   `hermes_agent.egg-info/`; tracked root entries stand in for the ZIP set before the download, the
   re-check gets the real one), a nested `__pycache__`/`node_modules`, or a `_ZIP_PRESERVED_NESTED`
   output is admitted; other ignored files under shipped dirs still block), and grafts the live nested
-  build outputs (`_ZIP_PRESERVED_NESTED`: `apps/desktop-native/target`, `apps/desktop/dist-webapp`,
+  build outputs (`_ZIP_PRESERVED_NESTED`: `apps/desktop-native/target`, `apps/desktop/{release,dist,dist-webapp,build}` (left by the removed Electron app),
   `hermes_cli/web_dist`, `ui-tui/{dist,node_modules,packages/hermes-ink/dist}`, `web/node_modules`,
   `scripts/whatsapp-bridge/node_modules`) into the staged swap by hardlink (the GitHub source ZIP has
   none of them; without the graft the swap deletes them). Post-swap, the Desktop

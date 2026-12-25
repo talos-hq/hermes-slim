@@ -26,7 +26,7 @@ def clean_install(tmp_path):
     _git(root, "config", "core.sparseCheckout", "true")
     (root / ".git/info").mkdir(exist_ok=True)
     (root / ".git/info/sparse-checkout").write_text(
-        "/.gitignore\n/apps/desktop/package.json\n", encoding="utf-8")
+        "/.gitignore\n/apps/shared/package.json\n", encoding="utf-8")
     _git(root, "read-tree", "-mu", "HEAD")
     assert _git(root, "status", "--porcelain", "--untracked-files=all") == ""
     for dist in (root / "apps/desktop/dist", webapp_dist_dir(root)):
@@ -41,7 +41,7 @@ def test_clean_webapp_output_is_admitted_but_dirty_source_still_refuses(clean_in
     assert _git(root, "check-ignore", str(webapp_dist_dir(root) / "index.html")).strip()
     for shipped in (None, {"apps", ".gitignore"}):
         assert update_cmd_zip._zip_overlay_block_reason(root, shipped=shipped) is None
-    source = root / "apps/desktop/package.json"
+    source = root / "apps/shared/package.json"
     source.write_bytes(source.read_bytes() + b"\n")
     for shipped in (None, {"apps", ".gitignore"}):
         assert update_cmd_zip._zip_overlay_block_reason(root, shipped=shipped) is not None
@@ -52,17 +52,17 @@ def test_local_zip_grafts_both_renderers_and_preswap_guard_keeps_dirty_source(cl
 
     root = clean_install
     monkeypatch.setattr(main, "PROJECT_ROOT", root)
-    source = root / "apps/desktop/package.json"
+    source = root / "apps/shared/package.json"
     original = source.read_bytes()
     outputs = {path: path.read_bytes() for path in (
         root / "apps/desktop/dist/index.html", webapp_dist_dir(root) / "index.html")}
     extracted = tmp_path / "hermes-agent-main"
-    new_source = extracted / "apps/desktop/package.json"
+    new_source = extracted / "apps/shared/package.json"
     new_source.parent.mkdir(parents=True)
     new_source.write_bytes(b'{"name":"updated-source"}\n')
     archive = tmp_path / "source.zip"
     with zipfile.ZipFile(archive, "w") as handle:
-        handle.write(new_source, "hermes-agent-main/apps/desktop/package.json")
+        handle.write(new_source, "hermes-agent-main/apps/shared/package.json")
         handle.comment = b"8192da90e0afb20010a1c2f5da83db305d05ac5a"  # git archive's commit identity
 
     # A failed pre-swap check leaves the live source and both outputs untouched.

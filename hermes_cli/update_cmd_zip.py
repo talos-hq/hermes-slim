@@ -43,8 +43,9 @@ _ZIP_PRESERVED_TOP_LEVEL = {"venv", ".venv", "node_modules", ".git", ".env"}
 # Windows links are junctions, which the copy turns into real directories that no longer resolve their
 # own dependencies. The next build relinks them from pnpm's store.
 _ZIP_PRESERVED_NESTED = {
-    # desktop/dist-webapp: a Webapp bundle built before the Electron app was removed is still served.
-    "apps": ("desktop-native/target", "desktop/dist-webapp"),
+    # desktop/*: what the removed Electron app left in an install that updates across its removal.
+    # Dropping them would make that install's update refuse on its own ignored build outputs.
+    "apps": ("desktop-native/target", "desktop/release", "desktop/dist", "desktop/dist-webapp", "desktop/build"),
     "hermes_cli": ("web_dist",),
     "scripts": ("whatsapp-bridge/node_modules",),
     "ui-tui": ("dist", "packages/hermes-ink/dist"),

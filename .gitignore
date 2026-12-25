@@ -111,6 +111,15 @@ hermes_cli/web_dist/
 /*.png.bak
 *.tar.gz
 *.tgz
+# Build outputs the removed Electron app left in installs that built it. They stay ignored so
+# such an install is not "dirty" for `hermes update` (hermes_cli/update_cmd_zip.py keeps them).
+apps/desktop/build/
+apps/desktop/dist/
+apps/desktop/dist-webapp/
+.dist-webapp-build-*
+apps/desktop/release/
+apps/desktop/.staging-*/
+apps/desktop/.dist-build*
 apps/shared/src/**/*.js
 apps/shared/src/**/*.js.map
 apps/shared/src/**/*.d.ts
