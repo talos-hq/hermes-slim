@@ -107,8 +107,8 @@ pub fn lookup(page: Page) -> &'static PageDef {
         .unwrap_or(&PAGES[0])
 }
 
-/// Standard page chrome: the top bar, then `body` in the main column's scroll region.
-/// Every page must draw exactly one such region so the shell can size the column.
+/// Standard page chrome: the top bar, then `body` in a scroll region that fills the rest
+/// of the main column (one per page, so each keeps its own scroll position).
 pub fn page_frame(
     f: &mut Frame<'_>,
     state: &AppState,
@@ -116,14 +116,6 @@ pub fn page_frame(
     body: impl FnOnce(&mut Frame<'_>, &mut ViewCtx),
 ) {
     nav::topbar(f, state, ctx);
-    let height = (ctx.body_h - ctx.main_fixed_h).max(80.0);
-    ctx.main_scroll_h = height;
-    ctx.page_h = height;
-    ctx.page_top = ctx.body_bottom() - height;
-    // One region per page: each keeps its own scroll position, and reports it so
-    // the hit rects (`ViewCtx::mark`) follow the scrolling.
     let id = slug(state.page);
-    ctx.page_offset = ctx.page_offsets.get(&id).copied().unwrap_or(0.0);
-    let scrolled = f.scroll_with(&ScrollOptions::new(&id, height), |f| body(f, ctx));
-    ctx.page_offsets.insert(id, scrolled.offset);
+    ctx.scroll(f, &ScrollOptions::fill(&id), body);
 }

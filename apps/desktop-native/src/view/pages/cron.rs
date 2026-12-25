@@ -6,17 +6,15 @@
 //! heads the right column) so `--dump-state` can say where it is; nothing clickable
 //! lives below text that wraps.
 
-use super::kit::{
-    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, GRID_INSET, GRID_ROW_H, LINE_H,
-};
+use super::kit::{facts, flash, header, state_card, Cursor, BUTTON_ROW_H};
 use super::page_frame;
 use crate::model::pages::cron::{label, Form, Job, Run, State};
 use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
-use crate::view::widgets::{age, button_width, fit};
-use crate::view::{ViewCtx, CARD_PAD, ROW_H};
-use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole};
+use crate::view::widgets::{age, danger_button, fit, section};
+use crate::view::ViewCtx;
+use kernal_api::gfx::{ButtonKind, Column, ColumnAlign, Frame, ScrollOptions, TextRole};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Cron;
@@ -32,7 +30,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     page_frame(f, state, ctx, |f, ctx| {
         let mut at = header(
             f,
-            ctx,
             state.theme,
             "Scheduled jobs",
             "Prompts the agent runs on a schedule, in this window's profile.",
@@ -81,7 +78,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             Remote::Ready(_) => {
                 let shown = &jobs[offset..(offset + fit_rows).min(jobs.len())];
                 f.horizontal(|f| {
-                    list(f, state, page, ctx, &at, shown);
+                    list(f, state, page, ctx, shown);
                     f.vertical(|f| side(f, state, page, ctx, &at));
                 });
             }
@@ -97,13 +94,12 @@ fn toolbar(
     at: &mut Cursor,
     (offset, fit_rows, total): (usize, usize, usize),
 ) {
-    let y = at.y;
     f.horizontal(|f| {
         let ready = page.profile.is_some() && !page.form.open;
-        if button(f, ctx, y, ready, "New job", "new") {
+        if button(f, ctx, PLAIN, ready, "New job", "new") {
             ctx.page_ui(PAGE, "new", Value::Null);
         }
-        if button(f, ctx, y, true, "Refresh", "refresh") {
+        if button(f, ctx, PLAIN, true, "Refresh", "refresh") {
             ctx.page_ui(PAGE, "refresh", Value::Null);
         }
         if total > fit_rows {
@@ -111,11 +107,11 @@ fn toolbar(
             let text = format!("{}–{last} of {total}", offset + 1);
             f.styled_label(&text, theme::muted(state.theme));
             let back = json!(offset.saturating_sub(fit_rows));
-            if button(f, ctx, y, offset > 0, "Previous", "prev") {
+            if button(f, ctx, PLAIN, offset > 0, "Previous", "prev") {
                 ctx.page_ui(PAGE, "scroll", back);
             }
             let forward = json!(offset + fit_rows);
-            if button(f, ctx, y, last < total, "Next", "next") {
+            if button(f, ctx, PLAIN, last < total, "Next", "next") {
                 ctx.page_ui(PAGE, "scroll", forward);
             }
         }
@@ -123,23 +119,20 @@ fn toolbar(
     at.y += BUTTON_ROW_H;
 }
 
-/// A plain button in a row at height `y`: `cron.action.<id>`; true when clicked.
+const PLAIN: ButtonKind = ButtonKind::Standard;
+
+/// A button published as `cron.action.<id>` while it is enabled; true when clicked.
 fn button(
     f: &mut Frame<'_>,
     ctx: &mut ViewCtx,
-    y: f32,
+    kind: ButtonKind,
     enabled: bool,
     text: &str,
     id: &str,
 ) -> bool {
-    let x = ctx.right_edge() - f.available_width();
-    if enabled {
-        ctx.hit(
-            format!("cron.action.{id}"),
-            [x, y, button_width(f, text), ROW_H],
-        );
-    }
-    f.enabled(enabled, |f| f.button(text))
+    ctx.track_if(f, enabled, format!("cron.action.{id}"), |f| {
+        f.enabled(enabled, |f| f.button_with(text, kind))
+    })
 }
 
 fn column(width: f32) -> Column {
@@ -149,14 +142,7 @@ fn column(width: f32) -> Column {
     }
 }
 
-fn list(
-    f: &mut Frame<'_>,
-    state: &AppState,
-    page: &State,
-    ctx: &mut ViewCtx,
-    at: &Cursor,
-    shown: &[Job],
-) {
+fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, shown: &[Job]) {
     let columns = [
         column(NAME_W),
         column(SCHEDULE_W),
@@ -167,15 +153,14 @@ fn list(
     let size = theme::TEXT_SIZE;
     let drawn = f.grid("cron.list", &columns, |grid| {
         for title in ["Job", "Schedule", "Next run", "Last"] {
-            grid.cell(|f| f.styled_label(title, theme::muted_small(state.theme)));
+            grid.cell(|f| section(f, state.theme, title));
         }
-        for (index, job) in shown.iter().enumerate() {
-            let y = at.y + GRID_INSET + GRID_ROW_H * (index + 1) as f32;
-            ctx.hit(format!("cron.row.{}", job.id), [at.left, y, NAME_W, ROW_H]);
+        for job in shown {
             let selected = page.selected.as_deref() == Some(job.id.as_str());
+            let id = format!("cron.row.{}", job.id);
             let clicked = grid.cell(|f| {
                 let name = fit(f, &label(job), size, NAME_W - 12.0);
-                f.selectable_row(&name, selected)
+                ctx.track(f, id, |f| f.selectable_row(&name, selected))
             });
             if clicked && !selected {
                 ctx.page_ui(PAGE, "select", json!(job.id));
@@ -205,16 +190,15 @@ fn list(
 /// The right column: an action row at the cursor's height, then the form or the job.
 fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at: &Cursor) {
     let muted = theme::muted(state.theme);
-    let y = at.y;
     let job = page.selected();
     f.horizontal(|f| {
         if page.form.open {
             let saving = page.form.saving;
             let text = if saving { "Creating…" } else { "Create job" };
-            if button(f, ctx, y, !saving, text, "create") {
+            if button(f, ctx, ButtonKind::Primary, !saving, text, "create") {
                 ctx.page_ui(PAGE, "create", Value::Null);
             }
-            if button(f, ctx, y, !saving, "Cancel", "cancel") {
+            if button(f, ctx, PLAIN, !saving, "Cancel", "cancel") {
                 ctx.page_ui(PAGE, "cancel_new", Value::Null);
             }
         } else if let Some(job) = job {
@@ -223,26 +207,28 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
             if page.confirm_delete.as_deref() == Some(job.id.as_str()) {
                 let question = format!("Delete {}? Its schedule is removed.", label(job));
                 f.styled_label(&question, theme::destructive(state.theme));
-                if button(f, ctx, y, free, "Delete", "confirm_delete") {
+                if ctx.track_if(f, free, "cron.action.confirm_delete", |f| {
+                    f.enabled(free, |f| danger_button(f, state.theme, "Delete"))
+                }) {
                     ctx.page_ui(PAGE, "confirm_delete", id);
                 }
-                if button(f, ctx, y, true, "Keep", "cancel_delete") {
+                if button(f, ctx, PLAIN, true, "Keep", "cancel_delete") {
                     ctx.page_ui(PAGE, "cancel_delete", Value::Null);
                 }
             } else {
                 if job.enabled {
-                    if button(f, ctx, y, free, "Pause", "pause") {
+                    if button(f, ctx, PLAIN, free, "Pause", "pause") {
                         ctx.page_ui(PAGE, "pause", id.clone());
                     }
                 } else {
-                    if button(f, ctx, y, free, "Resume", "resume") {
+                    if button(f, ctx, PLAIN, free, "Resume", "resume") {
                         ctx.page_ui(PAGE, "resume", id.clone());
                     }
                 }
-                if button(f, ctx, y, free, "Run now", "run") {
+                if button(f, ctx, PLAIN, free, "Run now", "run") {
                     ctx.page_ui(PAGE, "run", id.clone());
                 }
-                if button(f, ctx, y, free, "Delete", "delete") {
+                if button(f, ctx, PLAIN, free, "Delete", "delete") {
                     ctx.page_ui(PAGE, "delete", id);
                 }
             }
@@ -252,37 +238,30 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
     });
     let height = (at.rest() - BUTTON_ROW_H).max(40.0);
     let view = ScrollOptions::new("cron.side", height);
-    let left = ctx.right_edge() - f.available_width();
-    let _ = f.scroll_with(&view, |f| {
+    ctx.scroll(f, &view, |f, ctx| {
         if page.form.open {
-            form(f, state, &page.form, ctx, left, y + BUTTON_ROW_H);
+            form(f, state, &page.form, ctx);
         } else if let Some(job) = job {
             detail(f, state, page, job);
         }
     });
 }
 
-fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx, left: f32, top: f32) {
+fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx) {
     let muted = theme::muted(state.theme);
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.styled_label("New scheduled job", theme::strong());
-        let field_x = left + CARD_PAD.0 + FORM_LABEL_W + theme::SPACING;
-        let grid_top = top + CARD_PAD.1 + LINE_H + GRID_INSET;
         let columns = [column(FORM_LABEL_W), column(FORM_FIELD_W)];
         let fields = [
             ("Name", "name", &form.name),
             ("Schedule", "schedule", &form.schedule),
         ];
         let drawn = f.grid("cron.form", &columns, |grid| {
-            for (index, (title, id, text)) in fields.into_iter().enumerate() {
+            for (title, id, text) in fields {
                 grid.cell(|f| f.styled_label(title, muted));
-                let y = grid_top + GRID_ROW_H * index as f32;
-                ctx.hit(
-                    format!("cron.form.{id}"),
-                    [field_x, y, super::kit::FIELD_W, ROW_H],
-                );
                 let mut value = text.clone();
-                if grid.cell(|f| f.text_field(&mut value)) {
+                let hit = format!("cron.form.{id}");
+                if grid.cell(|f| ctx.track(f, hit, |f| f.text_field(&mut value))) {
                     ctx.page_ui(PAGE, &format!("form_{id}"), json!(value));
                 }
             }
@@ -291,29 +270,20 @@ fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx, lef
             f.label("New scheduled job");
         }
         f.styled_label("Prompt", muted);
-        let area_y = grid_top + GRID_ROW_H * 2.0 + LINE_H;
-        let area_w = f.available_width();
-        ctx.hit(
-            "cron.form.prompt",
-            [left + CARD_PAD.0, area_y, area_w, 60.0],
-        );
         let mut prompt = form.prompt.clone();
-        if f.text_area(&mut prompt, 4) {
+        if ctx.track(f, "cron.form.prompt", |f| f.text_area(&mut prompt, 4)) {
             ctx.page_ui(PAGE, "form_prompt", json!(prompt));
         }
         if let Some(error) = &form.error {
             f.styled_label(error, theme::destructive(state.theme));
         }
-        f.styled_label(
-            "Schedule: a cron expression (0 9 * * *), an interval (every 2h), a phrase (weekdays at 9am) or a one-shot delay (in 30m). The job delivers to the local log; set other targets with `hermes cron`.",
-            theme::muted_small(state.theme),
-        );
+        f.sized_label("Schedule: a cron expression (0 9 * * *), an interval (every 2h), a phrase (weekdays at 9am) or a one-shot delay (in 30m). The job delivers to the local log; set other targets with `hermes cron`.", theme::HINT_SIZE, theme::muted(state.theme));
     });
 }
 
 fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, job: &Job) {
     let muted = theme::muted(state.theme);
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.horizontal(|f| {
             f.styled_label(&label(job), theme::strong());
             if job.running {
@@ -338,7 +308,15 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, job: &Job) {
         };
         let mut lines = vec![
             ("Schedule".to_string(), none(&job.schedule)),
-            ("Next run".to_string(), none(&job.next_run)),
+            // A paused job has no next run, whatever time the gateway still carries.
+            (
+                "Next run".to_string(),
+                if job.enabled {
+                    none(&job.next_run)
+                } else {
+                    "paused".to_string()
+                },
+            ),
             ("Last run".to_string(), last),
             ("Delivers to".to_string(), none(&job.deliver)),
         ];
@@ -349,7 +327,7 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, job: &Job) {
         f.styled_label("Prompt", muted);
         f.label(&job.prompt);
     });
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.styled_label("Recent runs", theme::strong());
         match &page.runs {
             Remote::Idle | Remote::Loading => f.status("Loading…", TextRole::Accent),

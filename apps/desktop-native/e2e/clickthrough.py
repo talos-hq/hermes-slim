@@ -51,6 +51,8 @@ def boot(app: App, ctx: dict) -> None:
         raise ScenarioFailed(f"the app attached to a foreign gateway: {profile}")
     app.rect("sidebar.new_session")
     app.rect("composer.input")
+    if app.dump().get("hit_source") != "tracked":
+        raise ScenarioFailed("the hit rects are not the ones the framework reported")
 
 
 def hello(app: App, ctx: dict) -> None:
@@ -242,7 +244,9 @@ def settings_key(app: App, ctx: dict) -> None:
     if app.state()["page"] != "settings":
         app.click("nav.settings")
     app.wait("the key list", lambda dump: dump["state"]["pages"]["settings"]["keys"]["state"] == "ready")
-    opener = hit_ending(app, "settings.key.open.")
+    # The key list is below the fold: scroll it into view with the wheel.
+    opener = app.scroll_until("an API key row", lambda dump: next(
+        (name for name in dump["hit"] if name.startswith("settings.key.open.")), None))
     name = opener.removeprefix("settings.key.open.")
     if key_row(app.dump(), name)["is_set"]:
         raise ScenarioFailed(f"{name} is already set in a fresh home")

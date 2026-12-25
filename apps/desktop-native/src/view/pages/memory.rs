@@ -6,41 +6,50 @@
 //! region so the page's geometry is known.
 
 use super::kit::notice;
-use super::kit::{card_height, Lay, Row};
+use super::kit::{Lay, Row};
 use crate::model::pages::memory::{of_source, Confirm, Entry, Open, Source, State, Status};
 use crate::model::pages::messaging::Load;
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{button_width, fit, push_right};
 use crate::view::{nav, ViewCtx};
-use kernal_api::gfx::{Frame, ScrollOptions, TextRole};
+use kernal_api::gfx::{
+    ButtonKind, Edge, Frame, PaneOptions, ScrollOptions, TextAreaOptions, TextRole,
+};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Memory;
-/// Height of the open entry's text region.
+/// Tallest the open entry's text region gets.
 const BODY_H: f32 = 180.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.memory;
     nav::topbar(f, state, ctx);
-    let mut head = Lay::under_topbar(ctx);
+    let mut head = Lay::new(ctx);
     header(f, state, ctx, &mut head);
-    notice(f, state, ctx, &mut head, "memory");
-    let top = head.y;
     head.commit(ctx);
-    let below = if page.open_entry().is_some() {
-        card_height(2) + theme::SPACING + BODY_H + theme::SPACING
-    } else {
-        0.0
-    };
-    let height = (ctx.body_bottom() - top - below).max(80.0);
-    ctx.main_scroll_h = height;
-    let mut lay = Lay::new(ctx, 0.0);
-    let scrolled = f.scroll_with(&ScrollOptions::new("memory", height), |f| {
-        entries(f, state, ctx, &mut lay);
+    notice(f, state, ctx);
+    // The open entry's card is a strip along the bottom, as tall as its text needs; the
+    // list scrolls in what is left.
+    if page.open_entry().is_some() {
+        f.pane(&PaneOptions::fit("memory.detail", Edge::Bottom), |f| {
+            f.space(theme::SPACING);
+            detail(f, state, ctx);
+        });
+    }
+    let mut lay = Lay::new(ctx);
+    let region = f.tracked(|f| {
+        f.scroll_with(&ScrollOptions::fill("memory"), |f| {
+            entries(f, state, ctx, &mut lay);
+        })
     });
-    lay.commit_scrolled(ctx, top, scrolled.offset, height);
-    detail(f, state, ctx, top + height + theme::SPACING);
+    lay.commit_in(ctx, region.rect);
+}
+
+/// Height of the region showing `text`: its lines, between two rows and `BODY_H`.
+fn body_height(text: &str) -> f32 {
+    let lines = text.lines().map(|line| 1 + line.len() / 110).sum::<usize>();
+    (lines as f32 * 17.0 + 24.0).clamp(58.0, BODY_H)
 }
 
 fn bytes(count: u64) -> String {
@@ -223,9 +232,9 @@ fn entries(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay
     for (source, title, empty) in sections {
         let count = of_source(list, source).count();
         lay.line(f, |f, _| {
-            f.styled_label(title, theme::accent_small(state.theme));
+            f.sized_label(title, theme::HEADER_SIZE, theme::accent_strong(state.theme));
             let text = format!("{}  ·  {count}", source.file());
-            f.styled_label(&text, theme::muted_small(state.theme));
+            f.sized_label(&text, theme::HINT_SIZE, theme::muted(state.theme));
         });
         if count == 0 {
             lay.line(f, |f, _| f.styled_label(empty, muted));
@@ -267,13 +276,13 @@ fn entry_row(f: &mut Frame<'_>, ctx: &mut ViewCtx, lay: &mut Lay, page: &State, 
     });
 }
 
-fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, top: f32) {
+fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.memory;
     let Some((open, entry)) = page.open_entry() else {
         return;
     };
     let muted = theme::muted(state.theme);
-    let mut lay = Lay::new(ctx, top);
+    let mut lay = Lay::new(ctx);
     lay.card(f, |f, lay| {
         lay.line(f, |f, _| {
             let room = f.available_width() - 120.0;
@@ -285,30 +294,41 @@ fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, top: f32) {
         });
         lay.line(f, |f, row| actions(f, state, ctx, row, open));
         match (&open.draft, &open.content) {
-            (Some(draft), _) => lay.block(f, Some("memory.edit.input"), BODY_H, |f| {
+            (Some(draft), _) => {
+                // The box is as tall as the draft (three to twelve rows), not the card.
                 let mut text = draft.clone();
-                f.enabled(!open.saving, |f| {
-                    if f.text_area(&mut text, 12) {
-                        ctx.page_ui(PAGE, "draft", json!(text));
-                    }
+                let options = TextAreaOptions::new().rows(3, 12).monospace(true);
+                let edited = lay.track(f, "memory.edit.input", |f| {
+                    f.enabled(!open.saving, |f| f.text_area_with(&mut text, &options))
                 });
-            }),
-            (None, Load::Ready(content)) => lay.block(f, None, BODY_H, |f| f.code_box(content)),
-            (None, Load::Loading | Load::Idle) => lay.block(f, None, BODY_H, |f| {
-                f.status("Loading…", TextRole::Accent);
-                f.code_box(&entry.preview);
-            }),
-            (None, Load::Unavailable) => lay.block(f, None, BODY_H, |f| {
-                f.status(
-                    "This entry changed on disk. Refresh to see the current list.",
-                    TextRole::Warning,
-                );
-                f.code_box(&entry.preview);
-            }),
-            (None, Load::Failed(message)) => lay.block(f, None, BODY_H, |f| {
-                f.status(message, TextRole::Danger);
-                f.code_box(&entry.preview);
-            }),
+                if edited.changed {
+                    ctx.page_ui(PAGE, "draft", json!(text));
+                }
+            }
+            (None, Load::Ready(content)) => {
+                lay.block(f, None, body_height(content), |f| f.code_box(content))
+            }
+            (None, Load::Loading | Load::Idle) => {
+                lay.block(f, None, body_height(&entry.preview) + 26.0, |f| {
+                    f.status("Loading…", TextRole::Accent);
+                    f.code_box(&entry.preview);
+                })
+            }
+            (None, Load::Unavailable) => {
+                lay.block(f, None, body_height(&entry.preview) + 26.0, |f| {
+                    f.status(
+                        "This entry changed on disk. Refresh to see the current list.",
+                        TextRole::Warning,
+                    );
+                    f.code_box(&entry.preview);
+                })
+            }
+            (None, Load::Failed(message)) => {
+                lay.block(f, None, body_height(&entry.preview) + 26.0, |f| {
+                    f.status(message, TextRole::Danger);
+                    f.code_box(&entry.preview);
+                })
+            }
         }
     });
     lay.commit(ctx);
@@ -347,7 +367,9 @@ fn actions(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &mut Row
             f.status("Saving…", TextRole::Accent);
             return;
         }
-        click(f, ctx, row, "memory.action.save", "Save", "save");
+        if row.button_with(f, "memory.action.save", "Save", ButtonKind::Primary) {
+            ctx.page_ui(PAGE, "save", Value::Null);
+        }
         click(
             f,
             ctx,

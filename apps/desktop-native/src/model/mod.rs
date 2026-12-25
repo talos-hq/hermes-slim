@@ -389,6 +389,15 @@ pub enum Action {
     CancelDelete,
     RetryConnect,
     ToggleTheme,
+    /// A link clicked in the transcript.
+    OpenLink {
+        url: String,
+    },
+    /// The platform opener refused a link.
+    LinkFailed {
+        url: String,
+        message: String,
+    },
     DismissNotice,
     ScrolledUp,
     JumpToLatest,
@@ -470,6 +479,10 @@ pub enum Action {
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
     Connect,
+    /// Hand a checked `http`, `https` or `mailto` URI to the platform's opener.
+    OpenUri {
+        uri: String,
+    },
     ListSessions,
     CreateSession {
         request_id: String,
@@ -591,11 +604,36 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
     let mut out = Vec::new();
     match action {
         Action::Navigate { page } => {
+            if state.page != page {
+                // A notice belongs to the page that raised it.
+                state.notice = None;
+            }
             state.page = page;
             page_event(state, page, pages::PageEvent::Opened, &mut out);
         }
         Action::Page { page, event } => page_event(state, page, event, &mut out),
+        Action::OpenLink { url } => {
+            // Transcript text is untrusted: only web and mail links leave the app.
+            let allowed = ["https://", "http://", "mailto:"]
+                .iter()
+                .any(|scheme| url.starts_with(scheme));
+            if allowed && !url.chars().any(char::is_control) {
+                state.notify(format!("Opening {url}"), false);
+                out.push(Command::OpenUri { uri: url });
+            } else {
+                state.notify(
+                    format!("Link not opened (only web and mail links are): {url}"),
+                    true,
+                );
+            }
+        }
+        Action::LinkFailed { url, message } => {
+            state.notify(format!("Could not open {url}: {message}"), true);
+        }
         Action::NewSession => {
+            if state.page != Page::Chat {
+                state.notice = None;
+            }
             state.page = Page::Chat;
             state.active = None;
             state.pending_first_prompt = None;
@@ -603,6 +641,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
             state.confirm_delete = None;
         }
         Action::SelectSession { session_id } => {
+            if state.page != Page::Chat {
+                state.notice = None;
+            }
             state.page = Page::Chat;
             state.rename = None;
             state.confirm_delete = None;

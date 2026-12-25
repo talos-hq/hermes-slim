@@ -1,7 +1,11 @@
 //! Small layout helpers over the neutral facade.
 
+use super::ViewCtx;
+use crate::model::{Action, AppState, ThemeChoice};
 use crate::theme;
-use kernal_api::gfx::Frame;
+use kernal_api::gfx::{
+    ButtonKind, Column, ColumnAlign, Frame, RegionStyle, TextAreaOptions, TextRole,
+};
 
 /// `text` cut with an ellipsis so it fits `width` on one line at `size`.
 pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
@@ -29,7 +33,7 @@ pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
         + "…"
 }
 
-/// Width a plain `Frame::button` takes for `text`.
+/// Width a plain `Frame::button` takes for `text` (to reserve room for a trailing run).
 pub fn button_width(f: &Frame<'_>, text: &str) -> f32 {
     f.text_width(text, theme::TEXT_SIZE) + 8.0
 }
@@ -54,4 +58,96 @@ pub fn age(now: f64, then: f64) -> String {
         3600..=86_399 => format!("{}h", seconds / 3600),
         _ => format!("{}d", seconds / 86_400),
     }
+}
+
+/// A card in the Classic fill and border (`theme::card`).
+pub fn card<R>(
+    f: &mut Frame<'_>,
+    choice: ThemeChoice,
+    contents: impl FnOnce(&mut Frame<'_>) -> R,
+) -> R {
+    f.region(&theme::card(choice), contents)
+}
+
+/// A hint or secondary fact: muted, one step under the body size.
+pub fn hint(f: &mut Frame<'_>, choice: ThemeChoice, text: &str) {
+    f.sized_label(text, theme::HINT_SIZE, theme::muted(choice));
+}
+
+/// A quiet section or column header.
+pub fn section(f: &mut Frame<'_>, choice: ThemeChoice, text: &str) {
+    f.sized_label(text, theme::HEADER_SIZE, theme::muted_strong(choice));
+}
+
+/// A section header in the accent colour (PINNED, SESSIONS, a provider's name).
+pub fn accent_section(f: &mut Frame<'_>, choice: ThemeChoice, text: &str) {
+    f.sized_label(text, theme::HEADER_SIZE, theme::accent_strong(choice));
+}
+
+/// A destructive action (Stop, Delete): a quiet button inside a red outline.
+pub fn danger_button(f: &mut Frame<'_>, choice: ThemeChoice, text: &str) -> bool {
+    f.region(&theme::danger_outline(choice), |f| {
+        f.button_with(text, ButtonKind::Ghost)
+    })
+}
+
+/// A single-line input with a placeholder that looks like one: bordered, and showing
+/// `placeholder` while empty. `true` when edited.
+pub fn input(
+    f: &mut Frame<'_>,
+    choice: ThemeChoice,
+    value: &mut String,
+    placeholder: &str,
+) -> bool {
+    // No row cap: a capped area scrolls inside a region whose id is the same for every
+    // area in one layout, so two of them on a page would share a scroll position.
+    let options = TextAreaOptions::new()
+        .placeholder(placeholder)
+        .submit_on_enter(true);
+    let outline = RegionStyle::new()
+        .border(theme::palette(choice).border)
+        .corner_radius(4.0)
+        .full_width(true);
+    f.region(&outline, |f| f.text_area_with(value, &options).changed)
+}
+
+/// The notice of the page being shown (action results, RPC errors), with Dismiss. The
+/// model drops it when the user leaves the page.
+pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let Some(notice) = &state.notice else {
+        return;
+    };
+    f.horizontal(|f| {
+        let role = if notice.error {
+            TextRole::Danger
+        } else {
+            TextRole::Success
+        };
+        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
+        f.status(&fit(f, &notice.text, theme::TEXT_SIZE, room), role);
+        let id = format!("{}.notice.dismiss", super::pages::slug(state.page));
+        if ctx.track(f, id, |f| f.button_with("Dismiss", ButtonKind::Ghost)) {
+            ctx.emit(Action::DismissNotice);
+        }
+    });
+}
+
+/// `input` held to `width` (a text area takes all the width a row has left, so it sits
+/// in a one-column grid). `id` names the grid.
+pub fn input_sized(
+    f: &mut Frame<'_>,
+    choice: ThemeChoice,
+    id: &str,
+    width: f32,
+    value: &mut String,
+    placeholder: &str,
+) -> bool {
+    let columns = [Column {
+        width,
+        align: ColumnAlign::Left,
+    }];
+    f.grid(id, &columns, |grid| {
+        grid.cell(|f| input(f, choice, value, placeholder))
+    })
+    .unwrap_or(false)
 }

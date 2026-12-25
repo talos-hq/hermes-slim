@@ -4,7 +4,7 @@
 //! Layout (see `kit.rs`): a status card, one scroll region of fixed-height rows, and the
 //! detail card anchored to the bottom of the body with its buttons on its last row.
 
-use super::kit::{card_height, notice, pad_to, Lay, Row};
+use super::kit::{notice, pad_to, Lay, Row};
 use crate::model::pages::messaging::{
     label, Confirm, Filter, Gateway, Load, Pairing, Platform, State,
 };
@@ -12,7 +12,7 @@ use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
 use crate::view::{nav, ViewCtx};
-use kernal_api::gfx::{Frame, ScrollOptions, TextRole};
+use kernal_api::gfx::{Edge, Frame, PaneOptions, ScrollOptions, TextRole};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Messaging;
@@ -21,29 +21,27 @@ const MAX_FIELDS: usize = 6;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     nav::topbar(f, state, ctx);
-    let mut head = Lay::under_topbar(ctx);
+    let mut head = Lay::new(ctx);
     header(f, state, ctx, &mut head);
-    notice(f, state, ctx, &mut head, "messaging");
-    let top = head.y;
     head.commit(ctx);
-    // Every row has a known height, so the scroll region is sized exactly instead of
-    // through the shell's one-frame-late measurement.
-    let lines = detail_lines(&state.pages.messaging);
-    let below = if lines > 0 {
-        card_height(lines) + theme::SPACING
-    } else {
-        0.0
-    };
-    let height = (ctx.body_bottom() - top - below).max(80.0);
-    ctx.main_scroll_h = height;
-    let mut lay = Lay::new(ctx, 0.0);
-    let scrolled = f.scroll_with(&ScrollOptions::new("messaging", height), |f| {
-        pairing(f, state, ctx, &mut lay);
-        lay.space(f, 4.0);
-        platforms(f, state, ctx, &mut lay);
+    notice(f, state, ctx);
+    // The open platform's card is a strip along the bottom, as tall as its rows; the
+    // list scrolls in what is left.
+    if open_platform(&state.pages.messaging).is_some() {
+        f.pane(&PaneOptions::fit("messaging.detail", Edge::Bottom), |f| {
+            f.space(theme::SPACING);
+            detail(f, state, ctx);
+        });
+    }
+    let mut lay = Lay::new(ctx);
+    let region = f.tracked(|f| {
+        f.scroll_with(&ScrollOptions::fill("messaging"), |f| {
+            pairing(f, state, ctx, &mut lay);
+            lay.space(f, 4.0);
+            platforms(f, state, ctx, &mut lay);
+        })
     });
-    lay.commit_scrolled(ctx, top, scrolled.offset, height);
-    detail(f, state, ctx, top + height + theme::SPACING);
+    lay.commit_in(ctx, region.rect);
 }
 
 /// `Yes` / `No` buttons of an inline confirmation, pushed to the right of the row.
@@ -172,7 +170,7 @@ fn gateway_summary(page: &State) -> String {
 }
 
 fn section(f: &mut Frame<'_>, state: &AppState, title: &str) {
-    f.styled_label(title, theme::accent_small(state.theme));
+    f.sized_label(title, theme::HEADER_SIZE, theme::accent_strong(state.theme));
 }
 
 fn pairing(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
@@ -365,7 +363,9 @@ fn platform_row(
         } else {
             platform.description.clone()
         };
-        let name = pad_to(f, &platform.name, 150.0);
+        // A long name is cut so the status column starts at the same place in every row.
+        let name = fit(f, &platform.name, theme::TEXT_SIZE, 182.0);
+        let name = pad_to(f, &name, 190.0);
         let status = pad_to(f, &platform.state.replace('_', " "), 120.0);
         let text = format!("{name}{status}{summary}");
         let text = fit(f, &text, theme::TEXT_SIZE, f.available_width() - 16.0);
@@ -385,24 +385,7 @@ fn open_platform(page: &State) -> Option<(&Platform, &str)> {
     Some((platform, platforms.env_path.as_str()))
 }
 
-/// Rows of the detail card, so the scroll region above can be sized before it is drawn.
-fn detail_lines(page: &State) -> usize {
-    let Some((platform, _)) = open_platform(page) else {
-        return 0;
-    };
-    let fields = platform.fields.len();
-    let checked = page
-        .check
-        .as_ref()
-        .is_some_and(|c| c.platform == platform.id);
-    4 + usize::from(!platform.error.is_empty())
-        + fields.min(MAX_FIELDS)
-        + usize::from(fields > MAX_FIELDS)
-        + usize::from(!platform.docs_url.is_empty())
-        + usize::from(checked)
-}
-
-fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, top: f32) {
+fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.messaging;
     let Some((platform, env_path)) = open_platform(page) else {
         return;
@@ -410,7 +393,7 @@ fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, top: f32) {
     let muted = theme::muted(state.theme);
     let one_line =
         |f: &Frame<'_>, text: &str| fit(f, text, theme::TEXT_SIZE, f.available_width() - 30.0);
-    let mut lay = Lay::new(ctx, top);
+    let mut lay = Lay::new(ctx);
     lay.card(f, |f, lay| {
         lay.line(f, |f, _| {
             f.styled_label(&platform.name, theme::strong());

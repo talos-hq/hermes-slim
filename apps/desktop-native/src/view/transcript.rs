@@ -1,14 +1,16 @@
 //! Transcript rendering: assistant text is the facade's markdown widget (which caches
 //! parsed blocks and skips the ones scrolled out of view), tool calls are cards.
 
-use crate::model::{ActiveSession, AppState, Item, ToolStatus};
+use super::widgets::{card, hint};
+use super::ViewCtx;
+use crate::model::{Action, ActiveSession, AppState, Item, ToolStatus};
 use crate::theme;
-use kernal_api::gfx::{Frame, MarkdownOptions, TextRole};
+use kernal_api::gfx::{ButtonKind, Frame, MarkdownOptions, TextRole};
 
 /// The facade has no virtualized list: cap what is laid out per frame.
 const MAX_ITEMS: usize = 300;
 
-pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
+pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx: &mut ViewCtx) {
     let muted = theme::muted(state.theme);
     if session.loading {
         f.space(24.0);
@@ -23,14 +25,14 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
         match item {
             Item::User { text, pending, .. } => {
                 f.space(4.0);
-                f.card(|f| {
+                f.region(&theme::bubble(state.theme), |f| {
                     f.label(text);
                     if *pending {
-                        f.styled_label("sending…", theme::muted_small(state.theme));
+                        hint(f, state.theme, "sending…");
                     }
                 });
             }
-            Item::Assistant { text, streaming } => assistant(f, text, *streaming),
+            Item::Assistant { text, streaming } => assistant(f, text, *streaming, ctx),
             Item::Tool {
                 name,
                 context,
@@ -38,7 +40,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
                 duration_s,
                 ..
             } => {
-                f.card(|f| {
+                card(f, state.theme, |f| {
                     let (role, verb) = match status {
                         ToolStatus::Generating => (TextRole::Accent, "preparing"),
                         ToolStatus::Running => (TextRole::Accent, "running"),
@@ -50,7 +52,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
                         .unwrap_or_default();
                     f.horizontal(|f| {
                         f.status(name, role);
-                        f.styled_label(&format!("{verb}{took}"), theme::muted_small(state.theme));
+                        hint(f, state.theme, &format!("{verb}{took}"));
                     });
                     if !context.trim().is_empty() {
                         f.code_box(context.trim());
@@ -84,13 +86,16 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession) {
     }
 }
 
-fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool) {
+fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool, ctx: &mut ViewCtx) {
     f.horizontal(|f| {
         f.space(4.0);
         f.vertical(|f| {
-            // A clicked link is reported, not opened; opening URLs is not wired yet.
-            let _ = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
-            if !streaming && !text.trim().is_empty() && f.button("Copy") {
+            // A clicked link is reported, not opened: the model checks its scheme first.
+            let output = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
+            if let Some(url) = output.link {
+                ctx.emit(Action::OpenLink { url });
+            }
+            if !streaming && !text.trim().is_empty() && f.button_with("Copy", ButtonKind::Ghost) {
                 f.copy_text(text);
             }
         });

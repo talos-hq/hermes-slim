@@ -70,6 +70,8 @@ pub struct State {
     /// The API key whose secret field is open.
     pub key_open: Option<String>,
     pub key_busy: bool,
+    /// What the API key list is narrowed to (provider or variable name).
+    pub key_filter: String,
 }
 
 impl State {
@@ -220,6 +222,7 @@ fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value, out: &mut Out)
         },
         "key_open" => state.key_open = text(&value, "key"),
         "key_close" => state.key_open = None,
+        "key_filter" => state.key_filter = value.as_str().unwrap_or_default().to_string(),
         "set_key" if !state.key_busy && env.connected => {
             if let (Some(key), Some(secret)) = (text(&value, "key"), text(&value, "value").filter(|v| !v.trim().is_empty())) {
                 state.key_busy = true;

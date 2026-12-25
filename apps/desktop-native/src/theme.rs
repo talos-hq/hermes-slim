@@ -1,15 +1,23 @@
 //! Classic theme tokens (one layout, two palettes).
 //!
-//! The facade exposes window background, body text and one accent; everything else
-//! (muted text, destructive text) is applied per label through `TextStyle::color`.
-//! Sidebar, card and user-bubble fills are listed for the day the facade can paint them.
+//! The facade theme carries window background, body text, the accent (primary buttons)
+//! and the selection fill; muted and destructive text are applied per label through
+//! `TextStyle::color`, and the sidebar, card and bubble fills through `PaneOptions::fill`
+//! and `RegionStyle`.
 
 use crate::model::ThemeChoice;
-use kernal_api::gfx::{Color, TextStyle, Theme, ThemeMode};
+use kernal_api::gfx::{Color, RegionStyle, TextStyle, Theme, ThemeMode};
 
 pub const SIDEBAR_WIDTH: f32 = 237.0;
+pub const SIDEBAR_MAX_WIDTH: f32 = 360.0;
 pub const TEXT_SIZE: f32 = 13.0;
+/// Section headers (PINNED, SESSIONS, a provider's name).
+pub const HEADER_SIZE: f32 = 11.0;
+/// Hints and secondary facts.
+pub const HINT_SIZE: f32 = 12.0;
 pub const SPACING: f32 = 8.0;
+/// Space between a pane's edge and its content.
+pub const PAD: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
@@ -23,6 +31,10 @@ pub struct Palette {
     pub accent: Color,
     pub destructive: Color,
     pub user_bubble: Color,
+    /// Fill of cards (tool calls, prompts, page sections, the composer).
+    pub card: Color,
+    /// Border of the user bubble (the blue of `user_bubble`, one step up).
+    pub bubble_border: Color,
 }
 
 pub const DARK: Palette = Palette {
@@ -35,6 +47,8 @@ pub const DARK: Palette = Palette {
     accent: Color::rgb(0x23, 0x45, 0x8a),
     destructive: Color::rgb(0xf8, 0x51, 0x49),
     user_bubble: Color::rgb(0x07, 0x16, 0x2c),
+    card: Color::rgb(0x0b, 0x12, 0x1d),
+    bubble_border: Color::rgb(0x1a, 0x2f, 0x55),
 };
 
 pub const LIGHT: Palette = Palette {
@@ -47,6 +61,8 @@ pub const LIGHT: Palette = Palette {
     accent: Color::rgb(0xb4, 0xcd, 0xfb),
     destructive: Color::rgb(0xcf, 0x22, 0x2e),
     user_bubble: Color::rgb(0xda, 0xe7, 0xfd),
+    card: Color::rgb(0xf6, 0xf9, 0xfe),
+    bubble_border: Color::rgb(0xb4, 0xcd, 0xfb),
 };
 
 pub fn palette(choice: ThemeChoice) -> &'static Palette {
@@ -67,7 +83,11 @@ pub fn theme(choice: ThemeChoice) -> Theme {
     let mut theme = Theme::with_mode(mode)
         .with_background(palette.background)
         .with_foreground(palette.foreground)
-        .with_accent(palette.accent);
+        // Primary buttons take the accent; selected rows and radios the quieter fill.
+        .with_accent(palette.primary)
+        .with_selection(palette.accent)
+        // Panes paint to the window's edge and pad themselves.
+        .with_window_margin(0.0);
     theme.text_size = TEXT_SIZE;
     theme.spacing = SPACING;
     theme.corner_radius = 6.0;
@@ -81,20 +101,52 @@ pub fn muted(choice: ThemeChoice) -> TextStyle {
     }
 }
 
-pub fn muted_small(choice: ThemeChoice) -> TextStyle {
+/// Section headers that carry the accent colour (PINNED, SESSIONS, a provider's name);
+/// draw them with `Frame::sized_label` at `HEADER_SIZE`.
+pub fn accent_strong(choice: ThemeChoice) -> TextStyle {
     TextStyle {
-        color: Some(palette(choice).muted),
-        small: true,
+        color: Some(palette(choice).primary),
+        strong: true,
         ..TextStyle::default()
     }
 }
 
-/// Sidebar group headers that carry the accent colour (PINNED, SESSIONS).
-pub fn accent_small(choice: ThemeChoice) -> TextStyle {
+/// Quiet section headers (TODAY, a table's column titles).
+pub fn muted_strong(choice: ThemeChoice) -> TextStyle {
     TextStyle {
-        color: Some(palette(choice).primary),
-        ..muted_small(choice)
+        color: Some(palette(choice).muted),
+        strong: true,
+        ..TextStyle::default()
     }
+}
+
+/// A card: the Classic blue-tinted fill inside a hairline border.
+pub fn card(choice: ThemeChoice) -> RegionStyle {
+    let palette = palette(choice);
+    RegionStyle::new()
+        .fill(palette.card)
+        .border(palette.border)
+        .corner_radius(6.0)
+        .padding(10.0)
+        .full_width(true)
+}
+
+/// The user's message bubble.
+pub fn bubble(choice: ThemeChoice) -> RegionStyle {
+    let palette = palette(choice);
+    RegionStyle::new()
+        .fill(palette.user_bubble)
+        .border(palette.bubble_border)
+        .corner_radius(6.0)
+        .padding(10.0)
+        .full_width(true)
+}
+
+/// The outline around a destructive action (Stop, Delete).
+pub fn danger_outline(choice: ThemeChoice) -> RegionStyle {
+    RegionStyle::new()
+        .border(palette(choice).destructive)
+        .corner_radius(6.0)
 }
 
 pub fn strong() -> TextStyle {

@@ -4,8 +4,15 @@ A native desktop UI for Hermes, written in Rust on the `kernal-api` gfx facade. 
 to the same local gateway as the Electron app (`hermes gateway attach`, protocol
 `hermes-gateway-v1`) and never imports `egui`, `winit` or `tokio` directly.
 
-`kernal-api` is pinned to a git revision (forge-ci/kernal-api#782) for the chat widgets:
-markdown, stick-to-bottom scrolling, the cross-thread repaint handle and clipboard copy.
+`kernal-api` is pinned to a git revision (forge-ci/kernal-api#782) for the chat widgets
+(markdown, stick-to-bottom scrolling, the cross-thread repaint handle, clipboard copy)
+and the shell layout: panes, fill scroll regions, `scroll_rows`, regions, button kinds,
+sized labels, explicit focus and `Frame::tracked` widget rectangles.
+
+The window is three panes (`view/shell.rs`): a resizable sidebar (237 to 360 px) with its
+own fill and scroll, a status footer as tall as its row, and the page in what is left.
+A page draws its top bar, any bottom strip (`PaneOptions::fit`: the composer, an open
+detail card) and then one `ScrollOptions::fill` region. Nothing measures heights by hand.
 
 ## Architecture
 
@@ -18,7 +25,7 @@ src/gateway/      attach.rs (runs `hermes gateway attach --json`), protocol.rs (
 src/view/         shell, sidebar, nav, chat, transcript, composer, prompts, boot and
                   pages/ (a PAGES table: one row per page, stubs for the unbuilt ones)
 src/app.rs        gfx::App glue: drain worker actions, render, apply UI actions, hooks
-src/theme.rs      Classic palette (dark/light), sidebar 237 px, 13 px text
+src/theme.rs      Classic palette (dark/light), card and bubble fills, 13 px text
 src/probe.rs      --probe: the same worker and model with no window
 src/tests.rs      model tests driven by recorded gateway turns in testdata/
 ```
@@ -80,23 +87,27 @@ The gateway command is `hermes` from `PATH`. Override it with `HERMES_DESKTOP_HE
 | `--control <path>` | Apply `Action`s appended to `path` as JSON lines (`{"action":"submit"}`), for driving the model without pointer input. |
 | `--probe "text"` | No window: connect, send one prompt, print every action and command as JSON lines, exit when the turn completes. `--probe-answer once` answers an approval or clarify prompt; `--probe-timeout-ms` bounds the run. |
 
-`hit` maps stable ids (`nav.<page>`, `sidebar.new_session`, `sidebar.session.<id>`,
-`composer.input`, `composer.send`, `composer.stop`, `approval.<choice>`,
-`clarify.choice.<index>`) to `[x, y, w, h]` in logical pixels. The facade reports no
-widget rectangles, so they are computed from the layout's known geometry
-(`hit_source: "estimated"`); an id is present only while its widget is drawn and enabled.
-`footer.model` (the model label, which opens the picker) is in the map too.
+`hit` maps stable ids to `[x, y, w, h]` in logical pixels. Every rect is the one
+`Frame::tracked` reported for the widget in that frame (`hit_source: "tracked"`): draw a
+clickable widget through `ViewCtx::track(f, id, |f| ...)` (`track_if` when it is only
+sometimes clickable) and it is in the map. An id is present only while its widget is
+drawn and enabled, and a rect inside a scroll region is cut to the region's viewport
+(`ViewCtx::scroll`, `ViewCtx::scroll_rows`, `kit::Lay::commit_in`), so a widget scrolled
+out of view has no id.
 
-Models and Settings controls have rectangles as well, derived from the layout cursor
-(`ViewCtx::mark`: the space left in a layout says where its cursor is), valid while the
-page is not scrolled and present only while the control is inside the visible region:
-`models.filter`, `models.refresh`, `models.row.<provider>.<model>`,
-`models.apply.session`, `models.apply.default`, `settings.save`,
-`settings.option.<key>.<option>`, `settings.key.open.<KEY>`, `settings.key.remove.<KEY>`
-and `settings.key.save`. A new page control gets one the same way: take a mark before
-and after the widget and call `hit_between` (in a row) or `hit_stacked` (a list row).
-Everything else in a page (toggles, text fields, the confirm card) has none yet: drive
-it with `--control` page events and assert on `state.pages.<page>`, for example
+Ids: `nav.<page>`, `sidebar.new_session`, `sidebar.search`, `sidebar.session.<id>`,
+`session.rename`, `session.delete`, `composer.input`, `composer.send`, `composer.stop`,
+`approval.<choice>`, `clarify.choice.<index>`, `clarify.input`, `footer.model`,
+`<page>.notice.dismiss`; Models: `models.filter`, `models.refresh`,
+`models.row.<provider>.<model>`, `models.apply.session|default`, `models.confirm`;
+Settings: `settings.save`, `settings.revert`, `settings.theme.dark|light`,
+`settings.toggle.<key>`, `settings.field.<key>`, `settings.option.<key>.<option>`,
+`settings.key.filter`, `settings.key.open|remove.<KEY>`, `settings.key.input`,
+`settings.key.save|cancel`; the other pages use `<page>.action.<name>`,
+`<page>.row.<id>` and `<page>.form.<field>`.
+
+Pages can also be driven without pointer input through `--control` page events, asserting
+on `state.pages.<page>`, for example
 `{"action":"page","page":"models","event":"ui","name":"select","value":{"provider":"custom","model":"m"}}`
 then `..."name":"apply","value":"session"` (or `"default"`); for Settings
 `"name":"edit","value":{"key":"approvals.mode","value":"smart"}` then `"name":"save"`,

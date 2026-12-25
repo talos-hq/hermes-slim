@@ -396,6 +396,18 @@ impl Worker {
     async fn command(&mut self, command: Command) {
         match command {
             Command::Connect => {}
+            Command::OpenUri { uri } => {
+                let actions = self.actions.clone();
+                async_engine::launch(async move {
+                    if let Err(error) = kernal_api::app_catalog::open_uri(&uri).await {
+                        actions.send(Action::LinkFailed {
+                            url: uri,
+                            message: format!("{error:?}"),
+                        });
+                    }
+                })
+                .detach();
+            }
             Command::ListSessions => {
                 self.request(
                     "session.list",

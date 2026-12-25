@@ -88,7 +88,10 @@ impl State {
         };
         let needle = self.filter.trim().to_lowercase();
         let (mut rows, mut shown, mut hidden) = (Vec::new(), 0usize, 0usize);
-        for provider in &options.providers {
+        // The configured provider leads, so the current model is on screen without a filter.
+        let (current, others): (Vec<&Provider>, Vec<&Provider>) =
+            options.providers.iter().partition(|p| p.slug == options.provider);
+        for provider in current.into_iter().chain(others) {
             let whole = needle.is_empty() || provider.name.to_lowercase().contains(&needle) || provider.slug.to_lowercase().contains(&needle);
             let models: Vec<&str> = provider.models.iter().map(String::as_str).filter(|m| whole || m.to_lowercase().contains(&needle)).collect();
             if models.is_empty() && !(whole && needle.is_empty()) {
@@ -353,7 +356,9 @@ mod tests {
         assert_eq!(out.model.as_deref(), Some("mock-model"));
         assert!(out.notice.is_some_and(|n| !n.error && n.text.contains("mock-model")));
         assert_eq!(state.applying, None);
-        assert!(matches!(state.rows().0[4], Row::Model { model: "mock-model", current: true, .. }));
+        // The provider now in use leads the list, its current model right under it.
+        assert!(matches!(state.rows().0[0], Row::Provider(provider) if provider.slug == "custom"));
+        assert!(matches!(state.rows().0[1], Row::Model { model: "mock-model", current: true, .. }));
     }
 
     #[test]

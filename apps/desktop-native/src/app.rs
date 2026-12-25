@@ -126,29 +126,20 @@ impl App {
         }
     }
 
-    /// Wheel scrolling over the sidebar pages the session list; over the transcript it
-    /// releases the follow-the-tail latch.
+    /// Wheel-up over the transcript releases the follow-the-tail latch (the scroll
+    /// regions do their own scrolling; the sidebar's is not the transcript's).
     fn route_scroll(&mut self, f: &Frame<'_>) {
-        let mut lines = 0i64;
         let mut scrolled_up = false;
         for event in f.events() {
             match event {
-                Event::PointerMoved { x, .. } => self.ctx.pointer_x = *x,
-                Event::PointerLeft => self.ctx.pointer_x = f32::MAX,
-                Event::Scroll { dy, .. } if self.ctx.pointer_x < theme::SIDEBAR_WIDTH => {
-                    lines -= (dy / 24.0).round().clamp(-12.0, 12.0) as i64;
-                    if lines == 0 && *dy != 0.0 {
-                        lines = if *dy > 0.0 { -1 } else { 1 };
-                    }
+                Event::PointerMoved { x, y, .. } => self.ctx.pointer = (*x, *y),
+                Event::PointerLeft => self.ctx.pointer = (f32::MAX, f32::MAX),
+                Event::Scroll { dy, .. } if *dy > 0.0 => {
+                    let (x, y) = self.ctx.pointer;
+                    scrolled_up |= !self.ctx.sidebar.contains(x, y);
                 }
-                Event::Scroll { dy, .. } if *dy > 0.0 => scrolled_up = true,
                 _ => {}
             }
-        }
-        if lines != 0 {
-            let max = crate::view::sidebar::line_count(&self.state) as i64;
-            self.ctx.sidebar_offset =
-                (self.ctx.sidebar_offset as i64 + lines).clamp(0, max) as usize;
         }
         if scrolled_up && self.state.follow_tail {
             self.dispatch(Action::ScrolledUp);
@@ -252,7 +243,7 @@ impl App {
             "window": { "width": width, "height": height, "scale": 1.0 },
             "state": self.state,
             "hit": self.ctx.hits,
-            "hit_source": "estimated",
+            "hit_source": "tracked",
             "press": self.press,
         });
         let tmp = path.with_extension("tmp");
@@ -346,7 +337,7 @@ impl gfx::App for App {
             self.note_presses(f);
         }
         self.frames += 1;
-        self.ctx.hits.clear();
+        self.ctx.begin_frame(self.state.theme);
         shell::render(f, &self.state, &mut self.ctx);
         for action in std::mem::take(&mut self.ctx.actions) {
             self.dispatch(action);
@@ -359,22 +350,23 @@ impl gfx::App for App {
             self.dump_state();
             self.hooks(f);
             // Gateway actions wake the window themselves; the timer only serves the
-            // layout feedback, the file-based test hooks and the sidebar's clock.
+            // file-based test hooks and the sidebar's clock.
             // The dump is written at most every 50 ms, so a frame inside that window
             // needs a later one to get its state out.
             let polled = self.hooks.control.is_some()
                 || self.hooks.dump_state.is_some()
                 || self.hooks.exit_after_ms.is_some()
                 || self.hooks.screenshot_after.is_some();
-            // A grid sizes its columns from the frame before, so the first frame after a
-            // change can place widgets where the next one will not. While clickable
+            // A grid sizes its columns and a fit pane its height from the frame before, so
+            // the first frame after a change can place widgets where the next one will
+            // not. While clickable
             // widgets are still moving, draw again at once: otherwise the stale layout
             // stays up until the next event, and a click on it lands on nothing.
             let moving = self.ctx.hits != self.last_hits;
             if moving {
                 self.last_hits.clone_from(&self.ctx.hits);
             }
-            let wait = if self.ctx.unsettled || moving {
+            let wait = if moving {
                 0
             } else if polled {
                 50

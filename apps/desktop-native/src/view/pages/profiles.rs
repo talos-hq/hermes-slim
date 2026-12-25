@@ -6,17 +6,15 @@
 //! grant may use, so another profile is opened with its launch command, which the
 //! action row copies.
 
-use super::kit::{
-    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, FIELD_W, GRID_INSET, GRID_ROW_H, LINE_H,
-};
+use super::kit::{facts, flash, header, state_card, Cursor, BUTTON_ROW_H};
 use super::page_frame;
 use crate::model::pages::profiles::{launch_command, Form, Profile, State};
 use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
-use crate::view::widgets::{button_width, fit};
-use crate::view::{ViewCtx, CARD_PAD, ROW_H};
-use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
+use crate::view::widgets::{fit, section};
+use crate::view::ViewCtx;
+use kernal_api::gfx::{ButtonKind, Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Profiles;
@@ -27,16 +25,11 @@ const FORM_LABEL_W: f32 = 70.0;
 const FORM_FIELD_W: f32 = 290.0;
 /// Lines of the SOUL editor.
 const SOUL_ROWS: usize = 14;
-/// One "label value" row of a card with the spacing under it (a horizontal row is as
-/// tall as a button).
-const FACT_H: f32 = BUTTON_ROW_H;
-
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.profiles;
     page_frame(f, state, ctx, |f, ctx| {
         let mut at = header(
             f,
-            ctx,
             state.theme,
             "Profiles",
             "Separate homes for settings, memory, skills and sessions. A window serves one profile.",
@@ -92,7 +85,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             Remote::Ready(_) => {
                 let shown = &profiles[offset..(offset + fit_rows).min(profiles.len())];
                 f.horizontal(|f| {
-                    list(f, state, page, ctx, &at, shown);
+                    list(f, state, page, ctx, shown);
                     f.vertical(|f| side(f, state, page, ctx, &at));
                 });
             }
@@ -100,23 +93,20 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     });
 }
 
-/// A plain button in a row at height `y`: `profiles.action.<id>`; true when clicked.
+const PLAIN: ButtonKind = ButtonKind::Standard;
+
+/// A button published as `profiles.action.<id>` while it is enabled; true when clicked.
 fn button(
     f: &mut Frame<'_>,
     ctx: &mut ViewCtx,
-    y: f32,
+    kind: ButtonKind,
     enabled: bool,
     text: &str,
     id: &str,
 ) -> bool {
-    let x = ctx.right_edge() - f.available_width();
-    if enabled {
-        ctx.hit(
-            format!("profiles.action.{id}"),
-            [x, y, button_width(f, text), ROW_H],
-        );
-    }
-    f.enabled(enabled, |f| f.button(text))
+    ctx.track_if(f, enabled, format!("profiles.action.{id}"), |f| {
+        f.enabled(enabled, |f| f.button_with(text, kind))
+    })
 }
 
 fn toolbar(
@@ -127,22 +117,21 @@ fn toolbar(
     at: &mut Cursor,
     (offset, fit_rows, total): (usize, usize, usize),
 ) {
-    let y = at.y;
     f.horizontal(|f| {
-        if button(f, ctx, y, !page.form.open, "New profile", "new") {
+        if button(f, ctx, PLAIN, !page.form.open, "New profile", "new") {
             ctx.page_ui(PAGE, "new", Value::Null);
         }
-        if button(f, ctx, y, true, "Refresh", "refresh") {
+        if button(f, ctx, PLAIN, true, "Refresh", "refresh") {
             ctx.page_ui(PAGE, "refresh", Value::Null);
         }
         if total > fit_rows {
             let last = (offset + fit_rows).min(total);
             let text = format!("{}–{last} of {total}", offset + 1);
             f.styled_label(&text, theme::muted(state.theme));
-            if button(f, ctx, y, offset > 0, "Previous", "prev") {
+            if button(f, ctx, PLAIN, offset > 0, "Previous", "prev") {
                 ctx.page_ui(PAGE, "scroll", json!(offset.saturating_sub(fit_rows)));
             }
-            if button(f, ctx, y, last < total, "Next", "next") {
+            if button(f, ctx, PLAIN, last < total, "Next", "next") {
                 ctx.page_ui(PAGE, "scroll", json!(offset + fit_rows));
             }
         }
@@ -168,14 +157,7 @@ fn role(page: &State, profile: &Profile) -> &'static str {
     }
 }
 
-fn list(
-    f: &mut Frame<'_>,
-    state: &AppState,
-    page: &State,
-    ctx: &mut ViewCtx,
-    at: &Cursor,
-    shown: &[Profile],
-) {
+fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, shown: &[Profile]) {
     let columns = [column(NAME_W), column(MODEL_W), column(ROLE_W)];
     let muted = theme::muted(state.theme);
     let own = TextStyle {
@@ -185,18 +167,14 @@ fn list(
     let size = theme::TEXT_SIZE;
     let drawn = f.grid("profiles.list", &columns, |grid| {
         for title in ["Profile", "Model", ""] {
-            grid.cell(|f| f.styled_label(title, theme::muted_small(state.theme)));
+            grid.cell(|f| section(f, state.theme, title));
         }
-        for (index, profile) in shown.iter().enumerate() {
-            let y = at.y + GRID_INSET + GRID_ROW_H * (index + 1) as f32;
-            ctx.hit(
-                format!("profiles.row.{}", profile.name),
-                [at.left, y, NAME_W, ROW_H],
-            );
+        for profile in shown {
             let selected = page.selected.as_deref() == Some(profile.name.as_str());
+            let id = format!("profiles.row.{}", profile.name);
             let clicked = grid.cell(|f| {
                 let name = fit(f, &profile.name, size, NAME_W - 12.0);
-                f.selectable_row(&name, selected)
+                ctx.track(f, id, |f| f.selectable_row(&name, selected))
             });
             if clicked && !selected {
                 ctx.page_ui(PAGE, "select", json!(profile.name));
@@ -214,7 +192,6 @@ fn list(
 
 /// The right column: an action row at the cursor's height, then the form or the profile.
 fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at: &Cursor) {
-    let y = at.y;
     let profile = page.selected();
     let is_own = profile.is_some_and(|p| page.own.as_deref() == Some(p.name.as_str()));
     f.horizontal(|f| {
@@ -225,14 +202,14 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
             } else {
                 "Create profile"
             };
-            if button(f, ctx, y, !saving, text, "create") {
+            if button(f, ctx, ButtonKind::Primary, !saving, text, "create") {
                 ctx.page_ui(PAGE, "create", Value::Null);
             }
-            if button(f, ctx, y, !saving, "Cancel", "cancel") {
+            if button(f, ctx, PLAIN, !saving, "Cancel", "cancel") {
                 ctx.page_ui(PAGE, "cancel_new", Value::Null);
             }
         } else if let Some(profile) = profile {
-            if button(f, ctx, y, true, "Copy launch command", "copy") {
+            if button(f, ctx, PLAIN, true, "Copy launch command", "copy") {
                 f.copy_text(&launch_command(&profile.name));
                 ctx.page_ui(PAGE, "copied", json!(profile.name));
             }
@@ -243,10 +220,10 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
                 } else {
                     "Save SOUL"
                 };
-                if button(f, ctx, y, dirty, text, "save") {
+                if button(f, ctx, ButtonKind::Primary, dirty, text, "save") {
                     ctx.page_ui(PAGE, "soul_save", Value::Null);
                 }
-                if button(f, ctx, y, dirty, "Revert", "revert") {
+                if button(f, ctx, PLAIN, dirty, "Revert", "revert") {
                     ctx.page_ui(PAGE, "soul_revert", Value::Null);
                 }
             }
@@ -256,31 +233,24 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
     });
     let height = (at.rest() - BUTTON_ROW_H).max(40.0);
     let view = ScrollOptions::new("profiles.side", height);
-    let left = ctx.right_edge() - f.available_width();
-    let top = y + BUTTON_ROW_H;
-    let _ = f.scroll_with(&view, |f| {
+    ctx.scroll(f, &view, |f, ctx| {
         if page.form.open {
-            form(f, state, &page.form, ctx, left, top);
+            form(f, state, &page.form, ctx);
         } else if let Some(profile) = profile {
-            detail(f, state, page, profile, ctx, (left, top));
+            detail(f, state, page, profile, ctx);
         }
     });
 }
 
-fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx, left: f32, top: f32) {
+fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx) {
     let muted = theme::muted(state.theme);
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.styled_label("New profile", theme::strong());
         let columns = [column(FORM_LABEL_W), column(FORM_FIELD_W)];
-        let field_x = left + CARD_PAD.0 + FORM_LABEL_W + theme::SPACING;
-        ctx.hit(
-            "profiles.form.name",
-            [field_x, top + CARD_PAD.1 + LINE_H + GRID_INSET, FIELD_W, ROW_H],
-        );
         let drawn = f.grid("profiles.form", &columns, |grid| {
             grid.cell(|f| f.styled_label("Name", muted));
             let mut name = form.name.clone();
-            if grid.cell(|f| f.text_field(&mut name)) {
+            if grid.cell(|f| ctx.track(f, "profiles.form.name", |f| f.text_field(&mut name))) {
                 ctx.page_ui(PAGE, "form_name", json!(name));
             }
         });
@@ -290,24 +260,14 @@ fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx, lef
         if let Some(error) = &form.error {
             f.styled_label(error, theme::destructive(state.theme));
         }
-        f.styled_label(
-            "Lowercase letters, numbers, '-' or '_'. The profile starts from the default settings with its own memory, skills and sessions; open it with `hermes desktop --profile <name>`.",
-            theme::muted_small(state.theme),
-        );
+        f.sized_label("Lowercase letters, numbers, '-' or '_'. The profile starts from the default settings with its own memory, skills and sessions; open it with `hermes desktop --profile <name>`.", theme::HINT_SIZE, theme::muted(state.theme));
     });
 }
 
-fn detail(
-    f: &mut Frame<'_>,
-    state: &AppState,
-    page: &State,
-    profile: &Profile,
-    ctx: &mut ViewCtx,
-    (left, top): (f32, f32),
-) {
+fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, profile: &Profile, ctx: &mut ViewCtx) {
     let muted = theme::muted(state.theme);
     let is_own = page.own.as_deref() == Some(profile.name.as_str());
-    let room = f.available_width() - 2.0 * CARD_PAD.0 - 110.0;
+    let room = f.available_width() - 130.0;
     let none = |text: &str| {
         if text.is_empty() {
             "-".to_string()
@@ -332,8 +292,7 @@ fn detail(
         ),
         ("Open with".to_string(), launch_command(&profile.name)),
     ];
-    let card_h = 2.0 * CARD_PAD.1 + FACT_H * (lines.len() + 1) as f32 - theme::SPACING;
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.horizontal(|f| {
             f.styled_label(&profile.name, theme::strong());
             if is_own {
@@ -349,7 +308,7 @@ fn detail(
         });
         facts(f, state.theme, &lines);
     });
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.styled_label("SOUL.md", theme::strong());
         if !is_own {
             f.styled_label(
@@ -366,15 +325,8 @@ fn detail(
             Remote::Idle | Remote::Loading => f.status("Loading…", TextRole::Accent),
             Remote::Failed(message) => f.status(message, TextRole::Danger),
             Remote::Ready(soul) => {
-                // Two label lines head the card (measured: one pixel short of two lines).
-                let area_y = top + card_h + theme::SPACING + CARD_PAD.1 + 2.0 * LINE_H - 1.0;
-                let area_w = f.available_width();
-                ctx.hit(
-                    "profiles.soul",
-                    [left + CARD_PAD.0, area_y, area_w, 120.0],
-                );
                 let mut text = page.soul_text().to_string();
-                if f.text_area(&mut text, SOUL_ROWS) {
+                if ctx.track(f, "profiles.soul", |f| f.text_area(&mut text, SOUL_ROWS)) {
                     ctx.page_ui(PAGE, "soul_edit", json!(text));
                 }
                 if !soul.exists && page.draft.is_none() {

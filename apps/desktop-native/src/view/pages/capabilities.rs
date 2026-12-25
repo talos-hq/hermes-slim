@@ -6,16 +6,15 @@
 //! with the cron and profiles pages, which use the same list | detail layout.
 
 use super::kit::{
-    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, FIELD_W, GRID_INSET, GRID_ROW_H,
-    SEARCH_FIELD_H, TOOLBAR_H,
+    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, GRID_INSET, GRID_ROW_H, TOOLBAR_H,
 };
 use super::page_frame;
 use crate::model::pages::capabilities::{Item, State, Tab};
 use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
-use crate::view::widgets::{button_width, fit};
-use crate::view::{ViewCtx, ROW_H};
+use crate::view::widgets::fit;
+use crate::view::ViewCtx;
 use kernal_api::gfx::{Column, ColumnAlign, Frame, MarkdownOptions, ScrollOptions, TextRole};
 use serde_json::json;
 
@@ -30,7 +29,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     page_frame(f, state, ctx, |f, ctx| {
         let mut at = header(
             f,
-            ctx,
             state.theme,
             "Capabilities",
             "Skills, toolsets and MCP servers the agent can use. Changes apply to new sessions.",
@@ -82,10 +80,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 let shown = &rows[offset..(offset + fit_rows).min(rows.len())];
                 let height = at.rest();
                 f.horizontal(|f| {
-                    list(f, state, page, ctx, &at, shown);
+                    list(f, state, page, ctx, shown);
                     f.vertical(|f| {
                         let view = ScrollOptions::new("capabilities.detail", height);
-                        let _ = f.scroll_with(&view, |f| detail(f, state, page));
+                        let _ = f.scroll_with(&view, |f| detail(f, state, page, ctx));
                     });
                 });
             }
@@ -116,18 +114,16 @@ fn tabs(f: &mut Frame<'_>, page: &State, ctx: &mut ViewCtx, at: &mut Cursor) {
         align: ColumnAlign::Left,
     }; 3];
     let drawn = f.grid("capabilities.tabs", &columns, |grid| {
-        for (index, tab) in Tab::ALL.into_iter().enumerate() {
+        for tab in Tab::ALL {
             let count = page.listing(tab).rows.ready().map(Vec::len);
             let label = match count {
                 Some(count) => format!("{} ({count})", tab.label()),
                 None => tab.label().to_string(),
             };
-            let x = at.left + (TAB_W + theme::SPACING) * index as f32;
-            ctx.hit(
-                format!("capabilities.tab.{}", tab.slug()),
-                [x, at.y + GRID_INSET, TAB_W, ROW_H],
-            );
-            if grid.cell(|f| f.selectable_row(&label, page.tab == tab)) && page.tab != tab {
+            let id = format!("capabilities.tab.{}", tab.slug());
+            let clicked =
+                grid.cell(|f| ctx.track(f, id, |f| f.selectable_row(&label, page.tab == tab)));
+            if clicked && page.tab != tab {
                 ctx.page_ui(PAGE, "tab", json!(tab.slug()));
             }
         }
@@ -146,21 +142,13 @@ fn toolbar(
     at: &mut Cursor,
     (offset, fit_rows, total): (usize, usize, usize),
 ) {
-    let y = at.y + 1.0;
     f.horizontal(|f| {
         f.styled_label("Search", theme::muted(state.theme));
-        let x = ctx.right_edge() - f.available_width();
-        ctx.hit("capabilities.search", [x, at.y, FIELD_W, SEARCH_FIELD_H]);
         let mut query = page.query.clone();
-        if f.text_field(&mut query) {
+        if ctx.track(f, "capabilities.search", |f| f.text_field(&mut query)) {
             ctx.page_ui(PAGE, "search", json!(query));
         }
-        let x = ctx.right_edge() - f.available_width();
-        ctx.hit(
-            "capabilities.action.refresh",
-            [x, y, button_width(f, "Refresh"), ROW_H],
-        );
-        if f.button("Refresh") {
+        if ctx.track(f, "capabilities.action.refresh", |f| f.button("Refresh")) {
             ctx.page_ui(PAGE, "refresh", json!(null));
         }
         if total > fit_rows {
@@ -168,24 +156,14 @@ fn toolbar(
             let label = format!("{}–{last} of {total}", offset + 1);
             f.styled_label(&label, theme::muted(state.theme));
             let (back, forward) = (offset > 0, last < total);
-            let x = ctx.right_edge() - f.available_width();
-            if back {
-                ctx.hit(
-                    "capabilities.action.prev",
-                    [x, y, button_width(f, "Previous"), ROW_H],
-                );
-            }
-            if f.enabled(back, |f| f.button("Previous")) {
+            if ctx.track_if(f, back, "capabilities.action.prev", |f| {
+                f.enabled(back, |f| f.button("Previous"))
+            }) {
                 ctx.page_ui(PAGE, "scroll", json!(offset.saturating_sub(fit_rows)));
             }
-            let x = ctx.right_edge() - f.available_width();
-            if forward {
-                ctx.hit(
-                    "capabilities.action.next",
-                    [x, y, button_width(f, "Next"), ROW_H],
-                );
-            }
-            if f.enabled(forward, |f| f.button("Next")) {
+            if ctx.track_if(f, forward, "capabilities.action.next", |f| {
+                f.enabled(forward, |f| f.button("Next"))
+            }) {
                 ctx.page_ui(PAGE, "scroll", json!(offset + fit_rows));
             }
         }
@@ -193,14 +171,7 @@ fn toolbar(
     at.y += TOOLBAR_H;
 }
 
-fn list(
-    f: &mut Frame<'_>,
-    state: &AppState,
-    page: &State,
-    ctx: &mut ViewCtx,
-    at: &Cursor,
-    shown: &[&Item],
-) {
+fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, shown: &[&Item]) {
     let listing = page.listing(page.tab);
     let columns = [
         Column {
@@ -218,28 +189,22 @@ fn list(
     ];
     let muted = theme::muted(state.theme);
     let drawn = f.grid("capabilities.list", &columns, |grid| {
-        for (index, item) in shown.iter().enumerate() {
-            let y = at.y + GRID_INSET + GRID_ROW_H * index as f32;
+        for item in shown {
             let pending = listing.pending.contains(&item.id);
-            if !pending {
-                ctx.hit(
-                    format!("capabilities.toggle.{}", item.id),
-                    [at.left, y, SWITCH_W, ROW_H],
-                );
-            }
             let mut enabled = item.enabled;
-            if grid.cell(|f| f.enabled(!pending, |f| f.toggle(&mut enabled, ""))) {
+            let id = format!("capabilities.toggle.{}", item.id);
+            if grid.cell(|f| {
+                ctx.track_if(f, !pending, id, |f| {
+                    f.enabled(!pending, |f| f.toggle(&mut enabled, ""))
+                })
+            }) {
                 ctx.page_ui(PAGE, "toggle", json!(item.id));
             }
-            let name_x = at.left + SWITCH_W + theme::SPACING;
-            ctx.hit(
-                format!("capabilities.row.{}", item.id),
-                [name_x, y, NAME_W, ROW_H],
-            );
             let selected = listing.selected.as_deref() == Some(item.id.as_str());
+            let id = format!("capabilities.row.{}", item.id);
             let clicked = grid.cell(|f| {
                 let label = fit(f, &item.title, theme::TEXT_SIZE, NAME_W - 12.0);
-                f.selectable_row(&label, selected)
+                ctx.track(f, id, |f| f.selectable_row(&label, selected))
             });
             if clicked && !selected {
                 ctx.page_ui(PAGE, "select", json!(item.id));
@@ -255,10 +220,10 @@ fn list(
     }
 }
 
-fn detail(f: &mut Frame<'_>, state: &AppState, page: &State) {
+fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
     let muted = theme::muted(state.theme);
     let Some(item) = page.selected() else {
-        f.card(|f| {
+        crate::view::widgets::card(f, state.theme, |f| {
             f.styled_label("Nothing selected", theme::strong());
             f.styled_label(
                 "Pick a row to see what it is and where it comes from.",
@@ -267,7 +232,7 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State) {
         });
         return;
     };
-    f.card(|f| {
+    crate::view::widgets::card(f, state.theme, |f| {
         f.horizontal(|f| {
             f.styled_label(&item.title, theme::strong());
             if item.enabled {
@@ -288,12 +253,17 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State) {
         Remote::Idle => {}
         Remote::Loading => f.status("Loading SKILL.md…", TextRole::Accent),
         Remote::Failed(message) => f.status(message, TextRole::Danger),
-        Remote::Ready(doc) if doc.name == item.id => f.card(|f| {
-            f.styled_label("SKILL.md", theme::strong());
-            f.styled_label(&doc.path, theme::muted_small(state.theme));
-            f.separator();
-            let _ = f.markdown_with(&doc.content, &MarkdownOptions::new());
-        }),
+        Remote::Ready(doc) if doc.name == item.id => {
+            crate::view::widgets::card(f, state.theme, |f| {
+                f.styled_label("SKILL.md", theme::strong());
+                f.sized_label(&doc.path, theme::HINT_SIZE, theme::muted(state.theme));
+                f.separator();
+                let output = f.markdown_with(&doc.content, &MarkdownOptions::new());
+                if let Some(url) = output.link {
+                    ctx.emit(crate::model::Action::OpenLink { url });
+                }
+            })
+        }
         Remote::Ready(_) => {}
     }
 }

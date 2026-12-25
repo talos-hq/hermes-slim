@@ -87,10 +87,9 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
   `composer.input`, `composer.send`, `composer.stop`, `approval.<choice>`,
   `clarify.choice.<n>`), never by coordinates. A widget is in `dump["hit"]` only while it
   is on screen, so "Stop is gone" is `"composer.stop" not in dump["hit"]`.
-- Models and Settings have ids too (`models.filter`, `models.row.<provider>.<model>`,
-  `models.apply.session|default`, `settings.option.<key>.<option>`, `settings.save`,
-  `settings.key.open|remove.<KEY>`, `settings.key.save`), present only while the control is
-  inside the visible part of the page. A long list is narrowed by typing in the filter
+- Every id is the rect the framework reported for its widget (`hit_source: "tracked"`);
+  the app's README lists them. A control inside a scroll region has an id only while it
+  is in the region's viewport, cut to the visible part. A long list is narrowed by typing in the filter
   (`pick_model`), not by scrolling. `hit_ending(app, prefix, suffix)` finds an id whose
   middle is data.
 - `app.backend.rest("GET", "/api/config")` asks the gateway directly (a fresh

@@ -1,97 +1,52 @@
-//! Layout bookkeeping shared by the pages: `Lay` (Messaging, Memory, Logs) and, further
-//! down, the hand-advanced `Cursor` of the list | detail pages (Capabilities, Cron, Profiles).
+//! Helpers shared by the pages: `Lay` (Messaging, Memory, Logs) and, further down, the
+//! `Cursor` of the list | detail pages (Capabilities, Cron, Profiles).
 //!
-//! The facade reports no widget rectangles and a scroll region has no measurable
-//! height, so these pages are built from rows of known height and `Lay` adds them up:
-//! it knows where the next row starts and records a `--dump-state` hit rect for every
-//! control it draws. Text of unknown height (wrapped prose, code boxes) may only follow
-//! the last control of its region.
-//!
-//! A page is `header rows / one scroll region / bottom card`. Header rows are placed
-//! from the top of the window and scroll rows from the region's top minus its offset.
-//! The bottom card is made of plain rows too, so its height is known up front and the
-//! scroll region takes exactly what is left of the body.
+//! A page is `header rows / bottom card (a pane as tall as its content) / one scroll
+//! region that fills the rest`. `Lay` draws rows and remembers the rectangle
+//! `Frame::tracked` reported for each control in them, for `--dump-state`; the page
+//! commits them as they are (header rows, the bottom card) or cut to the scroll region
+//! they were drawn in.
 
-use crate::model::{Action, AppState, Notice, Page, ThemeChoice};
+use crate::model::{AppState, Notice, Page, ThemeChoice};
 use crate::theme;
 use crate::view::widgets::{button_width, fit};
-use crate::view::{ViewCtx, CARD_PAD, PANEL_MARGIN, ROW_H};
-use kernal_api::gfx::{Frame, TextRole};
+use crate::view::ViewCtx;
+use kernal_api::gfx::{ButtonKind, Frame, Rect, ScrollOptions, TextRole};
 use serde_json::json;
 
-/// Height of the top bar: its row, the separator and the spacing around it (measured).
-pub const TOPBAR_H: f32 = ROW_H + theme::SPACING + 6.0 + theme::SPACING;
-/// Height of a row holding a single-line text field (measured).
-pub const FIELD_H: f32 = 20.0;
-/// Width of `Frame::text_field` when the row has room for it.
-pub const FIELD_W: f32 = 280.0;
-/// The card's border is part of its size.
-const CARD_EDGE: f32 = 1.0;
-/// Spacing between rows inside `Frame::list`.
-const LIST_SPACING: f32 = theme::SPACING / 2.0;
+/// Height of a plain button / selectable row at the 13 px base size.
+pub const ROW_H: f32 = 18.0;
 
 pub struct Lay {
-    /// Top of the next row, in the coordinates the hits are recorded in.
-    pub y: f32,
-    /// Right edge of the content area (window x).
-    right: f32,
-    spacing: f32,
-    hits: Vec<(String, [f32; 4])>,
+    theme: ThemeChoice,
+    hits: Vec<(String, Rect)>,
 }
 
 impl Lay {
-    /// Rows that start at window y `top` (header rows, or `0.0` for scroll content).
-    pub fn new(ctx: &ViewCtx, top: f32) -> Self {
+    pub fn new(ctx: &ViewCtx) -> Self {
         Self {
-            y: top,
-            right: ctx.right_edge(),
-            spacing: theme::SPACING,
+            theme: ctx.theme,
             hits: Vec::new(),
         }
     }
 
-    /// First row under the top bar.
-    pub fn under_topbar(ctx: &ViewCtx) -> Self {
-        Self::new(ctx, PANEL_MARGIN + TOPBAR_H)
-    }
-
-    /// A horizontal row `height` pixels tall.
-    pub fn row(
-        &mut self,
-        f: &mut Frame<'_>,
-        height: f32,
-        body: impl FnOnce(&mut Frame<'_>, &mut Row<'_>),
-    ) {
-        let mut row = Row { lay: self, height };
-        f.horizontal(|f| body(f, &mut row));
-        self.y += height + self.spacing;
-    }
-
-    /// A plain 18 px row.
+    /// A horizontal row.
     pub fn line(&mut self, f: &mut Frame<'_>, body: impl FnOnce(&mut Frame<'_>, &mut Row<'_>)) {
-        self.row(f, ROW_H, body);
+        let mut row = Row { lay: self };
+        f.horizontal(|f| body(f, &mut row));
     }
 
     pub fn space(&mut self, f: &mut Frame<'_>, amount: f32) {
         f.space(amount);
-        self.y += amount;
     }
 
     pub fn card(&mut self, f: &mut Frame<'_>, body: impl FnOnce(&mut Frame<'_>, &mut Lay)) {
-        let inset = (CARD_PAD.0 + CARD_EDGE, CARD_PAD.1 + CARD_EDGE);
-        self.y += inset.1;
-        self.right -= inset.0;
-        f.card(|f| body(f, self));
-        self.right += inset.0;
-        self.y += inset.1;
+        crate::view::widgets::card(f, self.theme, |f| body(f, self));
     }
 
     /// Rows at list spacing (half the usual gap).
     pub fn list(&mut self, f: &mut Frame<'_>, body: impl FnOnce(&mut Frame<'_>, &mut Lay)) {
-        let outer = std::mem::replace(&mut self.spacing, LIST_SPACING);
         f.list(|f| body(f, self));
-        self.spacing = outer;
-        self.y += outer - LIST_SPACING;
     }
 
     /// A nested scroll region of fixed `height` for text of unknown length. With an
@@ -103,52 +58,67 @@ impl Lay {
         height: f32,
         body: impl FnOnce(&mut Frame<'_>),
     ) {
+        let name = id.unwrap_or("block");
+        let tracked = f.tracked(|f| f.scroll_with(&ScrollOptions::new(name, height), body));
         if let Some(id) = id {
-            let width = f.available_width();
-            self.hits
-                .push((id.to_string(), [self.right - width, self.y, width, height]));
+            self.hits.push((id.to_string(), tracked.rect));
         }
-        f.scroll(height, body);
-        self.y += height + self.spacing;
     }
 
-    /// Record the hits of header rows as they are.
+    /// Draw a control outside a row and remember its rect.
+    pub fn track<R>(
+        &mut self,
+        f: &mut Frame<'_>,
+        id: impl Into<String>,
+        widget: impl FnOnce(&mut Frame<'_>) -> R,
+    ) -> R {
+        let tracked = f.tracked(widget);
+        self.hits.push((id.into(), tracked.rect));
+        tracked.inner
+    }
+
+    /// Record the hits of rows drawn outside a scroll region.
     pub fn commit(self, ctx: &mut ViewCtx) {
         for (id, rect) in self.hits {
             ctx.hit(id, rect);
         }
     }
 
-    /// Record the hits of scroll content: `top` is the region's window y, `offset` how
-    /// far it is scrolled. A control outside the viewport is not clickable, so it is left out.
-    pub fn commit_scrolled(self, ctx: &mut ViewCtx, top: f32, offset: f32, height: f32) {
-        for (id, mut rect) in self.hits {
-            rect[1] += top - offset;
-            if rect[1] >= top && rect[1] + rect[3] <= top + height {
-                ctx.hit(id, rect);
-            }
-        }
+    /// Record the hits of rows drawn inside the scroll region whose viewport is `view`.
+    pub fn commit_in(self, ctx: &mut ViewCtx, view: Rect) {
+        ctx.hits_in(view, self.hits);
     }
 }
 
 pub struct Row<'a> {
     lay: &'a mut Lay,
-    height: f32,
 }
 
 impl Row<'_> {
-    /// Record a control `width` x `height` at the row's current x, centred vertically.
-    pub fn hit(&mut self, f: &Frame<'_>, id: impl Into<String>, width: f32, height: f32) {
-        let x = self.lay.right - f.available_width();
-        let y = self.lay.y + (self.height - height) / 2.0;
-        self.lay.hits.push((id.into(), [x, y, width, height]));
+    /// Draw a control and remember its rect.
+    pub fn track<R>(
+        &mut self,
+        f: &mut Frame<'_>,
+        id: impl Into<String>,
+        widget: impl FnOnce(&mut Frame<'_>) -> R,
+    ) -> R {
+        self.lay.track(f, id, widget)
     }
 
     /// A plain button with a hit rect.
     pub fn button(&mut self, f: &mut Frame<'_>, id: impl Into<String>, label: &str) -> bool {
-        let width = button_width(f, label);
-        self.hit(f, id, width, ROW_H);
-        f.button(label)
+        self.track(f, id, |f| f.button(label))
+    }
+
+    /// A button of the given prominence with a hit rect.
+    pub fn button_with(
+        &mut self,
+        f: &mut Frame<'_>,
+        id: impl Into<String>,
+        label: &str,
+        kind: ButtonKind,
+    ) -> bool {
+        self.track(f, id, |f| f.button_with(label, kind))
     }
 
     /// A row-wide selectable entry with a hit rect.
@@ -159,17 +129,9 @@ impl Row<'_> {
         label: &str,
         selected: bool,
     ) -> bool {
-        let width = f.available_width();
-        self.hit(f, id, width, ROW_H);
         // A button centres its text in a horizontal layout; a vertical one aligns it left.
-        f.vertical(|f| f.selectable_row(label, selected))
+        self.track(f, id, |f| f.vertical(|f| f.selectable_row(label, selected)))
     }
-}
-
-/// Height of a card holding `lines` plain rows.
-pub fn card_height(lines: usize) -> f32 {
-    let rows = lines as f32 * ROW_H + lines.saturating_sub(1) as f32 * theme::SPACING;
-    2.0 * (CARD_PAD.1 + CARD_EDGE) + rows
 }
 
 /// `text` followed by spaces until it is at least `width` wide (column alignment in a
@@ -181,24 +143,9 @@ pub fn pad_to(f: &Frame<'_>, text: &str, width: f32) -> String {
     format!("{text}{}", " ".repeat(count))
 }
 
-/// The app-wide notice (action results), with its Dismiss button. Shared by the pages
-/// built on `kit`.
-pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay, page: &str) {
-    let Some(notice) = &state.notice else {
-        return;
-    };
-    lay.line(f, |f, row| {
-        let role = if notice.error {
-            TextRole::Danger
-        } else {
-            TextRole::Success
-        };
-        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
-        f.status(&fit(f, &notice.text, theme::TEXT_SIZE, room), role);
-        if row.button(f, format!("{page}.notice.dismiss"), "Dismiss") {
-            ctx.emit(Action::DismissNotice);
-        }
-    });
+/// The page's notice (action results), with its Dismiss button.
+pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    crate::view::widgets::notice(f, state, ctx);
 }
 
 // ---- list | detail pages (capabilities, cron, profiles): a cursor advanced by hand ----
@@ -207,24 +154,19 @@ pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut 
 pub const GRID_ROW_H: f32 = 26.0;
 /// A grid's first row starts this far below the grid's top (measured).
 pub const GRID_INSET: f32 = 9.0;
-/// Height of a single-line text field's hit rect.
-pub const SEARCH_FIELD_H: f32 = 19.0;
 /// A horizontal row holding a text field, with the spacing under it.
-pub const TOOLBAR_H: f32 = SEARCH_FIELD_H + theme::SPACING;
-/// A one-line label with the spacing under it.
-pub const LINE_H: f32 = 17.0 + theme::SPACING;
+pub const TOOLBAR_H: f32 = 19.0 + theme::SPACING;
 /// A horizontal row of plain buttons, with the spacing under it.
 pub const BUTTON_ROW_H: f32 = ROW_H + theme::SPACING;
-/// The heading line with the spacing under it (measured).
-const HEADING_H: f32 = 20.0 + theme::SPACING;
 
-/// Where the next widget of a page body starts, in window pixels. The facade reports
-/// no widget rects, so a page advances this by the known height of what it draws.
+/// The height a page body has left, as measured under its header and then counted
+/// down by the rows the page draws: the list | detail pages size their paged lists and
+/// the detail column's scroll region from it.
 #[derive(Clone, Copy, Debug)]
 pub struct Cursor {
-    pub left: f32,
+    /// Height drawn since the measurement.
     pub y: f32,
-    /// Bottom edge of the page's scroll region.
+    /// Height that was left at the measurement.
     pub bottom: f32,
 }
 
@@ -241,25 +183,15 @@ impl Cursor {
 }
 
 /// Page title and one-line summary; returns the cursor below them.
-pub fn header(
-    f: &mut Frame<'_>,
-    ctx: &ViewCtx,
-    choice: ThemeChoice,
-    title: &str,
-    summary: &str,
-) -> Cursor {
-    let left = ctx.right_edge() - f.available_width();
-    // The scroll region ends one spacing above the body's bottom edge.
-    let bottom = ctx.body_bottom() - theme::SPACING;
-    let top = ctx.body_bottom() - ctx.main_scroll_h;
-    f.space(12.0);
+pub fn header(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, summary: &str) -> Cursor {
+    f.space(8.0);
     f.heading(title);
     f.styled_label(summary, theme::muted(choice));
     f.space(8.0);
     Cursor {
-        left,
-        y: top + 12.0 + HEADING_H + LINE_H + 8.0,
-        bottom,
+        y: 0.0,
+        // Leave a spacing free at the bottom so nothing touches the status bar.
+        bottom: f.available_height() - theme::SPACING,
     }
 }
 
@@ -283,12 +215,9 @@ pub fn flash(
         };
         let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
         f.status(&fit(f, &flash.text, theme::TEXT_SIZE, room), role);
-        let x = ctx.right_edge() - f.available_width();
-        ctx.hit(
-            format!("{slug}.action.dismiss"),
-            [x, at.y, button_width(f, "Dismiss"), ROW_H],
-        );
-        if f.button("Dismiss") {
+        if ctx.track(f, format!("{slug}.action.dismiss"), |f| {
+            f.button_with("Dismiss", ButtonKind::Ghost)
+        }) {
             ctx.page_ui(page, "dismiss", json!(null));
         }
     });
@@ -297,7 +226,7 @@ pub fn flash(
 
 /// The card a page shows instead of its list: not connected, failed, empty, unavailable.
 pub fn state_card(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, text: &str) {
-    f.card(|f| {
+    crate::view::widgets::card(f, choice, |f| {
         f.styled_label(title, theme::strong());
         f.styled_label(text, theme::muted(choice));
     });

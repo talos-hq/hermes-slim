@@ -1,5 +1,6 @@
 //! Boot screen: shown in the transcript area until the gateway is attached.
 
+use super::widgets::card;
 use super::ViewCtx;
 use crate::model::{Action, AppState, Connection};
 use crate::theme;
@@ -9,7 +10,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, height: f3
     f.space((height * 0.22).max(0.0));
     match &state.connection {
         Connection::Failed { message, detail } => {
-            f.card(|f| {
+            card(f, state.theme, |f| {
                 f.horizontal(|f| {
                     f.icon(Icon::Warning, 28.0, TextRole::Danger);
                     f.heading("Hermes could not start its gateway");
@@ -22,19 +23,19 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, height: f3
                     "Check `hermes gateway status`, then retry. Set HERMES_DESKTOP_HERMES if `hermes` is not on PATH.",
                     theme::muted(state.theme),
                 );
-                if f.primary_button("Retry") {
+                if ctx.track(f, "boot.retry", |f| f.primary_button("Retry")) {
                     ctx.emit(Action::RetryConnect);
                 }
             });
         }
         Connection::Offline => {
-            f.card(|f| {
+            card(f, state.theme, |f| {
                 f.heading("Not connected");
                 f.styled_label(
                     "No Hermes gateway is attached to this window.",
                     theme::muted(state.theme),
                 );
-                if f.primary_button("Connect") {
+                if ctx.track(f, "boot.retry", |f| f.primary_button("Connect")) {
                     ctx.emit(Action::RetryConnect);
                 }
             });
@@ -45,7 +46,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, height: f3
                 Connection::Reconnecting { .. } => "Reconnecting to the gateway…",
                 _ => "Attaching to the local gateway…",
             };
-            f.card(|f| {
+            card(f, state.theme, |f| {
                 f.heading("Starting Hermes");
                 f.status(detail, TextRole::Accent);
                 f.styled_label(

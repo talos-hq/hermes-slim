@@ -1363,3 +1363,36 @@ fn page_actions_have_a_flat_wire_shape_for_the_control_file() {
         }
     );
 }
+
+#[test]
+fn a_notice_stays_on_the_page_that_raised_it() {
+    let mut state = ready();
+    state.page = Page::Memory;
+    state.notice = Some(Notice {
+        text: "Erased MEMORY.md and USER.md.".into(),
+        error: false,
+    });
+    update(&mut state, Action::Navigate { page: Page::Memory });
+    assert!(state.notice.is_some(), "re-opening the same page keeps it");
+    update(&mut state, Action::Navigate { page: Page::Logs });
+    assert_eq!(state.notice, None, "another page does not show it");
+}
+
+#[test]
+fn a_clicked_link_opens_only_web_and_mail_targets() {
+    let mut state = ready();
+    let url = "https://example.com/docs".to_string();
+    let out = update(&mut state, Action::OpenLink { url: url.clone() });
+    assert_eq!(out, [Command::OpenUri { uri: url }]);
+    assert!(state.notice.as_ref().is_some_and(|n| !n.error));
+    for refused in ["file:///etc/passwd", "javascript:alert(1)", "https://a\nb"] {
+        let out = update(
+            &mut state,
+            Action::OpenLink {
+                url: refused.into(),
+            },
+        );
+        assert!(out.is_empty(), "{refused}");
+        assert!(state.notice.as_ref().is_some_and(|n| n.error), "{refused}");
+    }
+}

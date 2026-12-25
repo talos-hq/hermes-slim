@@ -2,11 +2,11 @@
 //! page) on the left, the page buttons on the right.
 
 use super::pages::{Placement, PAGES};
-use super::widgets::{button_width, fit, push_right};
+use super::widgets::{danger_button, fit, hint, push_right};
 use super::{FocusOwner, ViewCtx};
 use crate::model::{Action, AppState, Page};
 use crate::theme;
-use kernal_api::gfx::Frame;
+use kernal_api::gfx::{ButtonKind, Frame};
 
 pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let top: Vec<_> = PAGES
@@ -16,7 +16,7 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     f.horizontal(|f| {
         let nav_w: f32 = top
             .iter()
-            .map(|def| button_width(f, def.label) + theme::SPACING)
+            .map(|def| f.text_width(def.label, theme::TEXT_SIZE) + 8.0 + theme::SPACING)
             .sum::<f32>()
             + 8.0;
         let title_w = (f.available_width() - nav_w - 260.0).max(80.0);
@@ -28,15 +28,8 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 f.styled_label(def.label, theme::strong());
                 continue;
             }
-            let x = ctx.right_edge() - f.available_width();
-            let rect = [
-                x,
-                super::PANEL_MARGIN,
-                button_width(f, def.label),
-                super::ROW_H,
-            ];
-            ctx.hit(format!("nav.{}", super::pages::slug(def.page)), rect);
-            if f.button(def.label) {
+            let id = format!("nav.{}", super::pages::slug(def.page));
+            if ctx.track(f, id, |f| f.button_with(def.label, ButtonKind::Ghost)) {
                 ctx.emit(Action::Navigate { page: def.page });
             }
         }
@@ -46,14 +39,9 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 
 fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
     if state.page != Page::Chat {
-        let rect = [
-            ctx.right_edge() - f.available_width(),
-            super::PANEL_MARGIN,
-            button_width(f, "< Chat"),
-            super::ROW_H,
-        ];
-        ctx.hit("nav.chat", rect);
-        if f.button("< Chat") {
+        if ctx.track(f, "nav.chat", |f| {
+            f.button_with("< Chat", ButtonKind::Subtle)
+        }) {
             ctx.emit(Action::Navigate { page: Page::Chat });
         }
         f.styled_label(super::pages::lookup(state.page).label, theme::strong());
@@ -69,35 +57,34 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         .as_ref()
         .filter(|draft| draft.session_id == *id);
     if let Some(draft) = renaming {
-        if ctx.focus_owner != FocusOwner::Rename {
-            f.clear_keyboard_focus();
-            ctx.focus_owner = FocusOwner::Rename;
-        }
+        ctx.focus_open(FocusOwner::Rename);
+        ctx.focus_field(f, FocusOwner::Rename);
         let mut title = draft.title.clone();
-        if f.text_field(&mut title) {
+        if ctx.track(f, "session.rename.input", |f| f.text_field(&mut title)) {
             ctx.emit(Action::RenameEdited { title });
         }
-        if f.button("Save") {
+        if ctx.track(f, "session.rename.save", |f| {
+            f.button_with("Save", ButtonKind::Primary)
+        }) {
             ctx.emit(Action::CommitRename);
         }
-        if f.button("Cancel") {
+        if ctx.track(f, "session.rename.cancel", |f| f.button("Cancel")) {
             ctx.emit(Action::CancelRename);
         }
         return;
     }
-    if ctx.focus_owner == FocusOwner::Rename {
-        f.clear_keyboard_focus();
-        ctx.focus_owner = FocusOwner::Composer;
-    }
+    ctx.focus_close(FocusOwner::Rename);
     if state.confirm_delete.as_deref() == Some(id.as_str()) {
         f.styled_label(
             "Delete this session and its history?",
             theme::destructive(state.theme),
         );
-        if f.button("Delete") {
+        if ctx.track(f, "session.delete.confirm", |f| {
+            danger_button(f, state.theme, "Delete")
+        }) {
             ctx.emit(Action::ConfirmDelete);
         }
-        if f.button("Keep") {
+        if ctx.track(f, "session.delete.cancel", |f| f.button("Keep")) {
             ctx.emit(Action::CancelDelete);
         }
         return;
@@ -110,15 +97,19 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
     let shown = fit(f, &title.to_uppercase(), theme::TEXT_SIZE, title_w);
     f.styled_label(&shown, theme::strong());
     if session.running {
-        f.styled_label("running", theme::muted_small(state.theme));
+        hint(f, state.theme, "running");
     }
     if !session.loading {
-        if f.button("Rename") {
+        if ctx.track(f, "session.rename", |f| {
+            f.button_with("Rename", ButtonKind::Ghost)
+        }) {
             ctx.emit(Action::BeginRename {
                 session_id: id.clone(),
             });
         }
-        if f.button("Delete") {
+        if ctx.track(f, "session.delete", |f| {
+            f.button_with("Delete", ButtonKind::Ghost)
+        }) {
             ctx.emit(Action::RequestDelete {
                 session_id: id.clone(),
             });

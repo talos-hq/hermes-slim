@@ -5,39 +5,41 @@ use crate::model::pages::models::{Row, State, Target};
 use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
+use crate::view::widgets::{accent_section, card, hint, input_sized};
 use crate::view::ViewCtx;
-use kernal_api::gfx::{Frame, TextRole};
+use kernal_api::gfx::{ButtonKind, Frame, TextRole};
 use serde_json::json;
 
 const PAGE: Page = Page::Models;
-/// These controls sit directly in the page, not in a card.
-const NONE: (f32, f32) = (0.0, 0.0);
+const FILTER_W: f32 = 280.0;
+/// Width kept in front of a model row for the "current" marker.
+const MARK_W: f32 = 70.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.models;
     let muted = theme::muted(state.theme);
     page_frame(f, state, ctx, |f, ctx| {
-        f.space(12.0);
+        f.space(8.0);
         f.heading("Models");
         f.styled_label(&current_line(state, page), muted);
         f.space(4.0);
-        let row = ctx.mark(f, NONE);
         f.horizontal(|f| {
             let mut filter = page.filter.clone();
-            let from = ctx.mark_x(f, NONE, row);
-            if f.text_field(&mut filter) {
+            if ctx.track(f, "models.filter", |f| {
+                input_sized(
+                    f,
+                    state.theme,
+                    "models.filter",
+                    FILTER_W,
+                    &mut filter,
+                    "Filter by model or provider",
+                )
+            }) {
                 ctx.page_ui(PAGE, "filter", json!(filter));
             }
-            let field_end = ctx.mark_x(f, NONE, row);
-            ctx.hit_between("models.filter", from, field_end);
-            if f.button("Refresh") {
+            if ctx.track(f, "models.refresh", |f| f.button("Refresh")) {
                 ctx.page_ui(PAGE, "refresh", json!(null));
             }
-            ctx.hit_between("models.refresh", field_end, ctx.mark_x(f, NONE, row));
-            f.styled_label(
-                "Type to filter by model or provider.",
-                theme::muted_small(state.theme),
-            );
         });
         selection(f, state, page, ctx);
         f.separator();
@@ -74,13 +76,13 @@ fn current_line(state: &AppState, page: &State) -> String {
 /// The picked model and what to do with it; or the gateway's "are you sure".
 fn selection(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
     if let Some(confirm) = &page.confirm {
-        f.card(|f| {
+        card(f, state.theme, |f| {
             f.status(&confirm.message, TextRole::Warning);
             f.horizontal(|f| {
-                if f.primary_button("Switch anyway") {
+                if ctx.track(f, "models.confirm", |f| f.primary_button("Switch anyway")) {
                     ctx.page_ui(PAGE, "confirm", json!(null));
                 }
-                if f.secondary_button("Cancel") {
+                if ctx.track(f, "models.confirm.cancel", |f| f.secondary_button("Cancel")) {
                     ctx.page_ui(PAGE, "cancel_confirm", json!(null));
                 }
             });
@@ -91,30 +93,30 @@ fn selection(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCt
         f.styled_label("Pick a model below.", theme::muted(state.theme));
         return;
     };
-    let row = ctx.mark(f, NONE);
     f.horizontal(|f| {
         f.styled_label(
             &format!("{}  ({})", pick.model, pick.provider),
             theme::strong(),
         );
         let idle = page.applying.is_none() && state.connection.is_ready();
-        let from = ctx.mark_x(f, NONE, row);
-        f.enabled(idle && state.active.is_some(), |f| {
-            if f.button("Use in this session") {
-                ctx.page_ui(PAGE, "apply", json!(Target::Session));
-            }
-        });
-        let middle = ctx.mark_x(f, NONE, row);
-        if idle && state.active.is_some() {
-            ctx.hit_between("models.apply.session", from, middle);
+        // One primary action: the session when there is one, else the default.
+        let in_session = idle && state.active.is_some();
+        let (session_kind, default_kind) = if state.active.is_some() {
+            (ButtonKind::Primary, ButtonKind::Secondary)
+        } else {
+            (ButtonKind::Secondary, ButtonKind::Primary)
+        };
+        if ctx.track_if(f, in_session, "models.apply.session", |f| {
+            f.enabled(in_session, |f| {
+                f.button_with("Use in this session", session_kind)
+            })
+        }) {
+            ctx.page_ui(PAGE, "apply", json!(Target::Session));
         }
-        f.enabled(idle, |f| {
-            if f.button("Set as default") {
-                ctx.page_ui(PAGE, "apply", json!(Target::Default));
-            }
-        });
-        if idle {
-            ctx.hit_between("models.apply.default", middle, ctx.mark_x(f, NONE, row));
+        if ctx.track_if(f, idle, "models.apply.default", |f| {
+            f.enabled(idle, |f| f.button_with("Set as default", default_kind))
+        }) {
+            ctx.page_ui(PAGE, "apply", json!(Target::Default));
         }
         if page.applying.is_some() {
             f.status("Switching…", TextRole::Accent);
@@ -127,17 +129,18 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
     if rows.is_empty() {
         f.styled_label("No models match.", theme::muted(state.theme));
     }
+    let configured = page.options.ready().map_or("", |o| o.provider.as_str());
     for row in rows {
         match row {
             Row::Provider(provider) => {
                 f.space(6.0);
                 f.horizontal(|f| {
-                    f.styled_label(
-                        &provider.name.to_uppercase(),
-                        theme::accent_small(state.theme),
-                    );
+                    accent_section(f, state.theme, &provider.name.to_uppercase());
+                    if provider.slug == configured {
+                        hint(f, state.theme, "configured provider");
+                    }
                     if let Some(warning) = provider.warning.as_deref().filter(|w| !w.is_empty()) {
-                        f.styled_label(warning, theme::muted_small(state.theme));
+                        hint(f, state.theme, warning);
                     }
                 });
             }
@@ -150,21 +153,23 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
                     .selected
                     .as_ref()
                     .is_some_and(|p| p.provider == provider.slug && p.model == model);
-                let label = if current {
-                    format!("{model}   (current)")
-                } else {
-                    model.to_string()
-                };
-                let from = ctx.mark(f, NONE);
-                if f.selectable_row(&label, picked) {
+                let id = format!("models.row.{}.{model}", provider.slug);
+                let clicked = f.horizontal(|f| {
+                    // The current model carries a marker in its own column.
+                    if current {
+                        f.status("current", TextRole::Success);
+                    } else {
+                        f.space(MARK_W);
+                    }
+                    ctx.track(f, id, |f| f.vertical(|f| f.selectable_row(model, picked)))
+                });
+                if clicked {
                     ctx.page_ui(
                         PAGE,
                         "select",
                         json!({ "provider": provider.slug, "model": model }),
                     );
                 }
-                let id = format!("models.row.{}.{model}", provider.slug);
-                ctx.hit_stacked(id, from, ctx.mark(f, NONE), ctx.right_edge());
             }
         }
     }

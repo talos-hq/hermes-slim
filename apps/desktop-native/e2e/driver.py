@@ -163,6 +163,22 @@ class App:
         raise ScenarioFailed(f"{CLICK_ATTEMPTS} clicks on {widget!r} landed on no widget; the last at "
                              f"({press['x']}, {press['y']}) in frame {press['frame']}, aimed at {[x, y, width, height]}")
 
+    def scroll_until(self, what: str, predicate, notches: int = 60):
+        """Wheel down over the page until ``predicate(dump)`` is truthy (a widget below the fold
+        has no hit id until it is scrolled into its region's viewport)."""
+        window = self.dump()["window"]
+        x, y = round(window["width"] * 0.6), round(window["height"] * 0.5)
+        for _ in range(notches):
+            if predicate(self.dump()):
+                break
+            self.display.scroll(self.window.x + x, self.window.y + y, 1)
+            time.sleep(0.1)
+        # A few notches more bring the whole widget in, not just its top edge; then let the
+        # scroll animation finish so the rect a click reads is where the widget stays.
+        self.display.scroll(self.window.x + x, self.window.y + y, 3)
+        time.sleep(0.6)
+        return self.wait(what, predicate, 2)
+
     def new_session(self) -> None:
         self.click("sidebar.new_session")
         self.wait("the empty new-session screen after clicking New session",

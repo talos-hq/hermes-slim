@@ -1,11 +1,11 @@
 //! Logs page: the log tail with its filters, and a System tab (gateway status, build,
 //! token usage). State and fetches live in `model/pages/logs.rs`.
 //!
-//! Controls sit in fixed-height rows above the scroll region (`kit.rs`), so
-//! their hit rects are exact; the log lines wrap freely below them.
+//! Controls sit in rows above the scroll region (`kit.rs`). A log line is cut to one
+//! row so the columns of neighbouring lines stay aligned; Copy takes the lines in full.
 
 use super::kit::notice;
-use super::kit::{pad_to, Lay, Row, FIELD_H, FIELD_W};
+use super::kit::{pad_to, Lay, Row};
 use crate::model::pages::logs::{
     severity, Severity, State, Tab, Usage, COMPONENTS, DAYS, FILES, LEVELS, MAX_RENDERED, POLL_MS,
 };
@@ -13,7 +13,7 @@ use crate::model::pages::messaging::{Gateway, Load};
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
-use crate::view::{nav, ViewCtx, ROW_H};
+use crate::view::{nav, ViewCtx};
 use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
 use serde_json::{json, Value};
 
@@ -22,29 +22,26 @@ const PAGE: Page = Page::Logs;
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.logs;
     nav::topbar(f, state, ctx);
-    let mut head = Lay::under_topbar(ctx);
+    let mut head = Lay::new(ctx);
     head.line(f, |f, row| tabs(f, state, ctx, row));
     if page.tab == Tab::Logs {
         filters(f, state, ctx, &mut head);
     }
-    notice(f, state, ctx, &mut head, "logs");
-    let top = head.y;
     head.commit(ctx);
-    let height = (ctx.body_bottom() - top).max(80.0);
-    ctx.main_scroll_h = height;
+    notice(f, state, ctx);
     match page.tab {
         Tab::Logs => {
             poll(state, ctx);
             // A new identity starts the region at its newest line (see `State::jump`).
             let id = format!("logs.{}", page.jump);
-            let view = ScrollOptions::new(&id, height).stick_to_bottom(page.follow);
+            let view = ScrollOptions::fill(&id).stick_to_bottom(page.follow);
             f.scroll_with(&view, |f| lines(f, state));
         }
         Tab::System => {
-            let mut lay = Lay::new(ctx, 0.0);
-            let view = ScrollOptions::new("logs.system", height);
-            let scrolled = f.scroll_with(&view, |f| system(f, state, ctx, &mut lay));
-            lay.commit_scrolled(ctx, top, scrolled.offset, height);
+            let mut lay = Lay::new(ctx);
+            let view = ScrollOptions::fill("logs.system");
+            let region = f.tracked(|f| f.scroll_with(&view, |f| system(f, state, ctx, &mut lay)));
+            lay.commit_in(ctx, region.rect);
         }
     }
 }
@@ -151,7 +148,7 @@ fn choices(
     (title, event, current): (&str, &str, &str),
     options: &[&str],
 ) {
-    f.styled_label(title, theme::accent_small(state.theme));
+    f.sized_label(title, theme::HEADER_SIZE, theme::accent_strong(state.theme));
     for option in options {
         if *option == current {
             f.styled_label(option, theme::strong());
@@ -182,14 +179,17 @@ fn filters(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay
             &LEVELS,
         );
     });
-    lay.row(f, FIELD_H, |f, row| {
+    lay.line(f, |f, row| {
         let picked = ("COMPONENT", "component", page.query.component.as_str());
         choices(f, state, ctx, row, picked, &COMPONENTS);
         f.space(12.0);
-        f.styled_label("FILTER", theme::accent_small(state.theme));
-        row.hit(f, "logs.filter.text", FIELD_W, ROW_H);
+        f.sized_label(
+            "FILTER",
+            theme::HEADER_SIZE,
+            theme::accent_strong(state.theme),
+        );
         let mut text = page.search.clone();
-        if f.text_field(&mut text) {
+        if row.track(f, "logs.filter.text", |f| f.text_field(&mut text)) {
             ctx.page_ui(PAGE, "search", json!(text));
         }
         if !page.search.is_empty() && row.button(f, "logs.filter.clear", "Clear") {
@@ -234,7 +234,8 @@ fn lines(f: &mut Frame<'_>, state: &AppState) {
                         Severity::Debug | Severity::Plain => muted,
                         Severity::Info => TextStyle::default(),
                     };
-                    f.styled_label(line, style);
+                    let shown = fit(f, line, theme::TEXT_SIZE, f.available_width() - 12.0);
+                    f.styled_label(&shown, style);
                 }
             });
         }
@@ -264,14 +265,22 @@ fn fact(f: &mut Frame<'_>, state: &AppState, lay: &mut Lay, name: &str, value: &
 fn system(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
     let page = &state.pages.logs;
     lay.line(f, |f, _| {
-        f.styled_label("GATEWAY", theme::accent_small(state.theme));
+        f.sized_label(
+            "GATEWAY",
+            theme::HEADER_SIZE,
+            theme::accent_strong(state.theme),
+        );
     });
     lay.card(f, |f, lay| match &page.gateway {
         Load::Ready(gateway) => gateway_facts(f, state, lay, gateway),
         other => lay.line(f, |f, _| placeholder(f, state, other, "status")),
     });
     lay.line(f, |f, row| {
-        f.styled_label("USAGE", theme::accent_small(state.theme));
+        f.sized_label(
+            "USAGE",
+            theme::HEADER_SIZE,
+            theme::accent_strong(state.theme),
+        );
         for days in DAYS {
             let text = format!("{days} days");
             if page.usage_days == days {
@@ -282,7 +291,7 @@ fn system(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay)
         }
     });
     // Nothing clickable follows, so the table may take whatever height it needs.
-    f.card(|f| match &page.usage {
+    crate::view::widgets::card(f, state.theme, |f| match &page.usage {
         Load::Ready(usage) => usage_table(f, state, usage),
         other => placeholder(f, state, other, "usage"),
     });
