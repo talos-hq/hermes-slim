@@ -1,0 +1,104 @@
+{
+ "session_id": "local-3324e4aeb63883afce6db415e93bce39635b23ae5a92ff710318e5286a31f18c",
+ "stored_session_id": "local-3324e4aeb63883afce6db415e93bce39635b23ae5a92ff710318e5286a31f18c",
+ "messages": [
+  {
+   "role": "user",
+   "content": "please E2E_APPROVAL_COMMAND_TRIGGER",
+   "_db_persisted": true,
+   "message_uid": "4ce10df0aff6435abd41ad372e53b3f9",
+   "timestamp": 1798160052.254243,
+   "message_id": "aa4bf2a7d23a4a34bd823ef539454657",
+   "row_id": 3
+  },
+  {
+   "role": "assistant",
+   "content": "",
+   "_db_persisted": true,
+   "message_uid": "70186adb903e4297967867386d5944aa",
+   "_tool_call_uids": {
+    "call_e2e_2_0": "bd46c5f9aebf4668872c0e1709b8b57d"
+   },
+   "timestamp": 1798160052.967354,
+   "tool_calls": [
+    {
+     "id": "call_e2e_2_0",
+     "call_id": "call_e2e_2_0",
+     "response_item_id": "fc_e2e_2_0",
+     "type": "function",
+     "function": {
+      "name": "terminal",
+      "arguments": "{\"command\":\"rm -rf /tmp/hermes-e2e-approval-probe\"}"
+     }
+    }
+   ],
+   "finish_reason": "tool_calls",
+   "row_id": 4
+  },
+  {
+   "role": "tool",
+   "content": "{\"approval\":\"Command required approval (delete in root path) and was approved by the user.\",\"error\":null,\"exit_code\":0,\"output\":\"\"}",
+   "_db_persisted": true,
+   "message_uid": "103cd840b4c84ff09e7bfeb176566381",
+   "_tool_call_uid": "bd46c5f9aebf4668872c0e1709b8b57d",
+   "timestamp": 1798160053.2542512,
+   "tool_call_id": "call_e2e_2_0",
+   "tool_name": "terminal",
+   "row_id": 5
+  },
+  {
+   "role": "assistant",
+   "content": "Approved command finished. The approval flow is working.",
+   "_db_persisted": true,
+   "message_uid": "3e95e7e08050401b9d34c3590f5c7924",
+   "timestamp": 1798160053.7338822,
+   "finish_reason": "stop",
+   "row_id": 6
+  }
+ ],
+ "message_count": 4,
+ "todo_state": null,
+ "display_messages": [
+  {
+   "role": "user",
+   "text": "please E2E_APPROVAL_COMMAND_TRIGGER",
+   "timestamp": 1798160052.254243,
+   "row_id": 3
+  },
+  {
+   "role": "tool",
+   "name": "terminal",
+   "context": "rm -rf /tmp/hermes-e2e-approval-probe",
+   "tool_call_id": "call_e2e_2_0",
+   "timestamp": 1798160053.2542512,
+   "args": {
+    "command": "rm -rf /tmp/hermes-e2e-approval-probe"
+   }
+  },
+  {
+   "role": "assistant",
+   "text": "Approved command finished. The approval flow is working.",
+   "timestamp": 1798160053.7338822,
+   "row_id": 6
+  }
+ ],
+ "running": false,
+ "authority_epoch": 2,
+ "replay_epoch": "8e350755cd164360bd41be3c22292cfd",
+ "last_sequence": 29,
+ "subscription_id": "0a4f15af7a7147ba83eb11eecdd69941",
+ "revision": 1,
+ "execution_generation": 1,
+ "pending": [],
+ "queue_held": false,
+ "prompts": [],
+ "info": {
+  "title": null,
+  "model": "mock-model",
+  "cwd": "/tmp/hermes-e2e/user",
+  "version": "0.22.6",
+  "provider": "custom"
+ },
+ "pending_connection": null,
+ "open_requests": []
+}
