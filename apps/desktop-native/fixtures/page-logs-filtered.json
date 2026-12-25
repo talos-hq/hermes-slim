@@ -1,0 +1,254 @@
+{
+ "now": 1798160000.0,
+ "theme": "dark",
+ "profile": "",
+ "connection": {
+  "state": "ready"
+ },
+ "backend": {
+  "url": "ws://127.0.0.1:42521/api/ws",
+  "profile_id": "default",
+  "version": "0.22.6",
+  "model": "sonnet-4.5",
+  "provider": "anthropic",
+  "cwd": "~/dev/portal"
+ },
+ "page": "logs",
+ "sessions": [
+  {
+   "session_id": "local-0001",
+   "title": "Q4 launch plan for Portal",
+   "preview": "",
+   "last_active_at": 1798152800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0002",
+   "title": "Weekly investor update draft",
+   "preview": "",
+   "last_active_at": 1798073600.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": true
+  },
+  {
+   "session_id": "local-0003",
+   "title": "Summarize the onboarding funnel",
+   "preview": "",
+   "last_active_at": 1798159700.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0004",
+   "title": "Refactor billing webhooks to idempotent handlers",
+   "preview": "",
+   "last_active_at": 1798157660.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0005",
+   "title": "Draft reply to Acme renewal thread",
+   "preview": "",
+   "last_active_at": 1798156400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0006",
+   "title": "Compare Postgres vs. SQLite for the edge cache",
+   "preview": "",
+   "last_active_at": 1798149200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0007",
+   "title": "Fix flaky checkout e2e test",
+   "preview": "",
+   "last_active_at": 1798142000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0008",
+   "title": "Plan a 3-day trip to Lisbon",
+   "preview": "",
+   "last_active_at": 1798052000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0009",
+   "title": "Write release notes for v2.14",
+   "preview": "",
+   "last_active_at": 1798016000.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0010",
+   "title": "Clean up stale feature flags",
+   "preview": "",
+   "last_active_at": 1797900800.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0011",
+   "title": "Research vector DB options",
+   "preview": "",
+   "last_active_at": 1797814400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0012",
+   "title": "Prep notes for design review",
+   "preview": "",
+   "last_active_at": 1797382400.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  },
+  {
+   "session_id": "local-0013",
+   "title": "",
+   "preview": "what does this stack trace mean?",
+   "last_active_at": 1797123200.0,
+   "message_count": 4,
+   "running": false,
+   "pinned": false
+  }
+ ],
+ "sessions_loaded": true,
+ "active": null,
+ "notice": {
+  "text": "Could not apply the filter: Could not reach the gateway: Connection refused (os error 111)",
+  "error": true
+ },
+ "pages": {
+  "logs": {
+   "tab": "logs",
+   "query": {
+    "file": "agent",
+    "level": "warning",
+    "component": "all"
+   },
+   "applied": {
+    "file": "agent",
+    "level": "warning",
+    "component": "all"
+   },
+   "search": "gateway",
+   "lines": {
+    "state": "ready",
+    "value": [
+     "2026-12-24 17:54:39,071 WARNING hermes_cli.post_update: config migration skipped: This config predates version 12 (~2 years old) and can no longer be auto-migrated. Back up ~/.hermes/config.yaml and run `hermes setup` to regenerate, or manually set _config_version: 12 after reviewing the changelog.",
+     "2026-12-24 17:55:01,784 WARNING gateway.run: convo-safe protection inactive (mode=unavailable): convo-safe wheel with one-way redaction is not installed; install with `hermes sessions install-convo-safe`",
+     "2026-12-24 17:55:02,319 WARNING gateway.run: No messaging platforms enabled.",
+     "2026-12-24 17:55:27,947 WARNING tui_gateway.ws: ws send failed peer=127.0.0.1:45598 error_type=WebSocketDisconnect error=",
+     "2026-12-24 17:56:02,118 ERROR agent.conversation_loop: API call failed: 401 invalid_api_key (provider=custom model=mock-model)"
+    ]
+   },
+   "reading": false,
+   "stale": null,
+   "read_seq": 1,
+   "follow": false,
+   "polled_at_ms": 0,
+   "jump": 0,
+   "gateway": {
+    "state": "ready",
+    "value": {
+     "running": true,
+     "state": "running",
+     "version": "0.22.6",
+     "release_date": "2026.9.24",
+     "boot_at": 1798148480.0,
+     "pid": 48213,
+     "mode": "single",
+     "profiles": [
+      "default"
+     ],
+     "active_sessions": 1,
+     "active_agents": 0,
+     "platforms_configured": 0,
+     "platforms_connected": 0,
+     "overall": "ok",
+     "exit_reason": "",
+     "home": "~/.hermes",
+     "config_version": 0,
+     "latest_config_version": 57,
+     "components": [
+      [
+       "dashboard",
+       "ok"
+      ],
+      [
+       "gateway",
+       "ok"
+      ],
+      [
+       "platforms",
+       "ok"
+      ],
+      [
+       "storage",
+       "ok"
+      ]
+     ],
+     "rss_mb": 241,
+     "memory_pressure": "ok",
+     "disk_free_mb": 222604,
+     "disk_used_percent": 83.0
+    }
+   },
+   "build": {
+    "state": "ready",
+    "value": {
+     "display_version": "0.22.6+23822",
+     "commit": "31fa9fa464cbd0f1b2ae6705c18ef5f32bdc35a1"
+    }
+   },
+   "usage": {
+    "state": "ready",
+    "value": {
+     "period_days": 30,
+     "input": 10,
+     "output": 20,
+     "cache_read": 0,
+     "reasoning": 0,
+     "sessions": 1,
+     "api_calls": 1,
+     "estimated_cost": 0.0,
+     "actual_cost": 0.0,
+     "active_days": 1,
+     "models": [
+      {
+       "model": "mock-model",
+       "input": 10,
+       "output": 20,
+       "sessions": 1,
+       "api_calls": 1,
+       "cost": 0.0
+      }
+     ]
+    }
+   },
+   "usage_days": 30,
+   "refreshing": 0
+  }
+ }
+}

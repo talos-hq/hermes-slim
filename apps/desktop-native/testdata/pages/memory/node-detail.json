@@ -1,0 +1,15 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/learning/node?id=memory%3Amemory%3A0%3A255faf32c96d",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "kind": "memory",
+  "id": "memory:memory:0:255faf32c96d",
+  "label": "Project uses soldr for every Rust command; never bare cargo.",
+  "content": "Project uses soldr for every Rust command; never bare cargo."
+ }
+}

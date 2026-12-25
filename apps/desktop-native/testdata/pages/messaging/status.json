@@ -1,0 +1,102 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/status",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "version": "0.22.6",
+  "release_date": "2026.9.24",
+  "import_keep_host": 1,
+  "config_version": 0,
+  "latest_config_version": 57,
+  "can_update_hermes": true,
+  "gateway_running": true,
+  "gateway_state": "running",
+  "gateway_platforms": {},
+  "gateway_exit_reason": null,
+  "gateway_updated_at": "2026-12-25T01:55:28.766563+00:00",
+  "gateway_heartbeat_stale_s": null,
+  "gateway_shared_with": [],
+  "active_agents": 0,
+  "gateway_busy": false,
+  "gateway_drainable": true,
+  "restart_drain_timeout": 0.0,
+  "active_sessions": 1,
+  "auth_required": false,
+  "auth_providers": [],
+  "auth_flows": [],
+  "peer_access": 0,
+  "nous_session_valid": "unknown",
+  "install_id": "04365c1c31bd4ccaacb57b1ed861710c",
+  "config_unset": [
+   "personalities",
+   "agent.personalities"
+  ],
+  "config_file_tooling": true,
+  "real_browser_profile": false,
+  "real_browser_profile_blocker": "no_default_browser",
+  "fs_rename": true,
+  "shared_profile_warning": false,
+  "components": {
+   "gateway": {
+    "status": "ok",
+    "state": "running"
+   },
+   "dashboard": {
+    "status": "ok",
+    "recent_unhandled_errors": 0,
+    "last_error_at": null,
+    "selftest": "unknown"
+   },
+   "storage": {
+    "status": "ok"
+   },
+   "platforms": {
+    "status": "ok",
+    "configured": 0,
+    "connected": 0
+   }
+  },
+  "overall": "ok",
+  "memory": {
+   "pressure": "ok",
+   "gateway_rss_mb": 241,
+   "system_total_mb": 257563,
+   "system_available_mb": 172203,
+   "swap_used_mb": 0,
+   "sampled_at": "2026-12-25T01:55:03.344704+00:00",
+   "last_boot_unclean": false,
+   "last_boot_suspected_oom": false,
+   "last_boot_watchdog_exit": false,
+   "last_boot_memory_starved": false,
+   "last_boot_oom_kill": null,
+   "boot_id": "2026-12-25T01:55:00.702445+00:00"
+  },
+  "disk": {
+   "pressure": "ok",
+   "total_mb": 1874667,
+   "free_mb": 222604,
+   "used_percent": 83.0
+  },
+  "profiles": [
+   "default"
+  ],
+  "parked_profiles": [],
+  "isolated_profile": null,
+  "gateway_mode": "single",
+  "multiplex_standalone_reason": null,
+  "hermes_home": "/tmp/hermes-e2e/state",
+  "config_path": "/tmp/hermes-e2e/state/config.yaml",
+  "env_path": "/tmp/hermes-e2e/state/.env",
+  "gateway_pid": 4045491,
+  "gateway_health_url": null,
+  "gateways": [
+   {
+    "profile": "default",
+    "ports": {}
+   }
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/pairing/clear-pending",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "cleared": 1
+ }
+}

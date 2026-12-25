@@ -1,0 +1,13 @@
+{
+ "request": {
+  "method": "DELETE",
+  "path": "/api/learning/node",
+  "body": {
+   "id": "memory:memory:0:255faf32c96d"
+  }
+ },
+ "status": 400,
+ "body": {
+  "detail": "memory node id is stale \u2014 refresh the graph"
+ }
+}

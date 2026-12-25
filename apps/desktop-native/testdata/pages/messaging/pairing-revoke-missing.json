@@ -1,0 +1,14 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/pairing/revoke",
+  "body": {
+   "platform": "telegram",
+   "user_id": "424242"
+  }
+ },
+ "status": 404,
+ "body": {
+  "detail": "User 424242 not found in approved list for telegram."
+ }
+}

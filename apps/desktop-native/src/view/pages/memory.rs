@@ -1,16 +1,375 @@
-//! Memory page. Stub: fill in here (state in `model.rs`, RPCs in `gateway/`).
+//! Memory page: the provider, the entries of `MEMORY.md` / `USER.md`, and the open
+//! entry's card (read, edit, delete). State and fetches live in `model/pages/memory.rs`.
+//!
+//! Same layout as the Messaging page (`messaging/kit.rs`): a status card, one scroll
+//! region of fixed-height rows, and a bottom card whose text sits in a fixed-height
+//! region so the page's geometry is known.
 
-use super::stub;
-use crate::model::AppState;
-use crate::view::ViewCtx;
-use kernal_api::gfx::Frame;
+use super::messaging::kit::{card_height, Lay, Row};
+use super::messaging::notice;
+use crate::model::pages::memory::{of_source, Confirm, Entry, Open, Source, State, Status};
+use crate::model::pages::messaging::Load;
+use crate::model::{AppState, Page};
+use crate::theme;
+use crate::view::widgets::{button_width, fit, push_right};
+use crate::view::{nav, ViewCtx};
+use kernal_api::gfx::{Frame, ScrollOptions, TextRole};
+use serde_json::{json, Value};
+
+const PAGE: Page = Page::Memory;
+/// Height of the open entry's text region.
+const BODY_H: f32 = 180.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    stub(
+    let page = &state.pages.memory;
+    nav::topbar(f, state, ctx);
+    let mut head = Lay::under_topbar(ctx);
+    header(f, state, ctx, &mut head);
+    notice(f, state, ctx, &mut head, "memory");
+    let top = head.y;
+    head.commit(ctx);
+    let below = if page.open_entry().is_some() {
+        card_height(2) + theme::SPACING + BODY_H + theme::SPACING
+    } else {
+        0.0
+    };
+    let height = (ctx.body_bottom() - top - below).max(80.0);
+    ctx.main_scroll_h = height;
+    let mut lay = Lay::new(ctx, 0.0);
+    let scrolled = f.scroll_with(&ScrollOptions::new("memory", height), |f| {
+        entries(f, state, ctx, &mut lay);
+    });
+    lay.commit_scrolled(ctx, top, scrolled.offset, height);
+    detail(f, state, ctx, top + height + theme::SPACING);
+}
+
+fn bytes(count: u64) -> String {
+    match count {
+        0..=1023 => format!("{count} B"),
+        _ => format!("{:.1} KB", count as f64 / 1024.0),
+    }
+}
+
+/// A right-aligned run of buttons: `(hit id, label, event, value)`.
+fn buttons(
+    f: &mut Frame<'_>,
+    ctx: &mut ViewCtx,
+    row: &mut Row<'_>,
+    list: &[(&str, &str, &str, Value)],
+) {
+    let width: f32 = list.iter().map(|b| button_width(f, b.1)).sum();
+    push_right(
         f,
-        state,
-        ctx,
-        "Memory",
-        "What Hermes remembers about you and your projects.",
+        width + theme::SPACING * list.len().saturating_sub(1) as f32,
     );
+    for (id, label, event, value) in list {
+        if row.button(f, *id, label) {
+            ctx.page_ui(PAGE, event, value.clone());
+        }
+    }
+}
+
+fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
+    let page = &state.pages.memory;
+    let muted = theme::muted(state.theme);
+    lay.card(f, |f, lay| {
+        lay.line(f, |f, row| {
+            if page.confirm == Some(Confirm::Reset) {
+                f.styled_label(
+                    "Erase stored memory? This cannot be undone.",
+                    theme::destructive(state.theme),
+                );
+                let choices = [
+                    (
+                        "memory.action.reset_all",
+                        "Everything",
+                        "confirm_reset",
+                        json!("all"),
+                    ),
+                    (
+                        "memory.action.reset_memory",
+                        "MEMORY.md",
+                        "confirm_reset",
+                        json!("memory"),
+                    ),
+                    (
+                        "memory.action.reset_user",
+                        "USER.md",
+                        "confirm_reset",
+                        json!("user"),
+                    ),
+                    ("memory.action.cancel", "Keep", "cancel", Value::Null),
+                ];
+                buttons(f, ctx, row, &choices);
+                return;
+            }
+            let (role, text) = status_line(page);
+            let mut list = vec![("memory.action.refresh", "Refresh", "refresh", Value::Null)];
+            if page.status.ready().is_some() && !page.busy() {
+                list.push(("memory.action.reset", "Reset", "reset", Value::Null));
+            }
+            let room = f.available_width() - 140.0;
+            f.status(&fit(f, &text, theme::TEXT_SIZE, room), role);
+            buttons(f, ctx, row, &list);
+        });
+        lay.line(f, |f, _| {
+            let text = provider_line(page);
+            f.styled_label(&fit(f, &text, theme::TEXT_SIZE, f.available_width()), muted);
+        });
+    });
+}
+
+fn status_line(page: &State) -> (TextRole, String) {
+    match &page.status {
+        Load::Idle => (TextRole::Secondary, "Not connected to a gateway".into()),
+        Load::Loading => (TextRole::Accent, "Loading memory…".into()),
+        Load::Unavailable => (
+            TextRole::Warning,
+            "This gateway does not report memory status".into(),
+        ),
+        Load::Failed(message) => (TextRole::Danger, message.clone()),
+        Load::Ready(status) => {
+            let mut parts = vec![if status.active.is_empty() {
+                "Built-in memory".to_string()
+            } else {
+                format!("Memory provider {}", status.active)
+            }];
+            parts.push(format!("MEMORY.md {}", bytes(status.memory_bytes)));
+            parts.push(format!("USER.md {}", bytes(status.user_bytes)));
+            if let Some(entries) = page.entries.ready() {
+                parts.push(match entries.len() {
+                    1 => "1 entry".to_string(),
+                    count => format!("{count} entries"),
+                });
+            }
+            if page.refreshing > 0 {
+                parts.push("refreshing…".into());
+            }
+            (TextRole::Success, parts.join("  ·  "))
+        }
+    }
+}
+
+fn provider_line(page: &State) -> String {
+    let Some(Status {
+        active, providers, ..
+    }) = page.status.ready()
+    else {
+        return "The agent keeps what it learns in MEMORY.md and USER.md.".into();
+    };
+    if providers.is_empty() {
+        return "No external memory provider is installed. The agent keeps what it learns in MEMORY.md and USER.md.".into();
+    }
+    let rows: Vec<String> = providers
+        .iter()
+        .map(|provider| {
+            let state = match (
+                provider.name == *active,
+                provider.available,
+                provider.configured,
+            ) {
+                (true, true, true) => "active",
+                (true, _, _) => "active, not ready",
+                (false, true, true) => "ready",
+                (false, true, false) => "needs setup",
+                (false, false, _) => "unavailable",
+            };
+            format!("{} ({state})", provider.name)
+        })
+        .collect();
+    format!("Providers: {}", rows.join("  ·  "))
+}
+
+fn entries(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
+    let page = &state.pages.memory;
+    let muted = theme::muted(state.theme);
+    let list = match &page.entries {
+        Load::Ready(list) => list,
+        Load::Idle => {
+            return lay.line(f, |f, _| {
+                f.styled_label("Connect to a gateway to see its memory.", muted);
+            })
+        }
+        Load::Loading => return lay.line(f, |f, _| f.status("Loading entries…", TextRole::Accent)),
+        Load::Unavailable => {
+            return lay.line(f, |f, _| {
+                f.styled_label(
+                    "This gateway cannot list memory entries (no learning graph).",
+                    muted,
+                );
+            })
+        }
+        Load::Failed(message) => {
+            return lay.line(f, |f, _| {
+                f.status(
+                    &fit(f, message, theme::TEXT_SIZE, f.available_width() - 30.0),
+                    TextRole::Danger,
+                );
+            })
+        }
+    };
+    let sections = [
+        (
+            Source::Memory,
+            "AGENT NOTES",
+            "Nothing yet. The agent adds notes here as it learns about your projects.",
+        ),
+        (
+            Source::Profile,
+            "USER PROFILE",
+            "Nothing yet. The agent records your preferences here.",
+        ),
+    ];
+    for (source, title, empty) in sections {
+        let count = of_source(list, source).count();
+        lay.line(f, |f, _| {
+            f.styled_label(title, theme::accent_small(state.theme));
+            let text = format!("{}  ·  {count}", source.file());
+            f.styled_label(&text, theme::muted_small(state.theme));
+        });
+        if count == 0 {
+            lay.line(f, |f, _| f.styled_label(empty, muted));
+        }
+        lay.list(f, |f, lay| {
+            for entry in of_source(list, source) {
+                entry_row(f, ctx, lay, page, entry);
+            }
+        });
+        lay.space(f, 4.0);
+    }
+    let external = page
+        .status
+        .ready()
+        .map(|status| status.active.as_str())
+        .unwrap_or_default();
+    if !external.is_empty() {
+        lay.line(f, |f, _| {
+            let text =
+                format!("What {external} stores lives in that service and is not listed here.");
+            f.styled_label(&text, muted);
+        });
+    }
+}
+
+fn entry_row(f: &mut Frame<'_>, ctx: &mut ViewCtx, lay: &mut Lay, page: &State, entry: &Entry) {
+    lay.line(f, |f, row| {
+        let selected = page.open.as_ref().is_some_and(|open| open.id == entry.id);
+        let title = fit(
+            f,
+            &entry.title,
+            theme::TEXT_SIZE,
+            f.available_width() - 16.0,
+        );
+        let id = format!("memory.row.{}", entry.slot());
+        if row.select(f, id, &title, selected) {
+            ctx.page_ui(PAGE, "select", json!(entry.id));
+        }
+    });
+}
+
+fn detail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, top: f32) {
+    let page = &state.pages.memory;
+    let Some((open, entry)) = page.open_entry() else {
+        return;
+    };
+    let muted = theme::muted(state.theme);
+    let mut lay = Lay::new(ctx, top);
+    lay.card(f, |f, lay| {
+        lay.line(f, |f, _| {
+            let room = f.available_width() - 120.0;
+            f.styled_label(
+                &fit(f, &entry.title, theme::TEXT_SIZE, room),
+                theme::strong(),
+            );
+            f.styled_label(entry.source.file(), muted);
+        });
+        lay.line(f, |f, row| actions(f, state, ctx, row, open));
+        match (&open.draft, &open.content) {
+            (Some(draft), _) => lay.block(f, Some("memory.edit.input"), BODY_H, |f| {
+                let mut text = draft.clone();
+                f.enabled(!open.saving, |f| {
+                    if f.text_area(&mut text, 12) {
+                        ctx.page_ui(PAGE, "draft", json!(text));
+                    }
+                });
+            }),
+            (None, Load::Ready(content)) => lay.block(f, None, BODY_H, |f| f.code_box(content)),
+            (None, Load::Loading | Load::Idle) => lay.block(f, None, BODY_H, |f| {
+                f.status("Loading…", TextRole::Accent);
+                f.code_box(&entry.preview);
+            }),
+            (None, Load::Unavailable) => lay.block(f, None, BODY_H, |f| {
+                f.status(
+                    "This entry changed on disk. Refresh to see the current list.",
+                    TextRole::Warning,
+                );
+                f.code_box(&entry.preview);
+            }),
+            (None, Load::Failed(message)) => lay.block(f, None, BODY_H, |f| {
+                f.status(message, TextRole::Danger);
+                f.code_box(&entry.preview);
+            }),
+        }
+    });
+    lay.commit(ctx);
+}
+
+fn actions(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &mut Row<'_>, open: &Open) {
+    let page = &state.pages.memory;
+    let click = |f: &mut Frame<'_>,
+                 ctx: &mut ViewCtx,
+                 row: &mut Row<'_>,
+                 id: &str,
+                 label: &str,
+                 event: &str| {
+        if row.button(f, id, label) {
+            ctx.page_ui(PAGE, event, Value::Null);
+        }
+    };
+    if page.confirm == Some(Confirm::Delete) {
+        f.styled_label(
+            "Delete this entry? This cannot be undone.",
+            theme::destructive(state.theme),
+        );
+        click(
+            f,
+            ctx,
+            row,
+            "memory.action.confirm_delete",
+            "Delete",
+            "confirm_delete",
+        );
+        click(f, ctx, row, "memory.action.cancel", "Keep", "cancel");
+        return;
+    }
+    if open.draft.is_some() {
+        if open.saving {
+            f.status("Saving…", TextRole::Accent);
+            return;
+        }
+        click(f, ctx, row, "memory.action.save", "Save", "save");
+        click(
+            f,
+            ctx,
+            row,
+            "memory.action.cancel_edit",
+            "Cancel",
+            "cancel_edit",
+        );
+        return;
+    }
+    if let Some(content) = open.content.ready() {
+        if !page.busy() {
+            click(f, ctx, row, "memory.action.edit", "Edit", "edit");
+        }
+        if row.button(f, "memory.action.copy", "Copy") {
+            f.copy_text(content);
+        }
+    }
+    if !page.busy() {
+        click(f, ctx, row, "memory.action.delete", "Delete", "delete");
+    }
+    if row.button(f, "memory.action.close", "Close") {
+        ctx.page_ui(PAGE, "select", json!(open.id));
+    }
 }
