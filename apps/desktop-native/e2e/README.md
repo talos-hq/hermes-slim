@@ -102,7 +102,15 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
   or switch branches while a run is in flight.
 - `app.click` waits until two dumps a frame apart agree on the widget's rect: a widget can
   be in the dump at one place and move in the next frame while the layout around it is
-  still changing.
+  still changing. It then reads the press receipt (`dump["press"]`: `count`, `frame`, `x`,
+  `y` and the `widgets` under the pointer in the frame that was on screen): a press that
+  landed on no widget is repeated at the widget's new place (`app.clicks_retried` counts
+  them), one that landed on another widget fails the scenario.
+- A change the app shows before the gateway answers (Pause, Resume, a skill toggle) is
+  settled only when its in-flight marker is gone, so wait on that marker, read as the model
+  writes it (`pages.cron.pending` is a list of `{id, before}` rows, `busy` a list of ids),
+  before asking the gateway over REST. `python3 stress.py --clicks 100` repeats Pause /
+  Resume and counts clicks that missed and answers the model reported too early.
 - Page scenarios live in `pages.py`. Seed state through Hermes's own stores with
   `app.backend.python_snippet(code)` (a pairing request, memory entries), not by writing
   their files. After a gateway restart call `app.backend.refresh()` before the next
@@ -120,6 +128,7 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
 | `driver.py` | `App`: the process, its window, the state dump, clicks and typing |
 | `clickthrough.py` | layer 4: chat, model and settings scenarios, the groups and the runner |
 | `pages.py` | layer 4: capabilities, cron, profiles, memory, logs, messaging |
+| `stress.py` | Pause / Resume in a loop: missed clicks and early "settled" reports |
 | `run.py` | entry point and timing table |
 | `golden/` | blessed fixture renders, one per `fixtures/*.json` |
 | `evidence/` | screenshots linked from the migration state log |
