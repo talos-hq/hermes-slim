@@ -36,6 +36,8 @@ pub struct App {
     dump_last: String,
     dump_at: Option<Instant>,
     control_offset: u64,
+    /// The hit map of the frame before, to notice widgets that are still moving.
+    last_hits: std::collections::BTreeMap<String, [f32; 4]>,
 }
 
 impl App {
@@ -63,6 +65,7 @@ impl App {
             dump_last: String::new(),
             dump_at: None,
             control_offset: 0,
+            last_hits: std::collections::BTreeMap::new(),
         }
     }
 
@@ -300,10 +303,21 @@ impl gfx::App for App {
             self.hooks(f);
             // Gateway actions wake the window themselves; the timer only serves the
             // layout feedback, the file-based test hooks and the sidebar's clock.
+            // The dump is written at most every 50 ms, so a frame inside that window
+            // needs a later one to get its state out.
             let polled = self.hooks.control.is_some()
+                || self.hooks.dump_state.is_some()
                 || self.hooks.exit_after_ms.is_some()
                 || self.hooks.screenshot_after.is_some();
-            let wait = if self.ctx.unsettled {
+            // A grid sizes its columns from the frame before, so the first frame after a
+            // change can place widgets where the next one will not. While clickable
+            // widgets are still moving, draw again at once: otherwise the stale layout
+            // stays up until the next event, and a click on it lands on nothing.
+            let moving = self.ctx.hits != self.last_hits;
+            if moving {
+                self.last_hits.clone_from(&self.ctx.hits);
+            }
+            let wait = if self.ctx.unsettled || moving {
                 0
             } else if polled {
                 50

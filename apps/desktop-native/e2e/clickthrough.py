@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Xvfb click-through: the real app, a real window, real synthetic input, a real gateway.
 
-One private ``Xvfb`` and one isolated backend (``harness.backend``: mock model + real
-Hermes gateway) are shared by every scenario. The app runs with ``DISPLAY`` pointing at
+Scenarios run in groups (``GROUPS``: chat, pages, gateway). Each group has its own private ``Xvfb``
+and isolated backend (``harness.backend``: mock model + real Hermes gateway), shared by its
+scenarios; the groups run side by side. The app runs with ``DISPLAY`` pointing at
 the private server and ``HERMES_DESKTOP_HERMES`` at the isolated ``hermes`` wrapper.
 Input is injected through XTEST (``x11.Display``); assertions read the app's own
 ``--dump-state`` file (the model as JSON plus the on-screen rectangle of every
@@ -24,165 +25,20 @@ import os
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import common
 import harness
 import mock_llm
+import pages
 import x11
+from driver import App, Outcome, ScenarioFailed, assistant_text, hit_ending, idle, items
 
 NAV_PAGES = ("settings", "models", "capabilities", "cron", "profiles", "messaging", "memory", "logs")
-STEP_TIMEOUT = 30
-CLICK_SETTLE = 0.12
 SECOND_MODEL = "mock-model-2"
 KEY_SECRET = "sk-e2e-0123456789abcdefSECRETvalue"
-
-
-class ScenarioFailed(AssertionError):
-    pass
-
-
-@dataclass
-class Outcome:
-    name: str
-    title: str
-    status: str = "pass"     # pass | fail | skip
-    detail: str = ""
-    seconds: float = 0.0
-    screenshots: list = field(default_factory=list)
-
-
-class App:
-    """The app under test: its process, its window, its state dump and the input driver."""
-
-    def __init__(self, binary: Path, backend: harness.Backend, server: x11.Xvfb, artifacts: Path):
-        self.binary, self.backend, self.server, self.artifacts = binary, backend, server, artifacts
-        self.dump_path = backend.root / "desktop-state.json"
-        self.log_path = artifacts / "app.log"
-        self.display = x11.Display(server.display)
-        self.process: subprocess.Popen | None = None
-        self.window = x11.Window(0, 0, 0, *common.SIZE)  # replaced by the real one in start()
-        self._last_dump: dict = {}
-
-    def start(self) -> None:
-        env = {
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LANG": "C.UTF-8", "HOME": str(self.backend.user),
-            "DISPLAY": self.server.display, "HERMES_DESKTOP_HERMES": str(self.backend.wrapper),
-            "HERMES_DESKTOP_CWD": str(self.backend.user), "RUST_BACKTRACE": "1",
-        }
-        size = f"{common.SIZE[0]}x{common.SIZE[1]}"
-        log = self.log_path.open("ab")
-        self.process = subprocess.Popen([str(self.binary), "--size", size, "--dump-state", str(self.dump_path)],
-                                        env=env, cwd=self.backend.user, stdin=subprocess.DEVNULL, stdout=log,
-                                        stderr=subprocess.STDOUT, start_new_session=True)
-        log.close()
-        try:
-            self.window = self.display.find_window(timeout=20)
-        except x11.X11Error as error:
-            raise ScenarioFailed(f"{error}; app log tail: {self.log_tail()}") from None
-        self.display.focus(self.window.id)
-
-    def stop(self) -> None:
-        if self.process and self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=5)
-        self.display.close()
-
-    def log_tail(self, lines: int = 12) -> str:
-        with contextlib.suppress(OSError):
-            return " | ".join(self.log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
-        return ""
-
-    # ---- state --------------------------------------------------------------------------
-
-    def dump(self) -> dict:
-        """The latest complete state dump (the app renames it into place, so reads never tear)."""
-        with contextlib.suppress(OSError, ValueError):
-            self._last_dump = json.loads(self.dump_path.read_text(encoding="utf-8"))
-        return self._last_dump
-
-    def state(self) -> dict:
-        return self.dump().get("state") or {}
-
-    def wait(self, what: str, predicate, timeout: float = STEP_TIMEOUT):
-        """Poll the dump until ``predicate(dump)`` is truthy; fail with the model's view of the world."""
-        deadline = time.monotonic() + timeout
-        while True:
-            dump = self.dump()
-            with contextlib.suppress(KeyError, TypeError, IndexError, AttributeError):
-                value = predicate(dump)
-                if value:
-                    return value
-            if self.process and self.process.poll() is not None:
-                raise ScenarioFailed(f"app exited {self.process.returncode} while waiting for {what}: "
-                                     f"{self.log_tail()}")
-            if time.monotonic() >= deadline:
-                raise ScenarioFailed(f"timed out after {timeout}s waiting for {what}; {summarize(dump)}")
-            time.sleep(0.02)
-
-    # ---- input --------------------------------------------------------------------------
-
-    def rect(self, widget: str, timeout: float = STEP_TIMEOUT) -> list:
-        return self.wait(f"widget {widget!r} on screen", lambda dump: dump["hit"].get(widget), timeout)
-
-    def click(self, widget: str, timeout: float = STEP_TIMEOUT) -> None:
-        """Click the middle of a widget, then give the app frames to act on it.
-
-        egui hit-tests once per frame at the latest pointer position, so a click and the next
-        pointer move landing in one frame are attributed to the wrong widget. No person is that
-        fast; scenarios also confirm each click's effect in the model before the next input.
-        """
-        x, y, width, height = self.rect(widget, timeout)
-        self.display.click(self.window.x + round(x + width / 2), self.window.y + round(y + height / 2), hold=0.05)
-        time.sleep(CLICK_SETTLE)
-
-    def new_session(self) -> None:
-        self.click("sidebar.new_session")
-        self.wait("the empty new-session screen after clicking New session",
-                  lambda dump: dump["state"]["page"] == "chat" and dump["state"]["active"] is None, 10)
-
-    def submit(self, text: str) -> None:
-        """Focus the composer by clicking it, type ``text`` key by key, press Enter."""
-        self.click("composer.input")
-        self.display.type_text(text)
-        self.wait(f"composer to hold {text!r}", lambda dump: dump["state"]["composer"] == text, 10)
-        self.display.key("Return")
-
-    def shot(self, name: str) -> Path:
-        self.display.sync()
-        time.sleep(0.15)  # two frames: the dump is written before the paint it describes reaches the server
-        return self.display.screenshot(self.window).save_png(self.artifacts / f"{name}.png")
-
-
-def items(dump: dict) -> list:
-    return ((dump.get("state") or {}).get("active") or {}).get("items") or []
-
-
-def assistant_text(dump: dict) -> str:
-    return "\n".join(item.get("text", "") for item in items(dump) if item.get("kind") == "assistant")
-
-
-def idle(dump: dict) -> bool:
-    active = dump["state"]["active"]
-    return not active["running"] and not any(item.get("streaming") for item in active["items"])
-
-
-def summarize(dump: dict) -> str:
-    state = dump.get("state") or {}
-    active = state.get("active") or {}
-    return json.dumps({
-        "seq": dump.get("seq"), "connection": state.get("connection"), "page": state.get("page"),
-        "sessions": len(state.get("sessions") or []), "active": active.get("session_id"),
-        "running": active.get("running"), "composer": state.get("composer"), "notice": state.get("notice"),
-        "items": [f"{item.get('kind')}:{str(item.get('text') or item.get('name'))[:40]}"
-                  for item in (active.get("items") or [])[-6:]],
-        "approval": bool(active.get("approval")), "hit": sorted(dump.get("hit") or {})[:40],
-    })
 
 
 # --------------------------------------------------------------------------- scenarios
@@ -291,12 +147,6 @@ def markdown(app: App, ctx: dict) -> None:
     text = assistant_text(app.dump())
     if text.strip() != mock_llm.MARKDOWN_REPLY.strip():
         raise ScenarioFailed(f"the reply text was altered in transit: {text!r}")
-
-
-def hit_ending(app: App, prefix: str, suffix: str = "") -> str:
-    """The id of the on-screen widget whose hit id starts and ends as given (its middle is data)."""
-    return app.wait(f"a widget {prefix}*{suffix} on screen", lambda dump: next(
-        (name for name in dump["hit"] if name.startswith(prefix) and name.endswith(suffix)), None))
 
 
 def open_picker(app: App) -> dict:
@@ -448,56 +298,89 @@ def nav(app: App, ctx: dict) -> None:
         raise ScenarioFailed("no nav page is clickable")
 
 
-SCENARIOS = {"boot": boot, "hello": hello, "approval": approval, "stop": stop, "switch": switch,
-             "clarify": clarify, "markdown": markdown, "nav": nav, "model_session": model_session,
-             "model_default": model_default, "settings_config": settings_config, "settings_key": settings_key}
+CHAT_SCENARIOS = {"hello": hello, "approval": approval, "stop": stop, "switch": switch, "clarify": clarify,
+                  "markdown": markdown, "nav": nav, "model_session": model_session,
+                  "model_default": model_default, "settings_config": settings_config, "settings_key": settings_key}
+# Each group gets its own Xvfb, backend and app window and runs beside the others;
+# inside a group the scenarios share them and run in order.
+GROUPS = {"chat": CHAT_SCENARIOS, "pages": pages.SCENARIOS, "gateway": pages.GATEWAY_SCENARIOS}
+SCENARIOS = {"boot": boot, **CHAT_SCENARIOS, **pages.SCENARIOS, **pages.GATEWAY_SCENARIOS}
+GROUP_ERRORS = (common.E2EError, harness.HarnessError, x11.X11Error, OSError, subprocess.TimeoutExpired)
+
+
+def run_scenario(app: App, name: str, label: str, ctx: dict, artifacts: Path) -> Outcome:
+    outcome = Outcome(name=label, title=(SCENARIOS[name].__doc__ or name).strip())
+    step = time.monotonic()
+    ctx.pop("extra_shots", None)
+    ctx.pop("detail", None)
+    try:
+        SCENARIOS[name](app, ctx)
+        outcome.detail = ctx.get("detail", "")
+        outcome.screenshots = [*ctx.get("extra_shots", []), label]
+        app.shot(label)
+    except (ScenarioFailed, x11.X11Error, harness.HarnessError) as error:
+        outcome.status, outcome.detail = "fail", str(error)
+        with contextlib.suppress(Exception):
+            app.shot(f"{label}.FAIL")
+            outcome.screenshots = [f"{label}.FAIL"]
+        (artifacts / f"{label}.state.json").write_text(json.dumps(app.dump(), indent=1), encoding="utf-8")
+    outcome.seconds = round(time.monotonic() - step, 2)
+    return outcome
+
+
+def run_group(group: str, names: list, binary: Path, artifacts: Path, args) -> dict:
+    """One Xvfb + backend + app window; ``boot`` first, then ``names`` in order."""
+    started = time.monotonic()
+    outcomes: list = []
+    result = {"group": group, "outcomes": outcomes, "setup": 0.0, "seconds": 0.0}
+    try:
+        with x11.Xvfb.start(*common.SIZE) as server, harness.backend(slow_interval=args.slow_interval) as backend:
+            app = App(binary, backend, server, artifacts, log_name=f"app-{group}.log")
+            ctx: dict = {}
+            try:
+                app.start()
+                result["setup"] = round(time.monotonic() - started, 2)
+                usable = True
+                for name in ["boot", *names]:
+                    label = f"boot-{group}" if name == "boot" else name
+                    if not usable:
+                        outcomes.append(Outcome(name=label, title=(SCENARIOS[name].__doc__ or name).strip(),
+                                                status="skip", detail="the app is not usable after an earlier failure"))
+                        continue
+                    outcome = run_scenario(app, name, label, ctx, artifacts)
+                    outcomes.append(outcome)
+                    exited = app.process is not None and app.process.poll() is not None
+                    usable = not (outcome.status == "fail" and (name == "boot" or exited))
+            finally:
+                app.stop()
+                (artifacts / f"mock-requests-{group}.json").write_text(json.dumps(backend.mock.requests, indent=1),
+                                                                       encoding="utf-8")
+    except GROUP_ERRORS as error:  # the group could not start (or stop): its scenarios did not pass
+        outcomes.append(Outcome(name=f"setup[{group}]", title="Xvfb + isolated backend + app window",
+                                status="fail", detail=f"{type(error).__name__}: {error}"[:600]))
+    result["seconds"] = round(time.monotonic() - started, 2)
+    return result
 
 
 def run(args) -> tuple:
     """``(passed, outcomes, timings)``; importable by ``run.py``."""
-    names = [name for name in SCENARIOS if not args.only or name in args.only or name == "boot"]
-    timings, outcomes = {}, []
+    selected = {group: [name for name in scenarios if not args.only or name in args.only]
+                for group, scenarios in GROUPS.items()}
+    selected = {group: names for group, names in selected.items() if names or (group == "chat" and not args.only)}
+    if not selected:  # only `boot` was asked for
+        selected = {"chat": []}
+    timings: dict = {}
     binary, timings["build"] = common.app_binary(build=not args.no_build, profile=args.profile)
     artifacts = common.artifacts_dir("clickthrough")
     for stale in artifacts.glob("*"):
         if stale.is_file():
             stale.unlink()
     started = time.monotonic()
-    with x11.Xvfb.start(*common.SIZE) as server, harness.backend(slow_interval=args.slow_interval) as backend:
-        timings["xvfb+backend_start"] = round(time.monotonic() - started, 2)
-        app = App(binary, backend, server, artifacts)
-        ctx: dict = {}
-        try:
-            step = time.monotonic()
-            app.start()
-            timings["app_window"] = round(time.monotonic() - step, 2)
-            dead = False
-            for name in names:
-                outcome = Outcome(name=name, title=(SCENARIOS[name].__doc__ or name).strip())
-                outcomes.append(outcome)
-                if dead:
-                    outcome.status, outcome.detail = "skip", "the app is not usable after an earlier failure"
-                    continue
-                step = time.monotonic()
-                ctx.pop("extra_shots", None)
-                ctx.pop("detail", None)
-                try:
-                    SCENARIOS[name](app, ctx)
-                    outcome.detail = ctx.get("detail", "")
-                    outcome.screenshots = [*ctx.get("extra_shots", []), name]
-                    app.shot(name)
-                except (ScenarioFailed, x11.X11Error, harness.HarnessError) as error:
-                    outcome.status, outcome.detail = "fail", str(error)
-                    with contextlib.suppress(Exception):
-                        app.shot(f"{name}.FAIL")
-                        outcome.screenshots = [f"{name}.FAIL"]
-                    (artifacts / f"{name}.state.json").write_text(json.dumps(app.dump(), indent=1), encoding="utf-8")
-                    dead = name == "boot" or (app.process is not None and app.process.poll() is not None)
-                outcome.seconds = round(time.monotonic() - step, 2)
-        finally:
-            app.stop()
-            (artifacts / "mock-requests.json").write_text(json.dumps(backend.mock.requests, indent=1),
-                                                          encoding="utf-8")
+    workers = 1 if getattr(args, "serial", False) else len(selected)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        results = list(pool.map(lambda item: run_group(item[0], item[1], binary, artifacts, args), selected.items()))
+    outcomes = [outcome for result in results for outcome in result["outcomes"]]
+    timings["groups"] = {result["group"]: {"setup": result["setup"], "total": result["seconds"]} for result in results}
     timings["total"] = round(time.monotonic() - started, 2)
     timings["artifacts"] = str(artifacts)
     return all(outcome.status == "pass" for outcome in outcomes), outcomes, timings
@@ -509,6 +392,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--no-build", action="store_true", help="use the existing binary as is")
     parser.add_argument("--profile", default="debug", choices=("debug", "release"))
     parser.add_argument("--slow-interval", type=float, default=0.25, help="seconds per word of the slow stream")
+    parser.add_argument("--serial", action="store_true", help="run the groups one after another")
     parser.add_argument("--json", action="store_true")
 
 
@@ -518,7 +402,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     if args.list:
         for name, scenario in SCENARIOS.items():
-            print(f"{name:10} {(scenario.__doc__ or '').strip()}")
+            print(f"{name:16} {(scenario.__doc__ or '').strip()}")
         return 0
     unknown = [name for name in args.only if name not in SCENARIOS]
     if unknown:
@@ -532,10 +416,12 @@ def main(argv=None) -> int:
         print(json.dumps({"ok": passed, "timings_s": timings, "scenarios": [vars(o) for o in outcomes]}, indent=2))
     else:
         for outcome in outcomes:
-            print(f"  {outcome.status:5} {outcome.name:9} {outcome.seconds:6.2f}s  {outcome.title}"
+            print(f"  {outcome.status:5} {outcome.name:16} {outcome.seconds:6.2f}s  {outcome.title}"
                   + (f"\n        {outcome.detail}" if outcome.detail else ""))
+        groups = ", ".join(f"{name} {timing['total']}s (setup {timing['setup']}s)"
+                           for name, timing in timings["groups"].items())
         print(f"clickthrough: {sum(o.status == 'pass' for o in outcomes)}/{len(outcomes)} pass, "
-              f"total {timings['total']}s (backend {timings['xvfb+backend_start']}s) -> {timings['artifacts']}")
+              f"wall {timings['total']}s; {groups} -> {timings['artifacts']}")
     return 0 if passed else 1
 
 

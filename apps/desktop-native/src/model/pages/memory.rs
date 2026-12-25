@@ -4,9 +4,12 @@
 //! no entry contents. Those come from the learning graph, the only REST surface that
 //! lists, reads, rewrites and deletes single entries: `GET /api/learning/graph`,
 //! `GET|PUT|DELETE /api/learning/node`. `POST /api/memory/reset` erases whole files.
+//! The reset names this window's profile (`?profile=<name>`, from `GET /api/profiles`):
+//! a gateway that serves several profiles refuses an unnamed one.
 
 use super::messaging::Load;
-use super::{FetchError, HttpMethod, Out, PageEnv, PageEvent};
+use super::profiles::{own_profile, parse_profiles};
+use super::{encode_segment, FetchError, HttpMethod, Out, PageEnv, PageEvent};
 use crate::model::Page;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -191,6 +194,9 @@ pub struct State {
     pub resetting: Option<Vec<Entry>>,
     /// After a save the entry gets a new id: reopen whatever sits in this slot.
     pub reopen: Option<String>,
+    /// This window's profile name, once known. A gateway that serves several profiles
+    /// refuses a reset that does not name one (HTTP 400).
+    pub profile: Option<String>,
 }
 
 impl State {
@@ -214,9 +220,14 @@ impl State {
 pub fn update(state: &mut State, event: PageEvent, env: &PageEnv) -> Out {
     let mut out = Out::default();
     match event {
-        PageEvent::Opened => load(state, env, &mut out),
+        PageEvent::Opened => {
+            load(state, env, &mut out);
+            if env.connected && state.profile.is_none() {
+                out.get(PAGE, "profiles", "/api/profiles");
+            }
+        }
         PageEvent::Ui { name, value } => ui(state, &name, &value, env, &mut out),
-        PageEvent::Fetched { tag, result } => fetched(state, &tag, result, &mut out),
+        PageEvent::Fetched { tag, result } => fetched(state, &tag, result, env, &mut out),
     }
     out
 }
@@ -347,12 +358,28 @@ fn reset(state: &mut State, value: &Value, env: &PageEnv, out: &mut Out) {
     entries.retain(|entry| !target.covers(entry.source));
     state.open = None;
     let body = json!({ "target": target });
-    out.http(PAGE, "reset", HttpMethod::Post, "/api/memory/reset", Some(body));
+    let path = match &state.profile {
+        Some(profile) => format!("/api/memory/reset?profile={}", encode_segment(profile)),
+        None => "/api/memory/reset".to_string(),
+    };
+    out.http(PAGE, "reset", HttpMethod::Post, &path, Some(body));
 }
 
-fn fetched(state: &mut State, tag: &str, result: Result<Value, FetchError>, out: &mut Out) {
+fn fetched(
+    state: &mut State,
+    tag: &str,
+    result: Result<Value, FetchError>,
+    env: &PageEnv,
+    out: &mut Out,
+) {
     let (kind, key) = tag.split_once(':').unwrap_or((tag, ""));
     match kind {
+        "profiles" => {
+            state.profile = result
+                .ok()
+                .and_then(|value| parse_profiles(&value))
+                .and_then(|profiles| own_profile(&profiles, &env.profile_id));
+        }
         "status" => {
             state.refreshing = state.refreshing.saturating_sub(1);
             state.status = Load::settle(result, parse_status);

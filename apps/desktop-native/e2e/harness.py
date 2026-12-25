@@ -358,8 +358,28 @@ class Backend:
             raise HarnessError(f"attach answered for a foreign profile: {profile} (expected under {self.root})")
         return attached
 
+    def refresh(self) -> None:
+        """Re-read the endpoint after a gateway restart (its port and ticket helper are new)."""
+        if self._tickets is not None:
+            self._tickets.process.kill()
+            self._tickets.process.wait(timeout=10)
+            self._tickets = None
+        self.attach_json = self.attach()
+
     def connect(self, trace=None) -> GatewayClient:
         return GatewayClient(self.attach(), trace=trace)
+
+    def python_snippet(self, code: str, timeout: float = 60) -> str:
+        """Run ``code`` in the isolated Hermes interpreter (same home, same checkout); its stdout.
+
+        For seeding state through Hermes's own stores (a pairing request, memory entries)
+        instead of writing their files by hand.
+        """
+        done = subprocess.run([self.python, "-c", code], env=self.env, cwd=self.user, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=timeout, check=False)
+        if done.returncode:
+            raise HarnessError(f"seed snippet failed ({done.returncode}): {done.stderr.strip()[-400:]}")
+        return done.stdout
 
     def rest(self, method: str, path: str, body=None, timeout: float = 30):
         """One call to the gateway's REST API, as the native app makes it: ``(status, parsed body)``.

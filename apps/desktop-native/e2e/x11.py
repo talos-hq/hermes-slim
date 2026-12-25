@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import select
 import socket
 import struct
 import subprocess
@@ -127,25 +128,32 @@ class Xvfb:
         return f":{self.number}"
 
     @classmethod
-    def start(cls, width: int = 1280, height: int = 800, first: int = 90, last: int = 189) -> Xvfb:
-        for number in range(first, last + 1):
-            socket_path = Path(f"/tmp/.X11-unix/X{number}")
-            if socket_path.exists() or Path(f"/tmp/.X{number}-lock").exists():
-                continue
+    def start(cls, width: int = 1280, height: int = 800) -> Xvfb:
+        """Start a server on a display it picks itself (``-displayfd``).
+
+        Probing for a free number from here races with other runs and with other threads of
+        this one: two callers can both see ``:90`` free, and the loser would then drive the
+        winner's display.
+        """
+        read_end, write_end = os.pipe()
+        try:
             process = subprocess.Popen(
-                ["Xvfb", f":{number}", "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"],
+                ["Xvfb", "-displayfd", str(write_end), "-screen", "0", f"{width}x{height}x24", "-nolisten", "tcp"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                start_new_session=True)
-            deadline = time.monotonic() + 10
-            # A concurrent run can win the same number: then this server exits and the next one is tried.
-            while process.poll() is None and time.monotonic() < deadline:
-                if socket_path.exists() and _accepts(socket_path):
-                    return cls(number, process)
-                time.sleep(0.02)
+                start_new_session=True, pass_fds=(write_end,))
+        finally:
+            os.close(write_end)
+        try:
+            ready, _, _ = select.select([read_end], [], [], 20)
+            answer = os.read(read_end, 32).decode().strip() if ready else ""
+        finally:
+            os.close(read_end)
+        if not answer.isdigit():
             with contextlib.suppress(OSError):
                 process.kill()
             process.wait(timeout=5)
-        raise X11Error(f"no free X display in :{first}..:{last}")
+            raise X11Error("Xvfb did not report a display within 20 s")
+        return cls(int(answer), process)
 
     def stop(self) -> None:
         if self.process.poll() is None:
@@ -162,16 +170,6 @@ class Xvfb:
     def __exit__(self, *_exc) -> None:
         self.stop()
 
-
-def _accepts(socket_path: Path) -> bool:
-    probe = socket.socket(socket.AF_UNIX)
-    try:
-        probe.connect(str(socket_path))
-        return True
-    except OSError:
-        return False
-    finally:
-        probe.close()
 
 
 class Display:

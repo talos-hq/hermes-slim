@@ -78,7 +78,10 @@ fn opening_loads_the_provider_and_the_entries_of_both_files() {
     assert!(update(&mut state, PageEvent::Opened, &offline).commands.is_empty());
     let out = update(&mut state, PageEvent::Opened, &ONLINE);
     let paths: Vec<_> = requests(&out).into_iter().map(|r| r.1).collect();
-    assert_eq!(paths, ["/api/memory", "/api/learning/graph"]);
+    assert_eq!(
+        paths,
+        ["/api/memory", "/api/learning/graph", "/api/profiles"]
+    );
     assert!(state.status == Load::Loading && state.entries == Load::Loading);
 
     answer(&mut state, "status", rec!("memory"));
@@ -262,4 +265,26 @@ fn reset_is_confirmed_per_target_and_rolls_back_when_refused() {
     // A target the gateway does not know is not sent.
     ui(&mut state, "reset", Value::Null);
     assert!(ui(&mut state, "confirm_reset", json!("everything")).commands.is_empty());
+}
+
+#[test]
+fn a_reset_names_this_windows_profile_once_it_is_known() {
+    // A gateway serving several profiles answers an unnamed reset with HTTP 400.
+    let env = PageEnv {
+        connected: true,
+        session_id: None,
+        profile_id: "/tmp/hermes-e2e/state".into(),
+    };
+    let profiles: Value =
+        serde_json::from_str(include_str!("../../../testdata/pages/profiles.json")).unwrap();
+    let mut state = loaded();
+    let tag = "profiles".to_string();
+    let result = Ok(profiles);
+    update(&mut state, PageEvent::Fetched { tag, result }, &env);
+    let profile = state.profile.clone().expect("the own profile resolves");
+
+    ui(&mut state, "reset", Value::Null);
+    let out = ui(&mut state, "confirm_reset", json!("all"));
+    let paths: Vec<_> = requests(&out).into_iter().map(|r| r.1).collect();
+    assert_eq!(paths, [format!("/api/memory/reset?profile={profile}")]);
 }

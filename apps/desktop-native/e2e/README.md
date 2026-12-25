@@ -31,8 +31,15 @@ python3 snapshots.py [word ...]        # only fixtures whose name contains a wor
 python3 harness.py probe [--trace]     # backend only; --trace prints every gateway frame
 python3 clickthrough.py [scenario ...] # boot hello approval stop switch clarify markdown nav
                                        # model_session model_default settings_config settings_key
+                                       # capabilities cron profiles memory logs messaging
 python3 clickthrough.py --list
 ```
+
+Click-through scenarios run in groups (`clickthrough.GROUPS`: `chat`, `pages`, `gateway`).
+Each group has its own Xvfb, backend and app window and the groups run side by side
+(`--serial` runs them one after another); scenarios inside a group share the backend and
+run in order. A scenario that restarts the gateway or cannot share a home goes in a group
+of its own.
 
 `run.py` builds the app once with `soldr cargo build` (`--no-build` skips it, `--profile
 release` picks the optimized binary), runs the layers concurrently and prints a timing
@@ -45,6 +52,7 @@ Environment:
 | `NATIVE_E2E_BIN` | a prebuilt `hermes-desktop` to test (skips the build) |
 | `NATIVE_E2E_PYTHON` | interpreter for the gateway; default is the first that imports `aiohttp` + `websockets`: the running one, the local Hermes install's dependency environment, the checkout's `.venv` |
 | `NATIVE_E2E_ARTIFACTS` | output directory; default `$TMPDIR/hermes-native-e2e-artifacts/<layer>/` |
+| `TMPDIR` | where the temp homes go. The app shows the home's path (footer, Profiles, System), so for screenshots that will be published use a path without a username, e.g. `TMPDIR=$XDG_RUNTIME_DIR/e2e` |
 
 ## Reblessing snapshots
 
@@ -92,6 +100,13 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
 - The gateway answers `/api/model/*` with 503 "Restart required" once the checkout's HEAD
   differs from the commit it started at. Every run starts its own gateway, so do not commit
   or switch branches while a run is in flight.
+- `app.click` waits until two dumps a frame apart agree on the widget's rect: a widget can
+  be in the dump at one place and move in the next frame while the layout around it is
+  still changing.
+- Page scenarios live in `pages.py`. Seed state through Hermes's own stores with
+  `app.backend.python_snippet(code)` (a pairing request, memory entries), not by writing
+  their files. After a gateway restart call `app.backend.refresh()` before the next
+  `rest()`.
 - Screenshots are evidence for people, not assertions.
 
 ## Files
@@ -102,7 +117,9 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
 | `harness.py` | `with backend() as b:` temp home + mock + isolated gateway, always torn down; `GatewayClient` (JSON-RPC over a stdlib WebSocket); `probe` |
 | `x11.py` | private `Xvfb`, raw X11 client: XTEST input, window lookup, screenshots, pixel helpers |
 | `snapshots.py` | layer 2 |
-| `clickthrough.py` | layer 4 scenarios |
+| `driver.py` | `App`: the process, its window, the state dump, clicks and typing |
+| `clickthrough.py` | layer 4: chat, model and settings scenarios, the groups and the runner |
+| `pages.py` | layer 4: capabilities, cron, profiles, memory, logs, messaging |
 | `run.py` | entry point and timing table |
 | `golden/` | blessed fixture renders, one per `fixtures/*.json` |
 | `evidence/` | screenshots linked from the migration state log |
