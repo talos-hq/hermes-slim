@@ -8,22 +8,19 @@
  * about which combinations CI can drive. Every combination is dispatched to
  * its OS's run workflow, and THAT workflow natively skips the method pairs
  * its driver cannot run yet -- capability knowledge lives next to each
- * driver (install-e2e-run.yml for linux, install-e2e-macos-run.yml,
- * and install-e2e-windows-run.yml). Correctness here is enforced by the type
+ * driver (install-e2e-run.yml for linux and macos,
+ * install-e2e-windows-run.yml for windows). Correctness here is enforced by the type
  * unions below (checked via `tsc --checkJs`), not by runtime validation --
  * anything the types can't catch is self-evident on the next CI run.
  *
  * Used by .github/workflows/install-e2e.yml, which runs it with the picked
- * release tags (annotated at pick time with what each tag's tree ships):
+ * release tags:
  *
- *   node scripts/sandbox/generate-e2e-matrix.mjs \
- *     --tags '[{"ref":"v2026.8.3","desktop":true}]'
+ *   node scripts/sandbox/generate-e2e-matrix.mjs --tags '["v2026.8.3"]'
  *
  * Prints JSON: { linux: {include:[...]}, windows: {include:[...]},
  * macos: {include:[...]} } -- every entry is {name, install_method,
- * update_method, install_ref, update_ref, tag_has_desktop} (the tag
- * annotation lets a run workflow natively skip desktop-surface legs from
- * releases that predate the desktop app).
+ * update_method, install_ref, update_ref}.
  */
 
 import fs from 'node:fs';
@@ -35,55 +32,32 @@ import { fileURLToPath } from 'node:url';
  * The closed method/version vocabulary. Workflows key off these exact
  * strings, so they are types, not conventions.
  *
- * @typedef {'latest'} InstallerVersion
- *   The artifact published on the website right now -- Hermes-Setup.exe has
- *   no versioned archive yet. Widen this union when one exists.
- * @typedef {'installer-script' | 'installer-script+desktop' | 'desktop-installer' | 'packaged-app'} InstallMethod
- *   installer-script is the platform's one-liner (curl | bash on
- *   linux/macos, irm | iex on windows); installer-script+desktop is the
- *   same one-liner with its desktop stage opted in (--include-desktop /
- *   -IncludeDesktop), which also builds the desktop app -- on windows it
- *   registers Start Menu / Desktop shortcuts too, on linux/macos it
- *   builds into the checkout without registering an OS entry point;
- *   packaged-app installs a signed bundle. Its native in-app update pair
- *   is declared separately, not crossed with source-checkout update methods.
- * @typedef {InstallMethod | 'hermes-update' | 'open-app-update' | 'hermes-desktop-app-update'} UpdateMethod
+ * @typedef {'installer-script'} InstallMethod
+ *   The platform's one-liner (curl | bash on linux/macos, irm | iex on
+ *   windows). The native desktop app (apps/desktop-native) has no install
+ *   or update leg here yet.
+ * @typedef {InstallMethod | 'hermes-update'} UpdateMethod
  *   Every install method doubles as an update method (re-run it over the
- *   existing install), plus the updater CLI and the two app-update
- *   variants. The variants differ by launch surface: open-app-update
- *   starts the app from the OS entry point the install registered
- *   (Start Menu / Desktop shortcuts) -- today only the windows desktop
- *   installer's stage registers one (install.sh --include-desktop
- *   builds the app but registers nothing), so these legs pair with a
- *   desktop-installer install; hermes-desktop-app-update starts the app
- *   via `hermes desktop`, which every install method provides on every
- *   OS that ships the desktop app. Both then update through the app's
- *   own Update button.
+ *   existing install), plus the updater CLI.
  * @typedef {'linux' | 'windows' | 'macos'} Os
  *
- * @typedef {{method: InstallMethod, versions?: InstallerVersion[]}} InstallEntry
- * @typedef {{method: UpdateMethod, versions?: InstallerVersion[]}} UpdateEntry
- *   `versions` expands the entry into one combination per version
- *   ("desktop-installer@latest").
+ * @typedef {{method: InstallMethod}} InstallEntry
+ * @typedef {{method: UpdateMethod}} UpdateEntry
  * @typedef {{install: InstallEntry[], update: UpdateEntry[], secondUpdate?: never[]}} OsSpec
  *   secondUpdate (install -> update -> update again) is a real future axis
  *   -- the updater that RESULTS from an update must itself update -- typed
  *   `never[]` so declaring one is a type error until a leg implements it.
- *
- * @typedef {{ref: string, desktop: boolean}} TagAnnotation
- *   A picked release tag plus what its own tree ships (annotated by
- *   pick-releases in install-e2e.yml).
  *
  * @typedef {'HEAD' | 'NEXT'} UpdateTarget
  *   HEAD is the commit under test. NEXT is not a git ref: the drivers mint
  *   it as a synthetic child of the install ref, so a leg starting AT HEAD
  *   still has an update to take.
  *
- * @typedef {{from: string, to: UpdateTarget, desktop: boolean}} Start
+ * @typedef {{from: string, to: UpdateTarget}} Start
  *   One column of the plan: install `from`, update to `to`.
  *
  * @typedef {{name: string, leg_id: string, install_method: string, update_method: string,
- *            install_ref: string, update_ref: UpdateTarget, tag_has_desktop?: boolean}} MatrixEntry
+ *            install_ref: string, update_ref: UpdateTarget}} MatrixEntry
  */
 
 /**
@@ -100,30 +74,19 @@ export function legId(name) {
   return name.replace(/[^A-Za-z0-9._-]+/g, '-');
 }
 
-/** One pinned package transition; source-release sampling does not apply.
- * @param {'windows' | 'macos'} os
- * @param {string} oldTag
- * @returns {{include: MatrixEntry[]}}
- */
-export function bundledMatrix(os, oldTag) {
-  const name = `${os}: packaged-app -> open-app-update (${oldTag} -> HEAD)`;
-  return { include: [{ name, leg_id: legId(name), install_method: 'packaged-app',
-    update_method: 'open-app-update', install_ref: oldTag, update_ref: 'HEAD', tag_has_desktop: true }] };
-}
-
 /**
  * The starting points every combination runs from: each sampled release
  * tag updating to HEAD, then HEAD itself updating to NEXT. The HEAD start
  * is the only leg whose installer runs against an empty machine with the
  * CURRENT script, and the only one whose updater is the one we ship today
  * (every tag leg exercises the OLD build's updater handing off to HEAD).
- * @param {TagAnnotation[]} tags
+ * @param {string[]} tags
  * @returns {Start[]}
  */
 export function startsFor(tags) {
   return [
-    ...tags.map((t) => /** @type {Start} */ ({ from: t.ref, to: 'HEAD', desktop: t.desktop })),
-    { from: 'HEAD', to: 'NEXT', desktop: true },
+    ...tags.map((ref) => /** @type {Start} */ ({ from: ref, to: 'HEAD' })),
+    { from: 'HEAD', to: 'NEXT' },
   ];
 }
 
@@ -140,74 +103,19 @@ function startLabel(from, to) {
 /** @type {Record<Os, OsSpec>} */
 export const SPEC = {
   windows: {
-    install: [
-      // irm https://hermes.nousresearch.com/install.ps1 | iex
-      { method: 'installer-script' },
-      // The same one-liner with -IncludeDesktop: builds Hermes.exe AND
-      // registers Start Menu / Desktop shortcuts, so it is a second real
-      // path to a hand-launchable app.
-      { method: 'installer-script+desktop' },
-      // Website Hermes-Setup.exe, clicked through the GUI.
-      { method: 'desktop-installer', versions: ['latest'] },
-    ],
-    update: [
-      { method: 'installer-script' },
-      { method: 'installer-script+desktop' },
-      // Run the bootstrap exe again over an existing install (--update flow).
-      { method: 'desktop-installer', versions: ['latest'] },
-      { method: 'hermes-update' },
-      // Settings -> About -> "Update now", app launched from the installed
-      // exe (the entry point the desktop installer created).
-      { method: 'open-app-update' },
-      // Same button, app launched via `hermes desktop`.
-      { method: 'hermes-desktop-app-update' },
-    ],
+    // irm https://hermes.nousresearch.com/install.ps1 | iex
+    install: [{ method: 'installer-script' }],
+    update: [{ method: 'installer-script' }, { method: 'hermes-update' }],
   },
   macos: {
-    install: [
-      { method: 'installer-script' },
-      { method: 'installer-script+desktop' },
-      // The published Hermes-Setup.dmg from the website, mounted and run.
-      { method: 'desktop-installer', versions: ['latest'] },
-    ],
-    update: [
-      { method: 'installer-script' },
-      { method: 'installer-script+desktop' },
-      { method: 'hermes-update' },
-      // install.sh --include-desktop builds the .app inside the checkout
-      // but registers no OS entry point, so open-app-update legs pair
-      // with a desktop-installer install (the published dmg).
-      { method: 'open-app-update' },
-      { method: 'hermes-desktop-app-update' },
-    ],
+    install: [{ method: 'installer-script' }],
+    update: [{ method: 'installer-script' }, { method: 'hermes-update' }],
   },
   linux: {
-    install: [
-      { method: 'installer-script' },
-      { method: 'installer-script+desktop' },
-    ],
-    update: [
-      { method: 'installer-script' },
-      { method: 'installer-script+desktop' },
-      { method: 'hermes-update' },
-      // No desktop installer and no packaged desktop artifact exist for
-      // linux, so there is no open-app-update; `hermes desktop` is always
-      // the source-mode path (build apps/desktop from the checkout, launch
-      // electron) and is the one app surface a linux install has.
-      { method: 'hermes-desktop-app-update' },
-    ],
+    install: [{ method: 'installer-script' }],
+    update: [{ method: 'installer-script' }, { method: 'hermes-update' }],
   },
 };
-
-/**
- * Expand one method entry into concrete ids ("desktop-installer@latest").
- * @param {InstallEntry | UpdateEntry} entry
- * @returns {string[]}
- */
-export function expandMethod(entry) {
-  if (!entry.versions) return [entry.method];
-  return entry.versions.map((v) => `${entry.method}@${v}`);
-}
 
 /**
  * Every {os, install, update} combination in SPEC.
@@ -218,8 +126,8 @@ export function generateEnvironments(spec) {
   /** @type {{os: Os, install: string, update: string}[]} */
   const envs = [];
   for (const [os, osSpec] of /** @type {[Os, OsSpec][]} */ (Object.entries(spec))) {
-    for (const install of osSpec.install.flatMap(expandMethod)) {
-      for (const update of osSpec.update.flatMap(expandMethod)) {
+    for (const { method: install } of osSpec.install) {
+      for (const { method: update } of osSpec.update) {
         envs.push({ os, install, update });
       }
     }
@@ -239,7 +147,7 @@ export function generateEnvironments(spec) {
  * graph renders.
  *
  * @param {{os: Os, install: string, update: string}[]} envs
- * @param {TagAnnotation[]} tags
+ * @param {string[]} tags
  * @returns {Record<Os, {include: MatrixEntry[]}>}
  */
 export function buildMatrices(envs, tags) {
@@ -256,10 +164,6 @@ export function buildMatrices(envs, tags) {
         update_method: env.update,
         install_ref: start.from,
         update_ref: start.to,
-        // Every OS declares desktop-surface methods (both app-update
-        // variants at minimum), so every leg carries the annotation and
-        // its run workflow can natively skip pre-desktop tags.
-        tag_has_desktop: start.desktop,
       };
       byOs[env.os].include.push(entry);
     }
@@ -273,12 +177,8 @@ const ROUTE_OSES = /** @type {Record<string, Os[]>} */ ({
   both: ['linux'],
   update: ['linux'],
   installer: ['linux'],
-  'windows-desktop': ['windows'],
-  'macos-desktop': ['macos'],
-  // Bundled legs come from bundle-plan.mjs, not this matrix.
-  bundled: [],
-  'windows-bundled': [],
-  'macos-bundled': [],
+  windows: ['windows'],
+  macos: ['macos'],
 });
 
 /**
@@ -332,27 +232,13 @@ export function selectRoute(matrices, route) {
 }
 
 /**
- * Does this method id need the starting tag to ship the desktop app?
- * Shared by the plan chart (pre-desktop cells) and the results chart
- * (labeling WHY a skipped leg skipped).
- * @param {string} m
- * @returns {boolean}
- */
-export function methodNeedsDesktop(m) {
-  return m.startsWith('desktop-installer') || m === 'installer-script+desktop' ||
-    m === 'open-app-update' || m === 'hermes-desktop-app-update';
-}
-
-/**
  * Render the plan as a markdown cross-table for $GITHUB_STEP_SUMMARY:
  * one row per {os, install -> update} combination, one column per
  * starting tag. Every cell is dispatched; whether it RUNS or greys out
- * is the run workflow's call (capability lives there, not here), so the
- * chart only distinguishes the one thing the plan itself knows:
- * desktop-surface legs from tags that predate the desktop app.
+ * is the run workflow's call (capability lives there, not here).
  *
  * @param {{os: Os, install: string, update: string}[]} envs
- * @param {TagAnnotation[]} tags
+ * @param {string[]} tags
  * @returns {string}
  */
 export function renderMarkdownPlan(envs, tags) {
@@ -366,15 +252,7 @@ export function renderMarkdownPlan(envs, tags) {
     `|---|${starts.map(() => '---').join('|')}|`,
   ];
   for (const env of envs) {
-    const cells = starts.map((start) => {
-      if (
-        !start.desktop &&
-        (methodNeedsDesktop(env.install) || methodNeedsDesktop(env.update))
-      ) {
-        return 'pre-desktop';
-      }
-      return '⏳ 	';
-    });
+    const cells = starts.map(() => '⏳ 	');
     lines.push(`| \`${env.os}: ${env.install} -> ${env.update}\` | ${cells.join(' | ')} |`);
   }
   return lines.join('\n');
@@ -390,10 +268,6 @@ export function renderMarkdownPlan(envs, tags) {
  * (pick-releases, the report job itself) fall out naturally.
  *
  * @param {{name: string, conclusion: string | null}[]} jobs
- * @param {TagAnnotation[]} [tagAnnotations] When given (the same --tags the
- *   plan got), skipped cells carry their REASON: `pre-desktop` when a
- *   desktop-surface method meets a tag that predates apps/desktop, `TODO`
- *   when the pair is declared but no driver arm runs it yet.
  * @param {Map<string, number>} [artifactById] Artifact name -> id for this
  *   run (the report job's --artifacts). Legs that RAN (success or failure)
  *   get TWO links: 📼 to the run's single player artifact (playback.html,
@@ -406,33 +280,16 @@ export function renderMarkdownPlan(envs, tags) {
  *   name with the same formula the generator mints (legId).
  * @returns {string}
  */
-export function renderMarkdownResults(jobs, tagAnnotations = [], artifactById = new Map()) {
+export function renderMarkdownResults(jobs, artifactById = new Map()) {
   const knownRules = JSON.parse(fs.readFileSync(new URL('../../tests/install/e2e-assets/known-failures.json', import.meta.url), 'utf8'));
   /** @type {Map<string, {number: number, rule: any}>} */
   const footnotes = new Map();
   const LEG = /^(linux|windows|macos): (\S+) -> (\S+) \(([^)]+) -> (HEAD|NEXT)\) \//;
-  /** @type {Map<string, boolean>} */
-  const desktopByTag = new Map(tagAnnotations.map((t) => [t.ref, t.desktop]));
-  /**
-   * @param {string} install @param {string} update @param {string} tag
-   * @returns {string}
-   */
-  const skipLabel = (install, update, tag) => {
-    if (desktopByTag.size === 0) return 'skip';
-    if (
-      desktopByTag.get(tag) === false &&
-      (methodNeedsDesktop(install) || methodNeedsDesktop(update))
-    ) {
-      return 'pre-desktop';
-    }
-    return 'TODO';
-  };
   // A combination can surface as SEVERAL jobs with the same leg name (a
   // run workflow may have one inner job per driver arm; exactly one runs
   // and the others natively skip), so cells merge by significance: a real
   // outcome always beats a skip, and a bad outcome beats a good one.
-  const RANK = ['skip', 'TODO', 'pre-desktop', '&#x2705;', 'known', 'running', 'cancelled', '&#x274C;'];
-  const SKIPS = ['skip', 'TODO', 'pre-desktop'];
+  const RANK = ['skip', '&#x2705;', 'known', 'running', 'cancelled', '&#x274C;'];
   // Rendered success/failure cells carry artifact links after the glyph;
   // rank by the leading token or every such cell would rank as unknown (-1)
   // and lose to any skip already in the map.
@@ -476,7 +333,7 @@ export function renderMarkdownResults(jobs, tagAnnotations = [], artifactById = 
         return `known [^${footnotes.get(rule.id)?.number}]${reel}`;
       }
       case 'failure': return `&#x274C;${reel}`;
-      case 'skipped': return skipLabel(m[2], m[3], m[4]);
+      case 'skipped': return 'skip';
       case 'cancelled': return 'cancelled';
       default: return 'running';
     }
@@ -491,12 +348,12 @@ export function renderMarkdownResults(jobs, tagAnnotations = [], artifactById = 
   const cells = [...rows.values()].flatMap((r) => [...r.values()]);
   const passed = cells.filter((c) => c.startsWith('&#x2705;')).length;
   const failed = cells.filter((c) => c.startsWith('&#x274C;')).length;
-  const skipped = cells.filter((c) => SKIPS.includes(c)).length;
+  const skipped = cells.filter((c) => c === 'skip').length;
   const known = cells.filter((c) => c.startsWith('known ')).length;
   const lines = [
     '### Install & Update E2E results',
     '',
-    `${passed} passed, ${failed} failed, ${known} known failures, ${skipped} skipped (TODO = declared, no driver arm yet; pre-desktop = the starting release predates apps/desktop), ${cells.length} legs total`,
+    `${passed} passed, ${failed} failed, ${known} known failures, ${skipped} skipped, ${cells.length} legs total`,
     '',
     `| combination | ${tags.join(' | ')} |`,
     `|---|${tags.map(() => '---').join('|')}|`,
@@ -531,7 +388,6 @@ async function main() {
   });
   if (values.format === 'results') {
     const jobs = (await readStdin()).split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
-    const annotations = /** @type {TagAnnotation[]} */ (JSON.parse(values.tags));
     /** @type {Map<string, number>} */
     const artifactById = new Map();
     if (values.artifacts) {
@@ -541,10 +397,10 @@ async function main() {
         if (typeof a.name === 'string' && typeof a.id === 'number') artifactById.set(a.name, a.id);
       }
     }
-    process.stdout.write(renderMarkdownResults(jobs, annotations, artifactById));
+    process.stdout.write(renderMarkdownResults(jobs, artifactById));
     return;
   }
-  const tags = /** @type {TagAnnotation[]} */ (JSON.parse(values.tags));
+  const tags = /** @type {string[]} */ (JSON.parse(values.tags));
   const envs = generateEnvironments(SPEC);
   if (values.format === 'markdown') {
     process.stdout.write(renderMarkdownPlan(envs, tags));

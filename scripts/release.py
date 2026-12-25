@@ -2,7 +2,7 @@
 """Hermes Agent release entrypoint.
 
 Stable releases use the ``release``, ``publish``, and ``abandon`` subcommands.
-Canary, commit, and dynamic-channel operations retain their top-level flags.
+Canary operations retain their top-level flags.
 See ``website/docs/developer-guide/stable-releases.md`` for the operator flow.
 """
 
@@ -64,12 +64,12 @@ def list_remotes() -> list[str]:
     return [name for name in result.stdout.split() if name]
 
 
-def dispatch_desktop_build(tag: str, gh_repo: str | None) -> bool:
+def dispatch_release_pipeline(tag: str, gh_repo: str | None) -> bool:
     """Dispatch the release pipeline after its draft exists.
 
     Both channels run the same default-branch Stable Release workflow with the tag
-    as an input, so a canary runs exactly the jobs a stable release does (every
-    lane on), caches share one scope and scripts come from main. Admission resolves
+    as an input, so a canary runs exactly the jobs a stable release does, caches
+    share one scope and scripts come from main. Admission resolves
     the tag to the commit under test and picks the policy that decides where the
     release publishes. Explicit dispatch also works for tags created by GITHUB_TOKEN.
     """
@@ -318,16 +318,6 @@ def generate_changelog(commits, tag_name, semver, repo_url="https://github.com/N
     lines.append("")
     lines.append(f"**Release Date:** {date_str}")
     lines.append("")
-    # The builds-pending job in desktop-bundled-release.yml replaces this
-    # marker with a "builds in progress" link to the run as soon as the
-    # workflow starts. The builds-table job then replaces the link with
-    # the download tables once every matrix leg has uploaded its
-    # artifacts to the R2 bucket (real object names, never predicted
-    # ones; the release body links point at the R2 public URL). A release
-    # whose matrix never finishes keeps the link — visibly unfinished,
-    # and it points at the run that stopped.
-    lines.append("<!-- HERMES_BUILDS_TABLE -->")
-    lines.append("")
 
     if first_release:
         lines.append("> 🎉 **First official release!** This marks the beginning of regular weekly releases")
@@ -421,19 +411,15 @@ def generate_changelog(commits, tag_name, semver, repo_url="https://github.com/N
     return "\n".join(lines)
 
 
-# The builds-table job later splices its downloads into the draft, under the same GitHub limit.
-BUILDS_TABLE_ROOM = 10_000
-
-
 def _canary_notes(commits, tag: str, version: str, *, since: str | None, no_changelog: bool) -> str:
     """The draft body: the changelog, or only its link when the list would not fit GitHub's limit."""
     from scripts.releases.entrypoint import GITHUB_BODY_LIMIT
 
     notes = generate_changelog(commits, tag, version, prev_tag=since, no_changelog=no_changelog)
-    if len(notes) <= GITHUB_BODY_LIMIT - BUILDS_TABLE_ROOM:
+    if len(notes) <= GITHUB_BODY_LIMIT:
         return notes
-    print(f"⚠ The changelog is {len(notes):,} characters, over GitHub's {GITHUB_BODY_LIMIT:,} once the builds "
-          "table is added. The draft links the full changelog instead of listing it.")
+    print(f"⚠ The changelog is {len(notes):,} characters, over GitHub's {GITHUB_BODY_LIMIT:,}. "
+          "The draft links the full changelog instead of listing it.")
     return generate_changelog(commits, tag, version, prev_tag=since, no_changelog=True)
 
 
@@ -446,7 +432,7 @@ def _resume_canary(
     lanes: frozenset[str] | None = None,
     require_green: bool | None = None,
 ) -> None:
-    """Converge a tag-pushed canary through draft, dispatch, and protected head."""
+    """Converge a tag-pushed canary through draft, dispatch, and its public prerelease."""
     ref = f"refs/tags/{tag}"
     local_object = git("rev-parse", ref)
     commit = git("rev-parse", f"{ref}^{{commit}}")
@@ -459,10 +445,9 @@ def _resume_canary(
         raise ValueError("Canary receipt differs from its exact remote tag object")
 
     from scripts.releases import lanes as lane_set, stable as stable_release
-    from scripts.releases.versioning import published_channel_identity
+    from scripts.releases.versioning import published_canary_tags
 
-    published = published_channel_identity(repository, "canary")
-    if published is not None and published == (release_version(tag), commit):
+    if tag in published_canary_tags(repository):
         print(f"✓ {tag} is already published.")
         return
 
@@ -515,12 +500,12 @@ def _resume_canary(
             raise ValueError("Canary release state differs from its receipt")
         draft_url = release.get("url") or ""
 
-    if not dispatch_desktop_build(tag, repository):
+    if not dispatch_release_pipeline(tag, repository):
         raise SystemExit(1)
     print(f"Resumed canary publication for {tag}.")
     print(f"Workflow: https://github.com/{repository}/actions/workflows/stable-release.yml")
     print("Wait for that run to finish. Publication waits for the selected suites to finish and "
-          "requires a built, smoke-tested candidate. --require-green also requires every suite to pass.")
+          "requires the pushed image. --require-green also requires every suite to pass.")
     print(f"The draft is at {draft_url}.")
 
 
@@ -528,18 +513,16 @@ def cmd_canary(args) -> None:
     """--canary: tag + draft a canary.
 
     The tag is ``canary.<full UTC timestamp>-v<newest stable>``; the version it publishes is that
-    stable plus the stamp as SemVer build metadata, so it compares equal to the stable and only
-    the R2 canary head moves subscribers. No version-file bump or commit is created — the tag
-    points at HEAD as-is. Its message is the canary's claim: the lanes it runs (--only/--with/
+    stable plus the stamp as SemVer build metadata, so it compares equal to the stable. No
+    version-file bump or commit is created — the tag points at HEAD as-is. Its message is the canary's claim: the lanes it runs (--only/--with/
     --without, starting from every lane a canary can run) and whether a red suite holds its
     publication (--require-green, the default; the scheduled canary passes --no-require-green).
 
     Created as a DRAFT prerelease, for the same reason the stable path
-    drafts: a published release with no installers attached is a release
-    users can reach and cannot use. Stable Release runs on this tag with
-    every lane on, and its publish-canary job flips the draft to published
-    only after the accepted candidate is built and smoked. A failed bundle
-    therefore leaves an inspectable draft rather than a broken canary.
+    drafts. Stable Release runs on this tag, and its final job moves the
+    canary Docker aliases and flips the draft to published only after the
+    image is pushed (and, with --require-green, every suite passed). A
+    failed run therefore leaves an inspectable draft rather than a broken canary.
 
     Exits 0 with "nothing to do" when HEAD is already tagged by the last
     canary — the skip-if-no-new-commits gate lives HERE, not in workflow
@@ -598,7 +581,7 @@ def cmd_canary(args) -> None:
     print(f"Canary: {tag_name} ({len(commits)} commits since {since})")
     print(f"Lanes {lane_set.describe(lanes)}")
     print("Publication waits for every suite." if args.require_green
-          else "Publication waits only for the built, smoked candidate; suites report.")
+          else "Publication waits only for the pushed image; suites report.")
     changelog = _canary_notes(commits, tag_name, version, since=since, no_changelog=args.no_changelog)
 
     if not args.publish:
@@ -668,7 +651,6 @@ def prune_old_canaries(args) -> None:
         date = _canary_date(tag)
         if date is not None and date < cutoff:
             doomed.append(tag)
-    _prune_old_commit_claims(args, push_remote)
     if not doomed:
         print("✓ No canaries older than 14 days.")
         return
@@ -693,68 +675,26 @@ def prune_old_canaries(args) -> None:
         print("Run the same command with --publish to delete the tags above.")
 
 
-def _prune_old_commit_claims(args, push_remote: str) -> None:
-    """Delete commit build claim tags older than 90 days (r2.COMMIT_KEEP_DAYS, the window their
-    claim archives keep). They own no GitHub release, so only the remote tag goes. Dated by the
-    tag's own UTC stamp; anything that does not parse is kept."""
-    from hermes_cli.update_channel import commit_timestamp
-    from scripts.releases.r2 import COMMIT_KEEP_DAYS
-
-    cutoff = (datetime.now(UTC) - timedelta(days=COMMIT_KEEP_DAYS)).strftime("%Y%m%d")
-    tags = git("tag", "--list", "commit.*", "--sort=-creatordate")
-    doomed = [tag for tag in (tags.split("\n") if tags else [])
-              if (stamp := commit_timestamp(tag)) is not None and stamp[:8] < cutoff]
-    if not doomed:
-        print(f"✓ No commit build claims older than {COMMIT_KEEP_DAYS} days.")
-        return
-    for tag in doomed:
-        if not args.publish:
-            print(f"Would delete {tag}")
-            continue
-        result = git_result("push", push_remote, "--delete", f"refs/tags/{tag}")
-        if result.returncode == 0:
-            git_result("tag", "-d", tag)
-            print(f"✓ Deleted {tag}")
-        else:
-            print(f"⚠ Could not delete {tag}: {result.stderr.strip()}")
-
-
 def main():
     parser = argparse.ArgumentParser(description="Hermes Agent Release Tool")
     parser.add_argument("--canary", action="store_true",
                         help="Tag + publish a stable-core canary "
                              "(canary.<YYYYMMDDTHHMMSSZ>-v<stable>); no-op when "
                              "HEAD has no new commits since the last canary. Takes "
-                             "--only/--with/--without (starting from every lane but upgrade) "
+                             "--only/--with/--without (starting from every lane) "
                              "and --require-green/--no-require-green")
     parser.add_argument("--only", action="append", metavar="LANES",
-                        help="--canary/--build-commit: start from exactly these lanes (comma-separated, repeatable)")
+                        help="--canary: start from exactly these lanes (comma-separated, repeatable)")
     parser.add_argument("--with", dest="with_lanes", action="append", metavar="LANES",
-                        help="--canary/--build-commit: also build or test these lanes")
+                        help="--canary: also build or test these lanes")
     parser.add_argument("--without", dest="without_lanes", action="append", metavar="LANES",
-                        help="--canary/--build-commit: do not build or test these lanes")
+                        help="--canary: do not build or test these lanes")
     parser.add_argument("--require-green", action=argparse.BooleanOptionalAction, default=True,
                         help="Hold publication until every suite passes (default). "
                              "--no-require-green still waits for suites to finish, but permits their failures "
-                             "when the candidate is built and smoked; stable releases always require green")
-    parser.add_argument("--build-commit", type=str, metavar="REV",
-                        help="Build an exact pushed commit through the Stable Release pipeline: "
-                             "claims commit.<YYYYMMDDTHHMMSSZ>-v<version> on REV and dispatches it "
-                             "(add --publish; otherwise a dry run that creates nothing). It publishes "
-                             "nowhere; its builds page is releases/tag/<claim>/index.html. Takes "
-                             "--only/--with/--without (bundles + smoke only: starts from windows, "
-                             "macos-arm64 and smoke; --with termux adds Termux) and "
-                             "--[no-]require-green. Add --channel NAME to publish into an updatable "
-                             "R2 channel instead.")
-    parser.add_argument("--bundle-env", action="append", default=[], metavar="NAME=VALUE",
-                        help="Bake a non-secret environment default into a commit desktop bundle. "
-                             "Repeat for multiple variables. Runtime environment values win.")
-    parser.add_argument("--bundle-unset", action="append", default=[], metavar="NAME",
-                        help="Clear an inherited variable at desktop launch, even when set. "
-                             "Uses an explicit empty value; repeat for multiple variables.")
+                             "once the image is pushed; stable releases always require green")
     parser.add_argument("--prune-canaries", action="store_true",
-                        help="Delete canary releases+tags older than 14 days and commit build "
-                             "claim tags older than 90 days")
+                        help="Delete canary releases+tags older than 14 days")
     parser.add_argument("--publish", action="store_true",
                         help="Actually create the tag and GitHub release (otherwise dry run)")
     parser.add_argument("--remote", type=str,
@@ -812,12 +752,9 @@ def main():
     waive_cmd.add_argument("--version", required=True)
     waive_cmd.add_argument("--job", action="append", required=True, metavar="NAME",
                            help="Exact name of a failed test job in the run's latest attempt (repeatable). "
-                                "Builds, signing, staging, Docker and publication jobs are never waivable.")
+                                "Docker and publication jobs are never waivable.")
     waive_cmd.add_argument("--reason", required=True, help="Why the red is a flake; published in the notes")
     waive_cmd.add_argument("--remote", type=str)
-    from scripts.releases.channel_build import add_arguments, validate_arguments, cmd_channel
-
-    add_arguments(parser)
     args = parser.parse_args()
 
     from scripts.releases.entrypoint import cmd_abandon, cmd_changelog, cmd_publish, cmd_release, cmd_waive
@@ -829,28 +766,9 @@ def main():
             parser.error("stable releases always require green; --no-require-green is for --canary")
         stable_commands[args.command](args)
         return
-    if not (args.canary or args.build_commit is not None) and (
-            args.only or args.with_lanes or args.without_lanes or not args.require_green):
-        parser.error("--only/--with/--without/--no-require-green need --canary, --build-commit "
-                     "or the release command")
-    if validate_arguments(parser, args):
-        if args.only or args.with_lanes or args.without_lanes or not args.require_green:
-            parser.error("channel builds do not take --only/--with/--without/--no-require-green yet")
-        cmd_channel(args)
-        return
-    if (args.bundle_env or args.bundle_unset) and args.build_commit is None:
-        parser.error("--bundle-env and --bundle-unset require --build-commit")
-    if args.build_commit is not None:
-        conflicting = [name for name, supplied in (
-            ("--canary", args.canary), ("--prune-canaries", args.prune_canaries),
-            ("--date", args.date), ("--no-changelog", args.no_changelog),
-        ) if supplied]
-        if conflicting:
-            parser.error("--build-commit cannot be combined with " + ", ".join(conflicting))
-    from scripts.releases.commit_build import cmd_build_commit
-
+    if not args.canary and (args.only or args.with_lanes or args.without_lanes or not args.require_green):
+        parser.error("--only/--with/--without/--no-require-green need --canary or the release command")
     modes = (
-        (args.build_commit is not None, cmd_build_commit),
         (args.canary, cmd_canary),
         (args.prune_canaries, prune_old_canaries),
     )
@@ -858,7 +776,7 @@ def main():
         if selected:
             handler(args)
             return
-    parser.error("select release, publish, abandon, waive, changelog, --canary, --build-commit, or a channel operation")
+    parser.error("select release, publish, abandon, waive, changelog, --canary or --prune-canaries")
 
 
 if __name__ == "__main__":

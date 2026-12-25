@@ -21,30 +21,12 @@ build or a target-native runtime.
 builders, they can access package registries. There is no universal installer,
 all-products dispatcher, or cross-platform Python environment.
 
-## Complete desktop preparation
+## Payload preparation
 
-`../bundles/desktop.py` composes these providers for local and CI packaging:
-
-```sh
-python scripts/bundles/desktop.py --tag vX.Y.Z --variant bundled --prepare-only \
-  --work "$PWD/.build/desktop-job" --cache "$PWD/.cache/desktop-inputs"
-python scripts/bundles/desktop.py --prepared "$PWD/.build/desktop-job/prepared.json"
-```
-
-Start from a clean checkout at that tag (or use `--commit FULL_SHA`). A host
-Python and Git bootstrap preparation; PM selects the pinned tools. Native
-compiler/SDK prerequisites are still platform-specific. Omitting `--prepare-only`
-runs both phases. Defaults use the same `.build/desktop-job` and
-`.cache/desktop-inputs` roots. Do not pre-create the work directory: preparation
-claims it and publishes its job-local path selection only after success.
-
-Preparation covers the exact workspace union, icon Python environment, runtime
-and independent PM dependencies, Electron-native bindings, Electron archive and
-selected packaging utilities. Light omits the runtime and TUI/web union.
-Compilation and packaging consume those inputs, refusing missing/stale inputs
-rather than acquiring replacements. The result is tied to this source revision,
-target and absolute paths; it must not be restored as an authoritative CI cache.
-Stable bundled/Store variants can share it. Product compilation still reruns.
+The Electron desktop bundle builder (`../bundles/desktop.py`) is gone with the Electron app.
+`../bundles/native_build.py` still prepares the standalone PM payload (runtime, tools and
+native wheels, no desktop products) that `pm-bundle.yml` accepts; the native desktop app in
+`apps/desktop-native` builds with `soldr cargo build --release --locked`.
 
 The desktop cache action derives reusable paths from provider declarations and
 saves them after preparation, before compilation/signing. It excludes job-local
@@ -249,8 +231,7 @@ node scripts/generate-icons.mjs --source /work/source --out /work/products/icons
 ```
 
 Both icon commands accept `--check`. Without explicit paths, they use the
-source checkout as the output root. Builders without a runtime environment
-prepare one with `scripts/build/icon_environment.py`.
+source checkout as the output root.
 
 The desktop native tree contains prepared packages, including `node-pty` with
 its compiled binding. `get-windows` is optional: when staging degraded it away

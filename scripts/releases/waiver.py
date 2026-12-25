@@ -16,9 +16,8 @@ commit, and its message is one JSON record::
      "reason": "...", "waivedBy": "<GitHub login>"}
 
 Only executed test LEGS of the test callers in WAIVABLE can be waived. Builds, signing,
-candidate staging, Docker build/tests/push and publication are not: their outputs are what
-ships, and the Docker tests and the desktop smokes run inside build callers whose success the
-staging and publish jobs require directly. Under a test caller, a leg is a job nothing else
+Docker build/tests/push and publication are not: their outputs are what ships, and the
+Docker tests run inside the build caller whose success the publish job requires directly. Under a test caller, a leg is a job nothing else
 waits on (scripts/releases/workflow_jobs.py reads that from the checkout's workflow graph): a
 job another job needs, such as a planner, a matrix expander or a tag picker, is never
 waivable, and a red one keeps the caller blocking, since a skipped or never-expanded matrix
@@ -63,16 +62,12 @@ WAIVABLE = {
     "ci": Caller("Full CI pipeline"),
     "nix": Caller("nix"),
     "pm-bundle": Caller("pm-bundle"),
-    "termux-checks": Caller("termux-checks"),
     "windows-live": Caller("windows-live"),
     "install-e2e": Caller(
         "Install and update E2E",
         # The source gate requires executed coverage on every OS (install-e2e.yml source-gate).
-        coverage=re.compile(r"(?P<group>linux|macos|windows): .+ / (?:install & update|e2e|Hermes-Setup\.dmg)"),
+        coverage=re.compile(r"(?P<group>linux|macos|windows): .+ / (?:install & update|e2e)"),
         groups=frozenset({"linux", "macos", "windows"})),
-    "bootstrap-version": Caller("Bootstrap installer release identity"),
-    "windows-packaged": Caller("Windows signed-package acceptance"),
-    "macos-packaged-arm64": Caller("macOS arm64 signed-package acceptance"),
 }
 # Summary gates that only repeat an upstream red; a waiver never needs to name them.
 GATES = frozenset({"All release acceptance checks pass", "All artifact publication succeeded",

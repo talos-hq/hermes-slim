@@ -547,9 +547,6 @@ def _prepare_native(*, out: Path, ref: str, source: Path, cache: Path,
     else:
         raise InstallError("uv-cache", "runtime dependency cache is missing")
     if current_target().startswith("win32-"):
-        from scripts.bundles.msix_names import drop_msix_reserved_names
-        for tree in drop_msix_reserved_names(out):
-            print(f"✓ msix: dropped {tree.as_posix()} (holds a package-reserved name, never read at runtime)")
         archive_path = out / UV_CACHE_ARCHIVE_NAME
         packed = pack_uv_cache_archive(payload_cache, archive_path)
         shutil.rmtree(long_root(payload_cache))
