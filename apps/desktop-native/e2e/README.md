@@ -10,7 +10,7 @@ Everything here is stdlib Python: no venv, no npm, no browser.
 | 1. Model unit tests (`src/tests.rs`, in the crate) | every `AppState` transition, from recorded gateway event sequences | `soldr cargo test` | < 1 s |
 | 2. Fixture snapshots (`snapshots.py`) | the view code paints each `fixtures/*.json` screen exactly as blessed | the binary; no display, no gateway | ~2 s |
 | 3. Backend probe (`harness.py probe`) | the isolated gateway + mock model fixture works: prompt, approval, Stop, over the WebSocket protocol in pure Python | a Hermes interpreter | ~10 s idle host, ~25 s loaded |
-| 4. Xvfb click-through (`clickthrough.py`) | the real window, real key and button events, real gateway: the wiring between layers 1-3 | `Xvfb` | < 60 s |
+| 4. Xvfb click-through (`clickthrough.py`) | the real window, real key and button events, real gateway: the wiring between layers 1-3 | `Xvfb` | < 60 s (about half is gateway boot) |
 
 Put a new check on the lowest layer that can fail for the bug. A wrong transition is a
 model test, a clipped label is a fixture, and only "the click did not reach the gateway"
@@ -29,7 +29,7 @@ python3 run.py --fast     # snapshots + backend probe (default)
 python3 run.py --all      # + Xvfb click-through
 python3 snapshots.py [word ...]        # only fixtures whose name contains a word
 python3 harness.py probe [--trace]     # backend only; --trace prints every gateway frame
-python3 clickthrough.py [scenario ...] # boot hello approval stop switch nav
+python3 clickthrough.py [scenario ...] # boot hello approval stop switch clarify markdown nav
 python3 clickthrough.py --list
 ```
 
@@ -58,6 +58,27 @@ Look at every changed image before `--update`: a golden is a claim that the scre
 right. A render that is byte-identical to its golden passes at once; otherwise up to 200
 pixels may differ by more than 2 % per channel (`--max-diff`, `--fuzz`). A new fixture has
 no golden and fails as `new` until blessed; a golden without a fixture fails until removed.
+
+Renders are deterministic (the same binary gives byte-identical PNGs), so every change to
+`src/view/`, `src/theme.rs` or a fixture changes goldens. Whoever makes that change
+reblesses and commits `e2e/golden/` in the same commit.
+
+## Writing a click-through scenario
+
+A scenario is a function in `clickthrough.py` registered in `SCENARIOS`; its docstring is
+the title in the report. Use `app.click("<hit id>")`, `app.submit(text)`,
+`app.wait(what, predicate)` and assert on `app.dump()["state"]` (the `AppState` JSON, same
+shape as the fixtures) or on `app.backend.mock.requests` (what the model was really asked).
+
+- Wait for the effect of every click in the model before the next input. egui hit-tests
+  once per frame at the latest pointer position, so a click followed at once by a pointer
+  move can be attributed to the wrong widget; `app.click` paces itself, and a wait turns a
+  swallowed click into a clear failure instead of a wrong-session prompt.
+- Click by hit id (`sidebar.new_session`, `sidebar.session.<id>`, `nav.<page>`,
+  `composer.input`, `composer.send`, `composer.stop`, `approval.<choice>`,
+  `clarify.choice.<n>`), never by coordinates. A widget is in `dump["hit"]` only while it
+  is on screen, so "Stop is gone" is `"composer.stop" not in dump["hit"]`.
+- Screenshots are evidence for people, not assertions.
 
 ## Files
 
