@@ -1,0 +1,15 @@
+{
+ "request": {
+  "method": "PUT",
+  "path": "/api/learning/node",
+  "body": {
+   "id": "memory:memory:0:255faf32c96d",
+   "content": "Project uses soldr for every Rust command (edited)."
+  }
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "message": "updated memory in MEMORY.md"
+ }
+}

@@ -87,6 +87,24 @@ impl Lay {
         self.y += outer - LIST_SPACING;
     }
 
+    /// A nested scroll region of fixed `height` for text of unknown length. With an
+    /// `id` the whole region is a hit (a text area to click into).
+    pub fn block(
+        &mut self,
+        f: &mut Frame<'_>,
+        id: Option<&str>,
+        height: f32,
+        body: impl FnOnce(&mut Frame<'_>),
+    ) {
+        if let Some(id) = id {
+            let width = f.available_width();
+            self.hits
+                .push((id.to_string(), [self.right - width, self.y, width, height]));
+        }
+        f.scroll(height, body);
+        self.y += height + self.spacing;
+    }
+
     /// Record the hits of header rows as they are.
     pub fn commit(self, ctx: &mut ViewCtx) {
         for (id, rect) in self.hits {

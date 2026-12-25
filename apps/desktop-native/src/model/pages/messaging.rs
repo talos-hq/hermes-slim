@@ -646,4 +646,4 @@ pub fn label<'a>(name: &'a str, id: &'a str) -> &'a str {
 
 #[cfg(test)]
 #[path = "messaging_tests.rs"]
-mod tests;
+pub(crate) mod tests;
