@@ -64,6 +64,14 @@ pub enum Source {
         #[serde(default)]
         params: Value,
     },
+    /// A revision-fenced `session.mutate`; the worker supplies the fence and retries
+    /// once on a conflict. The answer is the mutation's result.
+    Mutate {
+        session_id: String,
+        operation: String,
+        #[serde(default)]
+        payload: Value,
+    },
 }
 
 /// One request a page makes. The answer comes back to `page` under `tag`.
@@ -134,6 +142,8 @@ pub struct Out {
     pub notice: Option<Notice>,
     /// Leave the page for this one (e.g. back to Chat after picking a model).
     pub navigate: Option<Page>,
+    /// The model the footer should show from now on (a switch the page just made).
+    pub model: Option<String>,
 }
 
 // The page toolkit: pages are being built in parallel, so not every helper has a
@@ -168,6 +178,26 @@ impl Out {
     pub fn rpc(&mut self, page: Page, tag: &str, method: &str, params: Value) {
         let method = method.to_string();
         self.fetch(page, tag, Source::Rpc { method, params });
+    }
+
+    pub fn mutate(
+        &mut self,
+        page: Page,
+        tag: &str,
+        session_id: &str,
+        operation: &str,
+        payload: Value,
+    ) {
+        let (session_id, operation) = (session_id.to_string(), operation.to_string());
+        self.fetch(
+            page,
+            tag,
+            Source::Mutate {
+                session_id,
+                operation,
+                payload,
+            },
+        );
     }
 
     pub fn notice(&mut self, text: impl Into<String>, error: bool) {

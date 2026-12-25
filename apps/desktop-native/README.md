@@ -85,4 +85,11 @@ The gateway command is `hermes` from `PATH`. Override it with `HERMES_DESKTOP_HE
 `clarify.choice.<index>`) to `[x, y, w, h]` in logical pixels. The facade reports no
 widget rectangles, so they are computed from the layout's known geometry
 (`hit_source: "estimated"`); an id is present only while its widget is drawn and enabled.
+`footer.model` (the model label, which opens the picker) is in the map too. Controls
+inside a page's scroll region (Models, Settings) have no rectangles: drive them with
+`--control` page events and assert on `state.pages.<page>`, for example
+`{"action":"page","page":"models","event":"ui","name":"select","value":{"provider":"custom","model":"m"}}`
+then `..."name":"apply","value":"session"` (or `"default"`); for Settings
+`"name":"edit","value":{"key":"approvals.mode","value":"smart"}` then `"name":"save"`,
+and `"name":"set_key"` / `"remove_key"` with `{"key":"OPENROUTER_API_KEY","value":"..."}`.
 SIGTERM closes the window and exits 0. Escape does nothing.

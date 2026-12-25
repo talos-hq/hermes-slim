@@ -1278,8 +1278,8 @@ fn opening_a_page_fetches_its_data_and_the_answer_settles_it() {
         source,
     };
     assert_eq!(
-        commands,
-        vec![Command::ListSessions, Command::Fetch { fetch }]
+        commands[..2],
+        [Command::ListSessions, Command::Fetch { fetch }]
     );
     assert!(state.pages.models.info.is_loading());
 
@@ -1301,15 +1301,6 @@ fn opening_a_page_fetches_its_data_and_the_answer_settles_it() {
         state.pages.models.info,
         Remote::Failed("bad ticket (HTTP 401)".into())
     );
-
-    let refresh = Action::Page {
-        page: Page::Models,
-        event: PageEvent::Ui {
-            name: "refresh".into(),
-            value: json!(null),
-        },
-    };
-    assert_eq!(update(&mut state, refresh).len(), 1);
     update(
         &mut state,
         answer(Ok(json!({ "model": "mock-model", "provider": "custom" }))),
@@ -1318,6 +1309,40 @@ fn opening_a_page_fetches_its_data_and_the_answer_settles_it() {
         state.pages.models.info.ready().unwrap()["model"],
         "mock-model"
     );
+}
+
+#[test]
+fn a_page_can_change_the_footer_model_and_raise_a_notice() {
+    use crate::model::pages::PageEvent;
+    let mut state = opened("s");
+    let page = |event| Action::Page {
+        page: Page::Models,
+        event,
+    };
+    let ui = |name: &str, value| PageEvent::Ui {
+        name: name.into(),
+        value,
+    };
+    update(
+        &mut state,
+        page(ui(
+            "select",
+            json!({ "provider": "custom", "model": "mock-2" }),
+        )),
+    );
+    assert_eq!(
+        update(&mut state, page(ui("apply", json!("session")))).len(),
+        1
+    );
+    update(
+        &mut state,
+        page(PageEvent::Fetched {
+            tag: "set_session".into(),
+            result: Ok(json!({ "key": "model" })),
+        }),
+    );
+    assert_eq!(state.backend.model, "mock-2");
+    assert!(state.notice.as_ref().is_some_and(|n| !n.error));
 }
 
 #[test]

@@ -945,6 +945,9 @@ fn page_event(state: &mut AppState, page: Page, event: pages::PageEvent, out: &m
     if let Some(next) = result.navigate {
         state.page = next;
     }
+    if let Some(model) = result.model {
+        state.backend.model = model;
+    }
 }
 
 fn connected(state: &mut AppState, backend: Backend, out: &mut Vec<Command>) {
