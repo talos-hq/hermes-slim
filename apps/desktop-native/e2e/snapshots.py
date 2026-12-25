@@ -229,8 +229,8 @@ tr.new span {{ color:#d29922 }} .none {{ color:#484f58 }}
     if montage and rendered:
         command = [montage] + (["montage"] if Path(montage).name == "magick" else [])
         for result in rendered:
-            command += ["-label", f"{result.name} [{result.status}]", str(result.actual)]
-        command += ["-tile", "2x", "-geometry", "640x400+6+6", "-background", "#20262e", "-fill", "#c9d1d9",
+            command.append(str(result.actual))
+        command += ["-tile", "2x", "-geometry", "640x400+6+6", "-background", "#444c56",
                     str(out_dir / "contact.png")]
         subprocess.run(command, capture_output=True, timeout=120, check=False)
     return index

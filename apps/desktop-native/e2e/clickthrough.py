@@ -261,6 +261,36 @@ def switch(app: App, ctx: dict) -> None:
         and any(item.get("kind") == "user" and item.get("text") == "hello" for item in items(dump))))
 
 
+def clarify(app: App, ctx: dict) -> None:
+    """(g) clarify trigger -> question card -> click the first choice -> the turn completes"""
+    app.new_session()
+    app.submit(mock_llm.BLOCKING_CLARIFY_TRIGGER)
+    card = app.wait("the clarify card", lambda dump: dump["state"]["active"]["clarify"])
+    if card["question"] != mock_llm.BLOCKING_CLARIFY_QUESTION:
+        raise ScenarioFailed(f"clarify card shows the wrong question: {card['question']!r}")
+    app.rect("clarify.choice.0")
+    app.shot("clarify-card")
+    ctx["extra_shots"] = ["clarify-card"]
+    app.click("clarify.choice.0")
+    app.wait("the answered turn to complete",
+             lambda dump: mock_llm.CLARIFY_DONE_REPLY in assistant_text(dump) and idle(dump)
+             and not dump["state"]["active"]["clarify"])
+    answers = [result for row in app.backend.mock.requests for result in row["tool_results"] if "Yes" in result]
+    if not answers:
+        raise ScenarioFailed("the chosen answer never reached the model")
+
+
+def markdown(app: App, ctx: dict) -> None:
+    """(h) markdown-rich reply renders: heading, lists, fenced code arrive intact"""
+    app.new_session()
+    app.submit(mock_llm.MARKDOWN_TRIGGER)
+    app.wait("the markdown reply", lambda dump: "A short block quote closes the reply." in assistant_text(dump)
+             and idle(dump))
+    text = assistant_text(app.dump())
+    if text.strip() != mock_llm.MARKDOWN_REPLY.strip():
+        raise ScenarioFailed(f"the reply text was altered in transit: {text!r}")
+
+
 def nav(app: App, ctx: dict) -> None:
     """(f) every nav page opens"""
     opened, missing = [], []
@@ -282,7 +312,8 @@ def nav(app: App, ctx: dict) -> None:
         raise ScenarioFailed("no nav page is clickable")
 
 
-SCENARIOS = {"boot": boot, "hello": hello, "approval": approval, "stop": stop, "switch": switch, "nav": nav}
+SCENARIOS = {"boot": boot, "hello": hello, "approval": approval, "stop": stop, "switch": switch,
+             "clarify": clarify, "markdown": markdown, "nav": nav}
 
 
 def run(args) -> tuple:
