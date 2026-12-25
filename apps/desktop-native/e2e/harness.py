@@ -18,7 +18,7 @@ Every instance owns its own home and ports, so several run concurrently.
 the gateway's WebSocket JSON-RPC protocol, then the approval flow, with wall times.
 
 The interpreter that runs the gateway must be able to import its dependencies
-(``aiohttp``, ``websockets``). ``HERMES_E2E_PYTHON`` names one; otherwise the harness
+(``aiohttp``, ``websockets``). ``NATIVE_E2E_PYTHON`` names one; otherwise the harness
 picks the first of: the running interpreter, the dependency environment of the local
 Hermes install (read-only use of its site-packages), the checkout's ``.venv``.
 """
@@ -75,12 +75,15 @@ def _can_run_gateway(python: str) -> bool:
 
 def find_hermes_python() -> str:
     """An interpreter able to import the gateway's dependencies (see module docstring)."""
-    named = os.environ.get("HERMES_E2E_PYTHON")
+    named = os.environ.get("NATIVE_E2E_PYTHON")
     if named:
         if not _can_run_gateway(named):
-            raise HarnessError(f"HERMES_E2E_PYTHON={named} cannot import aiohttp + websockets")
+            raise HarnessError(f"NATIVE_E2E_PYTHON={named} cannot import aiohttp + websockets")
         return named
     candidates = [sys.executable]
+    # The developer's own install, read only to borrow its dependency environment's interpreter: this
+    # stdlib tool runs before any Hermes import, and the gateway it starts gets a private HERMES_HOME.
+    # health: allow HX001 -- locating the host install's interpreter from a test tool, never a profile path
     live_home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
     environments = sorted(live_home.glob("installs/*/environments/*/venv/bin/python"),
                           key=lambda path: path.stat().st_mtime, reverse=True)
@@ -92,7 +95,7 @@ def find_hermes_python() -> str:
     for candidate in candidates:
         if Path(candidate).exists() and _can_run_gateway(candidate):
             return candidate
-    raise HarnessError("no interpreter with the gateway's dependencies found; set HERMES_E2E_PYTHON "
+    raise HarnessError("no interpreter with the gateway's dependencies found; set NATIVE_E2E_PYTHON "
                        f"(tried: {', '.join(candidates)})")
 
 

@@ -254,6 +254,7 @@ class MockServer(ThreadingHTTPServer):
         return f"http://127.0.0.1:{self.server_port}/v1"
 
     def start(self) -> MockServer:
+        # health: allow HX012 -- stdlib-only test server outside Hermes: no profile scope exists to carry
         threading.Thread(target=self.serve_forever, name="mock-llm", daemon=True).start()
         return self
 
