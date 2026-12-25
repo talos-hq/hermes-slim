@@ -12,7 +12,8 @@ Each lane runs the exact check suite corresponding to its gate(s) in
 - ``slim-unit``: ``slim/tests`` unittest suite
 - ``rust-unpack``: ``soldr lint rust --check`` (porcelain JSON verified: fmt + clippy)
   and ``soldr cargo test --locked`` in ``slim/unpack``
-- ``desktop-types``: full TypeScript type check (``npx --workspace apps/desktop tsc --noEmit``)
+- ``rust-desktop``: ``soldr lint rust --check`` (fmt + clippy) and ``soldr cargo test --locked``
+  in ``apps/desktop-native``
 
 Passed lane proofs are saved via ``prooft emit`` into ``<git-common-dir>/prooft-ledger/``
 and replayed via ``prooft apply`` whenever a lane's declared ``inputs`` are unchanged.
@@ -98,8 +99,14 @@ def lanes(python: str | None = None, root: Path = ROOT) -> dict[str, tuple[Step,
             ),
             Step(("soldr", "cargo", "test", "--locked"), cwd="slim/unpack"),
         ),
-        "desktop-types": (
-            Step(("npx", "--workspace", "apps/desktop", "tsc", "--noEmit")),
+        "rust-desktop": (
+            Step(
+                ("soldr", "lint", "rust", "--check"),
+                cwd="apps/desktop-native",
+                env=(("SOLDR_PORCELAIN", "1"),),
+                soldr_lint_steps=("fmt", "clippy"),
+            ),
+            Step(("soldr", "cargo", "test", "--locked"), cwd="apps/desktop-native"),
         ),
     }
 

@@ -19,7 +19,7 @@ outputs:
     description: Python changes outside tests/.
     value: ${{ steps.classify.outputs.python_prod }}
   frontend:
-    description: Run the TypeScript testing matrix + desktop build.
+    description: Run the TypeScript testing matrix.
     value: ${{ steps.classify.outputs.frontend }}
   docker_meta:
     description: Docker setup and meta files have changed.
@@ -36,12 +36,6 @@ outputs:
   e2e_upgrade:
     description: Run the N-1 to HEAD `hermes update` suites (tests/e2e/core/upgrade).
     value: ${{ steps.classify.outputs.e2e_upgrade }}
-  e2e_desktop_core:
-    description: Run the Desktop core Electron suite (apps/desktop/e2e/core).
-    value: ${{ steps.classify.outputs.e2e_desktop_core }}
-  e2e_desktop_update:
-    description: Run the Desktop install/update Electron suite (apps/desktop/e2e/update).
-    value: ${{ steps.classify.outputs.e2e_desktop_update }}
   site:
     description: Build the Docusaurus docs site.
     value: ${{ steps.classify.outputs.site }}
@@ -60,14 +54,11 @@ outputs:
   bootstrap:
     description: Run the bootstrap installer lane (install.sh sandbox + stamp verification).
     value: ${{ steps.classify.outputs.bootstrap }}
-  desktop_updater:
-    description: Run the Windows desktop-update hand-off (windows.ps1) integration tests.
-    value: ${{ steps.classify.outputs.desktop_updater }}
   windows_arm64:
     description: Run Windows ARM64 OS-specific tests (pm, platform, lockfiles, Windows installers and build deps).
     value: ${{ steps.classify.outputs.windows_arm64 }}
   rust:
-    description: Run `cargo test` for the Tauri bootstrap installer.
+    description: Run fmt, clippy and tests for the native desktop app (apps/desktop-native).
     value: ${{ steps.classify.outputs.rust }}
   remote_backends:
     description: Run the SSH and Docker terminal backends against a real sshd and Docker daemon.

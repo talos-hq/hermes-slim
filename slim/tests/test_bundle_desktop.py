@@ -1,5 +1,5 @@
-"""Hermes Slim bundles must ship the Desktop/Webapp/Dashboard/TUI sources and bind Desktop launches
-to the bundle's own runtime so `hermes desktop` and `hermes webapp` work after install.
+"""Hermes Slim bundles must ship the Desktop/Dashboard/TUI sources and bind Desktop launches
+to the bundle's own runtime so `hermes desktop` works after install.
 
     python -m unittest slim/tests/test_bundle_desktop.py
 """
@@ -46,12 +46,10 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             app = Path(tmp) / "app"
             _stage_app_like_build_bundle(app)
 
-            # Desktop, browser-hosted Webapp, Dashboard, TUI, and required icons/scripts.
+            # The native desktop crate, Dashboard, TUI, and required icons/scripts.
             for required in (
-                "apps/desktop/package.json",
-                "apps/desktop/scripts/build.mjs",
-                "apps/desktop/scripts/build-webapp.mjs",
-                "apps/desktop/electron-builder.config.cjs",
+                "apps/desktop-native/Cargo.toml",
+                "apps/desktop-native/Cargo.lock",
                 "apps/shared/package.json",
                 "web/package.json",
                 "ui-tui/package.json",
@@ -59,8 +57,6 @@ class BundleDesktopInclusionTests(unittest.TestCase):
                 "package.json",
                 "pnpm-lock.yaml",
                 "pnpm-workspace.yaml",
-                "scripts/build/desktop.mjs",
-                "scripts/build/webapp.mjs",
                 "scripts/build/node-deps.mjs",
                 "scripts/build/freshness.mjs",
             ):
@@ -69,7 +65,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             self.assertTrue((app / "assets").is_dir(), "missing assets/ in staged Slim app/")
 
             # Every workspace package declared in pnpm-workspace.yaml must have its package.json so pnpm install works.
-            for ws in ("apps/desktop", "apps/shared", "ui-tui", "ui-tui/packages/hermes-ink", "web", "tests-js"):
+            for ws in ("apps/shared", "ui-tui", "ui-tui/packages/hermes-ink", "web", "tests-js"):
                 self.assertTrue(
                     (app / ws / "package.json").is_file(),
                     f"workspace manifest {ws}/package.json missing from staged Slim app/",
@@ -87,15 +83,16 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME")}
             env.update(PYTHONPATH=str(app), HERMES_SLIM="1", HERMES_HOME=str(root / "home"))
             self._skip_without_runtime_deps(app, env)
-            # --skip-build avoids downloading npm/Electron in this unit test, while still exercising
-            # cmd_gui's source discovery gate before the skip-build check.
+            # --skip-build never compiles: with no binary staged, the command names the path it
+            # looked at and, because the crate is staged, how to build it.
             proc = subprocess.run(
                 [sys.executable, str(app / "hermes"), "desktop", "--skip-build"],
                 env=env, capture_output=True, text=True, timeout=60, check=False,
             )
             combined = proc.stdout + proc.stderr
-            self.assertNotIn("Desktop GUI source not found", combined)
-            self.assertIn("no packaged desktop app was found", combined)
+            self.assertEqual(proc.returncode, 1, combined)
+            self.assertIn("no desktop binary exists", combined)
+            self.assertIn("soldr", combined)
 
     def _skip_without_runtime_deps(self, app: Path, env: dict) -> None:
         """slim/tests run on a bare runner python; the CLI's third-party deps ship in the bundle.
@@ -155,10 +152,13 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             td_path = Path(td)
             bundle = td_path / "hermes-slim" / "current"
             app = bundle / "app"
-            (app / "apps" / "desktop" / "release" / "linux-unpacked").mkdir(parents=True)
-            (app / "apps" / "desktop" / "package.json").write_text("{}\n", encoding="utf-8")
-            (app / "apps" / "desktop" / "release" / "linux-unpacked" / "Hermes").write_text("", encoding="utf-8")
+            (app / "apps" / "desktop-native").mkdir(parents=True)
+            (app / "apps" / "desktop-native" / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
             build_bundle.write_launchers(bundle, windows=False)
+            # A bundle ships the binary beside its launcher (bin/), where `hermes desktop` looks first.
+            prebuilt = bundle / "bin" / "hermes-desktop"
+            prebuilt.write_text("#!/bin/sh\n", encoding="utf-8")
+            prebuilt.chmod(0o755)
             link = td_path / "home" / ".local" / "bin" / "hermes"
             link.parent.mkdir(parents=True)
             link.symlink_to(bundle / "bin" / "hermes")

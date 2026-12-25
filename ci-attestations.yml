@@ -18,15 +18,18 @@ lanes:
     inputs: ["slim/**", "pm/lock.json", "pyproject.toml", "uv.lock", "ci-attestations.yml"]
   rust-unpack:
     inputs: ["slim/unpack/**", "ci-attestations.yml"]
-  desktop-types:
-    inputs: ["apps/desktop/**", "apps/shared/**", "package.json", "package-lock.json", "ci-attestations.yml"]
+  rust-desktop:
+    inputs: ["apps/desktop-native/**", "ci-attestations.yml"]
 gates:
   python/all/check: {lane: python-check}
   python/all/test: {lane: slim-unit}
   rust/all/fmt: {lane: rust-unpack}
   rust/x86_64-unknown-linux-gnu/clippy: {lane: rust-unpack}
   rust/x86_64-unknown-linux-gnu/test: {lane: rust-unpack}
-  general/all/types: {lane: desktop-types}
+  rust/all/desktop-fmt: {lane: rust-desktop}
+  rust/x86_64-unknown-linux-gnu/desktop-clippy: {lane: rust-desktop}
+  rust/x86_64-unknown-linux-gnu/desktop-test: {lane: rust-desktop}
 jobs:
   slim-bundle.yml:unit: [python/all/test, rust/all/fmt, rust/x86_64-unknown-linux-gnu/clippy, rust/x86_64-unknown-linux-gnu/test]
-  slim-bundle.yml:checks: [python/all/check, general/all/types]
+  slim-bundle.yml:checks: [python/all/check]
+  rust-tests.yml:desktop-native: [rust/all/desktop-fmt, rust/x86_64-unknown-linux-gnu/desktop-clippy, rust/x86_64-unknown-linux-gnu/desktop-test]

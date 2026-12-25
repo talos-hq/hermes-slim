@@ -46,37 +46,30 @@ jobs:
         id: node
         uses: ./.github/actions/setup-pm
         with:
-          # Desktop checks also run Python payload and icon build helpers, and
-          # the electron contracts drive real hermes_cli/pm code through
-          # HERMES_PYTHON, which needs the application dependencies.
+          # tests-js runs Python payload and icon build helpers and drives real
+          # hermes_cli/pm code through HERMES_PYTHON, which needs the application
+          # dependencies.
           toolchain: all
           extras: '[]'
           test-environment: 'true'
 
-      - name: Install zsh and a virtual display for Electron
+      - name: Install zsh
         if: runner.os == 'Linux'
         # Refresh the package index first, like every other apt step here: a
-        # runner image without a populated list can't resolve zsh/libnotify4.
+        # runner image without a populated list can't resolve zsh.
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y zsh xvfb \
-            libgtk-3-0 libnotify4 libnss3 libxss1 libxtst6 \
-            xdg-utils libatspi2.0-0 libdrm2 libgbm1 libasound2t64
+          sudo apt-get install -y zsh
 
       # setup-pm caches pnpm's store, not the installed workspace tree.
       # The job then links the full workspace node_modules
-      # again and runs the native postinstalls again. Electron's binary is
-      # prepared explicitly below. This caches the installed tree itself, keyed on the
+      # again and runs the native postinstalls again. This caches the installed tree itself, keyed on the
       # lockfile, and skips ``pnpm install`` on an exact hit. There are no
       # restore-keys: a partial hit leaves a stale tree, so anything other
       # than an exact lockfile match reinstalls from the start.
       #
       # This install runs WITH scripts, so the tree holds native lifecycle
-      # artifacts and the explicitly prepared Electron dist, both inside the cached tree.
-      #
-      # The ~/.cache/electron download cache stays out of the key on purpose.
-      # ``pnpm install`` is skipped on a hit, so nothing reads that cache. It only
-      # makes the archive larger.
+      # artifacts inside the cached tree.
       - name: Restore node_modules
         id: node-modules-cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -119,9 +112,6 @@ jobs:
       # clean-checkout step at the end only warns.
       - name: Check the install kept pnpm-workspace.yaml as committed
         run: git diff --exit-code -- pnpm-workspace.yaml
-
-      - name: Prepare locked Electron runtime before parallel checks
-        run: just electron-runtime
 
       # The WhatsApp bridge is a standalone npm package, outside the root
       # workspaces, so run-workspace-checks never sees it. Two of its suites

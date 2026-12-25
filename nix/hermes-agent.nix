@@ -14,7 +14,6 @@
   writeText,
   callPackage,
   runCommand,
-  electron,
   git,
   openssh,
   ffmpeg-headless,
@@ -74,7 +73,7 @@ let
     else
       version;
 
-  # CLI and Electron consume the same provenance and update owner.
+  # Every surface consumes the same provenance and update owner.
   installStampFile = writeText "hermes-install-stamp.json" (
     builtins.toJSON {
       schemaVersion = 2;
@@ -131,11 +130,6 @@ let
 
   hermesWeb = callPackage ./web.nix {
     inherit hermesNpmLib generatedIcons;
-  };
-
-  # The store is read-only, so the Webapp is built here and never by `hermes webapp`.
-  hermesWebapp = callPackage ./webapp.nix {
-    inherit hermesNpmLib;
   };
 
   bundledSkills = lib.cleanSourceWith {
@@ -226,7 +220,6 @@ let
       frontends = {
         tui = "${hermesTui}/lib/hermes-tui";
         web = toString hermesWeb;
-        webapp = toString hermesWebapp;
       };
       ref = if dirty then null else rev;
       stamp = toString installStampFile;
@@ -392,7 +385,6 @@ stdenv.mkDerivation (finalAttrs: {
       inherit
         hermesTui
         hermesWeb
-        hermesWebapp
         hermesNpmLib
         hermesVenv
         agentBuilderSrc
@@ -405,23 +397,8 @@ stdenv.mkDerivation (finalAttrs: {
         pmPython
         ;
 
-      # `hermesDesktop` references `finalAttrs.finalPackage` (this whole
-      # derivation, after all overrides are applied) so the desktop wrapper
-      # can pin its `hermes` command via HERMES_DESKTOP_HERMES. The
-      # deployment override then picks up the fully wrapped
-      # `hermes` binary — venv with all deps, bundled skills/plugins,
-      # runtime PATH (ripgrep/git/ffmpeg/etc).  No re-implementation
-      # of the agent resolution in the desktop wrapper.
-      hermesDesktop = callPackage ./desktop.nix {
-        inherit
-          hermesNpmLib
-          electron
-          installStampFile
-          generatedIcons
-          ;
-        python3 = python;
-        hermesAgent = finalAttrs.finalPackage;
-      };
+      # TODO(#258): package the native desktop app (apps/desktop-native, built with
+      # soldr cargo) as `hermesDesktop`; the Electron derivation was removed.
 
       devShellHook = ''
         export HERMES_PYTHON=${devVenv}/bin/python3
