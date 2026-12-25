@@ -28,7 +28,7 @@
      "type": "function",
      "function": {
       "name": "terminal",
-      "arguments": "{\"command\":\"rm -rf /tmp/hermes-e2e-approval-probe\"}"
+      "arguments": "{\"command\":\"rm -rf /scratch/hermes-e2e-approval-probe\"}"
      }
     }
    ],
@@ -68,11 +68,11 @@
   {
    "role": "tool",
    "name": "terminal",
-   "context": "rm -rf /tmp/hermes-e2e-approval-probe",
+   "context": "rm -rf /scratch/hermes-e2e-approval-probe",
    "tool_call_id": "call_e2e_2_0",
    "timestamp": 1798160053.2542512,
    "args": {
-    "command": "rm -rf /tmp/hermes-e2e-approval-probe"
+    "command": "rm -rf /scratch/hermes-e2e-approval-probe"
    }
   },
   {
@@ -95,7 +95,7 @@
  "info": {
   "title": null,
   "model": "mock-model",
-  "cwd": "/tmp/hermes-e2e/user",
+  "cwd": "/scratch/hermes-e2e/user",
   "version": "0.22.6",
   "provider": "custom"
  },

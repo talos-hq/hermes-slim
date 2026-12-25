@@ -297,10 +297,10 @@ mod tests {
             "messages": [{"role": "user", "content": "raw"}],
             "display_messages": [
                 {"role": "user", "text": "please run it", "row_id": 3},
-                {"role": "tool", "name": "terminal", "context": "rm -rf /tmp/x", "tool_call_id": "call_1"},
+                {"role": "tool", "name": "terminal", "context": "rm -rf /scratch/x", "tool_call_id": "call_1"},
                 {"role": "assistant", "text": "Done.", "row_id": 6}
             ],
-            "prompts": [{"kind": "approval", "prompt_id": "p1", "command": "rm -rf /tmp/x", "choices": ["once", "deny"]}],
+            "prompts": [{"kind": "approval", "prompt_id": "p1", "command": "rm -rf /scratch/x", "choices": ["once", "deny"]}],
             "info": {"title": null, "model": "mock-model", "cwd": "/work", "version": "0.22.6"}
         });
         let snapshot = snapshot(&result);

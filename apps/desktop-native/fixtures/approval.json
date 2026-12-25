@@ -151,13 +151,13 @@
       },
       {
         "kind": "assistant",
-        "text": "The cache lives under /tmp. I will remove it."
+        "text": "The cache lives under /var/cache. I will remove it."
       },
       {
         "kind": "tool",
         "tool_id": "call_9",
         "name": "terminal",
-        "context": "rm -rf /tmp/portal-build-cache",
+        "context": "rm -rf /var/cache/portal-build",
         "status": "running"
       }
     ],
@@ -169,7 +169,7 @@
     "approval": {
       "prompt_id": "p-1",
       "execution_generation": 2,
-      "command": "rm -rf /tmp/portal-build-cache",
+      "command": "rm -rf /var/cache/portal-build",
       "description": "delete in root path",
       "choices": [
         "once",
