@@ -13,7 +13,7 @@ pub mod settings;
 use super::{chat, nav, ViewCtx};
 use crate::model::{AppState, Page};
 use crate::theme;
-use kernal_api::gfx::Frame;
+use kernal_api::gfx::{Frame, ScrollOptions};
 
 /// Where a page's entry point is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -118,7 +118,14 @@ pub fn page_frame(
     nav::topbar(f, state, ctx);
     let height = (ctx.body_h - ctx.main_fixed_h).max(80.0);
     ctx.main_scroll_h = height;
-    f.scroll(height, |f| body(f, ctx));
+    ctx.page_h = height;
+    ctx.page_top = ctx.body_bottom() - height;
+    // One region per page: each keeps its own scroll position, and reports it so
+    // the hit rects (`ViewCtx::mark`) follow the scrolling.
+    let id = slug(state.page);
+    ctx.page_offset = ctx.page_offsets.get(&id).copied().unwrap_or(0.0);
+    let scrolled = f.scroll_with(&ScrollOptions::new(&id, height), |f| body(f, ctx));
+    ctx.page_offsets.insert(id, scrolled.offset);
 }
 
 /// Placeholder body for a page nobody has built yet.

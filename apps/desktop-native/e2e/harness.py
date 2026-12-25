@@ -28,8 +28,10 @@ import argparse
 import base64
 import contextlib
 import hashlib
+import http.client
 import json
 import os
+import select
 import shlex
 import shutil
 import signal
@@ -286,6 +288,41 @@ def events_of(client: GatewayClient, kind: str, start: int = 0) -> list:
 
 # --------------------------------------------------------------------------- backend
 
+class TicketHelper:
+    """A long-lived ``hermes gateway tickets --serve`` child: one JSON line in, one ticket out."""
+
+    def __init__(self, backend: Backend) -> None:
+        self.process = subprocess.Popen(
+            [*backend.hermes_argv, "gateway", "tickets", "--serve"], env=backend.env, cwd=backend.user, text=True,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        if self.process.stdin is None or self.process.stdout is None:
+            raise HarnessError("the ticket helper has no pipes")
+        self.stdin, self.stdout = self.process.stdin, self.process.stdout
+        self.next_id = 0
+        hello = self._line(60)
+        if hello.get("type") != "hello":
+            raise HarnessError(f"ticket helper did not start: {hello}")
+
+    def alive(self) -> bool:
+        return self.process.poll() is None
+
+    def mint(self, timeout: float) -> str:
+        self.next_id += 1
+        self.stdin.write(json.dumps({"id": self.next_id, "purpose": "native-http"}) + "\n")
+        self.stdin.flush()
+        reply = self._line(timeout)
+        if reply.get("id") != self.next_id or not reply.get("ok"):
+            raise HarnessError(f"ticket refused: {reply.get('error')}")
+        return reply["ticket"]
+
+    def _line(self, timeout: float) -> dict:
+        ready, _, _ = select.select([self.stdout], [], [], timeout)
+        line = self.stdout.readline() if ready else ""
+        if not line:
+            raise HarnessError("the ticket helper stopped answering")
+        return json.loads(line)
+
+
 @dataclass
 class Backend:
     root: Path
@@ -298,6 +335,7 @@ class Backend:
     wrapper: Path
     attach_json: dict = field(default_factory=dict)
     timings: dict = field(default_factory=dict)
+    _tickets: TicketHelper | None = None
 
     @property
     def mock_url(self) -> str:
@@ -322,6 +360,33 @@ class Backend:
 
     def connect(self, trace=None) -> GatewayClient:
         return GatewayClient(self.attach(), trace=trace)
+
+    def rest(self, method: str, path: str, body=None, timeout: float = 30):
+        """One call to the gateway's REST API, as the native app makes it: ``(status, parsed body)``.
+
+        Every request carries a fresh single-use ``native-http`` ticket minted by a long-lived
+        ``hermes gateway tickets --serve`` helper (one JSON line per ticket), and no ``Origin``.
+        """
+        if self._tickets is None or not self._tickets.alive():
+            self._tickets = TicketHelper(self)
+        ticket = self._tickets.mint(timeout)
+        origin = urlsplit(self.attach_json["endpoint"]["api_origin"])
+        connection = http.client.HTTPConnection(origin.hostname, origin.port, timeout=timeout)
+        try:
+            headers = {"Accept": "application/json", "X-Hermes-Gateway-Ticket": ticket}
+            payload = None
+            if body is not None:
+                payload = json.dumps(body)
+                headers["Content-Type"] = "application/json"
+            connection.request(method, path, body=payload, headers=headers)
+            response = connection.getresponse()
+            text = response.read().decode(errors="replace")
+        finally:
+            connection.close()
+        try:
+            return response.status, json.loads(text)
+        except ValueError:
+            return response.status, text
 
     def owned_pids(self) -> list:
         """Every live process whose environment names this temp home (the gateway and its children)."""

@@ -30,6 +30,7 @@ python3 run.py --all      # + Xvfb click-through
 python3 snapshots.py [word ...]        # only fixtures whose name contains a word
 python3 harness.py probe [--trace]     # backend only; --trace prints every gateway frame
 python3 clickthrough.py [scenario ...] # boot hello approval stop switch clarify markdown nav
+                                       # model_session model_default settings_config settings_key
 python3 clickthrough.py --list
 ```
 
@@ -78,6 +79,19 @@ shape as the fixtures) or on `app.backend.mock.requests` (what the model was rea
   `composer.input`, `composer.send`, `composer.stop`, `approval.<choice>`,
   `clarify.choice.<n>`), never by coordinates. A widget is in `dump["hit"]` only while it
   is on screen, so "Stop is gone" is `"composer.stop" not in dump["hit"]`.
+- Models and Settings have ids too (`models.filter`, `models.row.<provider>.<model>`,
+  `models.apply.session|default`, `settings.option.<key>.<option>`, `settings.save`,
+  `settings.key.open|remove.<KEY>`, `settings.key.save`), present only while the control is
+  inside the visible part of the page. A long list is narrowed by typing in the filter
+  (`pick_model`), not by scrolling. `hit_ending(app, prefix, suffix)` finds an id whose
+  middle is data.
+- `app.backend.rest("GET", "/api/config")` asks the gateway directly (a fresh
+  `native-http` ticket per call), to prove a change landed in the backend and not only in
+  the app's model. Secrets: assert the typed value is in the profile's `.env` and absent
+  from `app.dump_path`.
+- The gateway answers `/api/model/*` with 503 "Restart required" once the checkout's HEAD
+  differs from the commit it started at. Every run starts its own gateway, so do not commit
+  or switch branches while a run is in flight.
 - Screenshots are evidence for people, not assertions.
 
 ## Files

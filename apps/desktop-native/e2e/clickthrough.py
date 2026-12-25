@@ -35,6 +35,8 @@ import x11
 NAV_PAGES = ("settings", "models", "capabilities", "cron", "profiles", "messaging", "memory", "logs")
 STEP_TIMEOUT = 30
 CLICK_SETTLE = 0.12
+SECOND_MODEL = "mock-model-2"
+KEY_SECRET = "sk-e2e-0123456789abcdefSECRETvalue"
 
 
 class ScenarioFailed(AssertionError):
@@ -291,6 +293,140 @@ def markdown(app: App, ctx: dict) -> None:
         raise ScenarioFailed(f"the reply text was altered in transit: {text!r}")
 
 
+def hit_ending(app: App, prefix: str, suffix: str = "") -> str:
+    """The id of the on-screen widget whose hit id starts and ends as given (its middle is data)."""
+    return app.wait(f"a widget {prefix}*{suffix} on screen", lambda dump: next(
+        (name for name in dump["hit"] if name.startswith(prefix) and name.endswith(suffix)), None))
+
+
+def open_picker(app: App) -> dict:
+    """Open the picker from the footer's model button; before the first session the footer
+    names no model (the app learns it from a session), so use the top bar then."""
+    app.click("footer.model" if "footer.model" in app.dump()["hit"] else "nav.models")
+    return app.wait("the model picker with its list", lambda dump: (
+        dump["state"]["page"] == "models" and dump["state"]["pages"]["models"]["options"]["state"] == "ready"
+        and dump["state"]["pages"]["models"]["options"]["value"]))
+
+
+def pick_model(app: App, model: str) -> None:
+    """Narrow the (long) list with the filter field, then click the model's row."""
+    if app.state()["pages"]["models"]["filter"] != model:
+        app.click("models.filter")
+        app.display.key("a", modifiers=("Control_L",))
+        app.display.type_text(model)
+        app.wait("the filter text", lambda dump: dump["state"]["pages"]["models"]["filter"] == model, 10)
+    app.click(hit_ending(app, "models.row.", f".{model}"))
+    app.wait(f"{model} picked in the list",
+             lambda dump: dump["state"]["pages"]["models"]["selected"]["model"] == model, 10)
+
+
+def model_session(app: App, ctx: dict) -> None:
+    """(i) footer model button -> picker -> mock-model-2 for this session -> the next prompt runs on it"""
+    app.new_session()
+    app.submit("hello")
+    app.wait("the first reply", lambda dump: mock_llm.DEFAULT_REPLY in assistant_text(dump) and idle(dump))
+    if app.backend.mock.requests[-1]["model"] != mock_llm.MODEL_ID:
+        raise ScenarioFailed(f"the session did not start on {mock_llm.MODEL_ID}")
+    open_picker(app)
+    pick_model(app, SECOND_MODEL)
+    app.shot("model-picker")
+    ctx["extra_shots"] = ["model-picker"]
+    app.click("models.apply.session")
+    app.wait("the session to switch model", lambda dump: (
+        dump["state"]["backend"]["model"] == SECOND_MODEL and not dump["state"]["pages"]["models"]["applying"]))
+    app.click("nav.chat")
+    app.wait("back on chat", lambda dump: dump["state"]["page"] == "chat", 10)
+    before = len(app.backend.mock.requests)
+    app.submit("which model is this")
+    app.wait("the reply on the new model", lambda dump: (
+        sum(mock_llm.DEFAULT_REPLY in item.get("text", "") for item in items(dump)) >= 2 and idle(dump)))
+    used = [row["model"] for row in app.backend.mock.requests[before:]]
+    if used != [SECOND_MODEL]:
+        raise ScenarioFailed(f"after the switch the gateway asked the model as {used}, expected [{SECOND_MODEL!r}]")
+
+
+def model_default(app: App, ctx: dict) -> None:
+    """(j) picker -> mock-model-2 -> Set as default -> config.yaml and /api/model/info follow"""
+    open_picker(app)
+    pick_model(app, SECOND_MODEL)
+    app.click("models.apply.default")
+    app.wait("the default to switch", lambda dump: (
+        dump["state"]["pages"]["models"]["info"]["value"]["model"] == SECOND_MODEL
+        and not dump["state"]["pages"]["models"]["applying"]))
+    status, info = app.backend.rest("GET", "/api/model/info")
+    if status != 200 or info.get("model") != SECOND_MODEL:
+        raise ScenarioFailed(f"GET /api/model/info answered {status} {str(info)[:200]}")
+    if SECOND_MODEL not in (app.backend.home / "config.yaml").read_text(encoding="utf-8"):
+        raise ScenarioFailed("config.yaml does not name the new default model")
+
+
+def settings_config(app: App, ctx: dict) -> None:
+    """(k) Settings -> approvals.mode smart -> Save changes -> GET /api/config re-reads it"""
+    app.click("nav.settings")
+    app.wait("settings loaded", lambda dump: (
+        dump["state"]["page"] == "settings" and dump["state"]["pages"]["settings"]["config"]["state"] == "ready"
+        and dump["state"]["pages"]["settings"]["fields"]["state"] == "ready"))
+    if app.state()["pages"]["settings"]["config"]["value"]["approvals"]["mode"] != "manual":
+        raise ScenarioFailed("the test home should start with approvals.mode manual")
+    app.click("settings.option.approvals.mode.smart")
+    app.wait("the unsaved edit",
+             lambda dump: dump["state"]["pages"]["settings"]["edits"].get("approvals.mode") == "smart", 10)
+    app.click("settings.save")
+    app.wait("the save to land", lambda dump: (
+        not dump["state"]["pages"]["settings"]["edits"] and not dump["state"]["pages"]["settings"]["saving"]
+        and dump["state"]["pages"]["settings"]["config"]["value"]["approvals"]["mode"] == "smart"))
+    status, config = app.backend.rest("GET", "/api/config")
+    if status != 200 or config.get("approvals", {}).get("mode") != "smart":
+        raise ScenarioFailed(f"GET /api/config answered {status} with approvals={config.get('approvals')!r}"
+                             if isinstance(config, dict) else f"GET /api/config answered {status} {config[:200]}")
+
+
+def settings_key(app: App, ctx: dict) -> None:
+    """(l) Settings -> add a provider key by typing it -> remove it; the secret never enters the dump"""
+    def key_row(dump: dict, name: str) -> dict:
+        return next(row for row in dump["state"]["pages"]["settings"]["keys"]["value"] if row["key"] == name)
+
+    def leaked() -> bool:
+        return KEY_SECRET in app.dump_path.read_text(encoding="utf-8")
+
+    if app.state()["page"] != "settings":
+        app.click("nav.settings")
+    app.wait("the key list", lambda dump: dump["state"]["pages"]["settings"]["keys"]["state"] == "ready")
+    opener = hit_ending(app, "settings.key.open.")
+    name = opener.removeprefix("settings.key.open.")
+    if key_row(app.dump(), name)["is_set"]:
+        raise ScenarioFailed(f"{name} is already set in a fresh home")
+    app.click(opener)
+    app.wait("the secret field", lambda dump: dump["state"]["pages"]["settings"]["key_open"] == name, 10)
+    time.sleep(0.2)  # the field takes keyboard focus on the frame after it appears
+    app.display.type_text(KEY_SECRET)
+    app.rect("settings.key.save", 10)  # on screen only once the field holds text
+    app.shot("settings-key-typed")
+    ctx["extra_shots"] = ["settings-key-typed"]
+    if leaked():
+        raise ScenarioFailed("the typed secret is in the state dump before saving")
+    app.click("settings.key.save")
+    app.wait("the key stored", lambda dump: key_row(dump, name)["is_set"]
+             and not dump["state"]["pages"]["settings"]["key_open"])
+    env_file = app.backend.home / ".env"
+    if KEY_SECRET not in env_file.read_text(encoding="utf-8"):
+        raise ScenarioFailed("the saved key is not in the profile's .env")
+    if leaked():
+        raise ScenarioFailed("the saved secret is in the state dump")
+    status, listed = app.backend.rest("GET", "/api/env")
+    if status != 200 or KEY_SECRET in json.dumps(listed):
+        raise ScenarioFailed(f"GET /api/env answered {status} or returned the secret in full")
+    app.shot("settings-key-set")
+    ctx["extra_shots"].append("settings-key-set")
+    app.click(f"settings.key.remove.{name}")
+    app.wait("the key removed", lambda dump: not key_row(dump, name)["is_set"])
+    if KEY_SECRET in env_file.read_text(encoding="utf-8"):
+        raise ScenarioFailed("the removed key is still in the profile's .env")
+    if leaked():
+        raise ScenarioFailed("the secret is in the state dump after removal")
+    ctx["detail"] = f"key: {name}"
+
+
 def nav(app: App, ctx: dict) -> None:
     """(f) every nav page opens"""
     opened, missing = [], []
@@ -313,7 +449,8 @@ def nav(app: App, ctx: dict) -> None:
 
 
 SCENARIOS = {"boot": boot, "hello": hello, "approval": approval, "stop": stop, "switch": switch,
-             "clarify": clarify, "markdown": markdown, "nav": nav}
+             "clarify": clarify, "markdown": markdown, "nav": nav, "model_session": model_session,
+             "model_default": model_default, "settings_config": settings_config, "settings_key": settings_key}
 
 
 def run(args) -> tuple:

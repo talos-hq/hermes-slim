@@ -10,6 +10,8 @@ use kernal_api::gfx::{Frame, TextRole};
 use serde_json::json;
 
 const PAGE: Page = Page::Models;
+/// These controls sit directly in the page, not in a card.
+const NONE: (f32, f32) = (0.0, 0.0);
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.models;
@@ -19,14 +21,19 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         f.heading("Models");
         f.styled_label(&current_line(state, page), muted);
         f.space(4.0);
+        let row = ctx.mark(f, NONE);
         f.horizontal(|f| {
             let mut filter = page.filter.clone();
+            let from = ctx.mark_x(f, NONE, row);
             if f.text_field(&mut filter) {
                 ctx.page_ui(PAGE, "filter", json!(filter));
             }
+            let field_end = ctx.mark_x(f, NONE, row);
+            ctx.hit_between("models.filter", from, field_end);
             if f.button("Refresh") {
                 ctx.page_ui(PAGE, "refresh", json!(null));
             }
+            ctx.hit_between("models.refresh", field_end, ctx.mark_x(f, NONE, row));
             f.styled_label(
                 "Type to filter by model or provider.",
                 theme::muted_small(state.theme),
@@ -84,22 +91,31 @@ fn selection(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCt
         f.styled_label("Pick a model below.", theme::muted(state.theme));
         return;
     };
+    let row = ctx.mark(f, NONE);
     f.horizontal(|f| {
         f.styled_label(
             &format!("{}  ({})", pick.model, pick.provider),
             theme::strong(),
         );
         let idle = page.applying.is_none() && state.connection.is_ready();
+        let from = ctx.mark_x(f, NONE, row);
         f.enabled(idle && state.active.is_some(), |f| {
             if f.button("Use in this session") {
                 ctx.page_ui(PAGE, "apply", json!(Target::Session));
             }
         });
+        let middle = ctx.mark_x(f, NONE, row);
+        if idle && state.active.is_some() {
+            ctx.hit_between("models.apply.session", from, middle);
+        }
         f.enabled(idle, |f| {
             if f.button("Set as default") {
                 ctx.page_ui(PAGE, "apply", json!(Target::Default));
             }
         });
+        if idle {
+            ctx.hit_between("models.apply.default", middle, ctx.mark_x(f, NONE, row));
+        }
         if page.applying.is_some() {
             f.status("Switching…", TextRole::Accent);
         }
@@ -139,6 +155,7 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
                 } else {
                     model.to_string()
                 };
+                let from = ctx.mark(f, NONE);
                 if f.selectable_row(&label, picked) {
                     ctx.page_ui(
                         PAGE,
@@ -146,6 +163,8 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
                         json!({ "provider": provider.slug, "model": model }),
                     );
                 }
+                let id = format!("models.row.{}.{model}", provider.slug);
+                ctx.hit_stacked(id, from, ctx.mark(f, NONE), ctx.right_edge());
             }
         }
     }

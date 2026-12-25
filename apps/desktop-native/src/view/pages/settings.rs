@@ -6,7 +6,7 @@ use crate::model::pages::settings::{text_of, EnvVar, Field, Kind, State};
 use crate::model::pages::Remote;
 use crate::model::{Action, AppState, Page, ThemeChoice};
 use crate::theme;
-use crate::view::{FocusOwner, ViewCtx};
+use crate::view::{FocusOwner, ViewCtx, CARD_PAD};
 use kernal_api::gfx::{Frame, TextRole};
 use serde_json::json;
 
@@ -52,11 +52,16 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 }
 
 fn save_bar(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
+    let row = ctx.mark(f, (0.0, 0.0));
     f.horizontal(|f| {
         let ready = page.dirty() && !page.saving && state.connection.is_ready();
+        let from = ctx.mark_x(f, (0.0, 0.0), row);
         f.enabled(ready, |f| {
             if f.button("Save changes") {
                 ctx.page_ui(PAGE, "save", json!(null));
+            }
+            if ready {
+                ctx.hit_between("settings.save", from, ctx.mark_x(f, (0.0, 0.0), row));
             }
             if f.button("Revert") {
                 ctx.page_ui(PAGE, "revert", json!(null));
@@ -119,13 +124,17 @@ fn card(
                     }
                 }
                 Kind::Select => {
+                    let row = ctx.mark(f, CARD_PAD);
                     f.horizontal(|f| {
                         f.label(&field.label);
                         let current = text_of(&value);
                         for option in &field.options {
+                            let from = ctx.mark_x(f, CARD_PAD, row);
                             if f.radio(&current == option, option) && &current != option {
                                 edit(ctx, json!(option));
                             }
+                            let id = format!("settings.option.{}.{option}", field.key);
+                            ctx.hit_between(id, from, ctx.mark_x(f, CARD_PAD, row));
                         }
                     });
                 }
@@ -157,6 +166,7 @@ fn api_keys(f: &mut Frame<'_>, state: &AppState, page: &State, keys: &[EnvVar], 
         }
         for key in keys {
             let open = page.key_open.as_deref() == Some(key.key.as_str());
+            let row = ctx.mark(f, CARD_PAD);
             f.horizontal(|f| {
                 let role = if key.is_set {
                     TextRole::Success
@@ -171,12 +181,25 @@ fn api_keys(f: &mut Frame<'_>, state: &AppState, page: &State, keys: &[EnvVar], 
                 };
                 f.styled_label(&detail, theme::muted_small(state.theme));
                 f.enabled(!page.key_busy, |f| {
+                    let from = ctx.mark_x(f, CARD_PAD, row);
                     if !open && f.button(if key.is_set { "Replace" } else { "Add key" }) {
                         ctx.secret.clear();
                         ctx.page_ui(PAGE, "key_open", json!({ "key": key.key }));
                     }
+                    let middle = ctx.mark_x(f, CARD_PAD, row);
                     if key.is_set && !open && f.button("Remove") {
                         ctx.page_ui(PAGE, "remove_key", json!({ "key": key.key }));
+                    }
+                    if !page.key_busy && !open {
+                        ctx.hit_between(format!("settings.key.open.{}", key.key), from, middle);
+                        if key.is_set {
+                            let end = ctx.mark_x(f, CARD_PAD, row);
+                            ctx.hit_between(
+                                format!("settings.key.remove.{}", key.key),
+                                middle,
+                                end,
+                            );
+                        }
                     }
                 });
             });
@@ -190,8 +213,14 @@ fn api_keys(f: &mut Frame<'_>, state: &AppState, page: &State, keys: &[EnvVar], 
                     &mut ctx.secret,
                     false,
                 );
+                let row = ctx.mark(f, CARD_PAD);
                 f.horizontal(|f| {
                     let filled = !ctx.secret.trim().is_empty() && !page.key_busy;
+                    if filled {
+                        let from = ctx.mark_x(f, CARD_PAD, row);
+                        let width = super::super::widgets::button_width(f, "Save key");
+                        ctx.hit_tall("settings.key.save", from, width);
+                    }
                     if (f.enabled(filled, |f| f.primary_button("Save key"))
                         || (input.submitted && filled))
                         && filled
