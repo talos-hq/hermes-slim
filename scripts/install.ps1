@@ -1465,17 +1465,9 @@ function Publish-UserCommand {
 function Test-DesktopProductPresent {
     # Does this checkout already carry a built desktop app? A plain repair or
     # upgrade rerun on a desktop install must REBUILD it rather than leave a
-    # bundle built by the previous code: the app is part of that install and its
-    # artifacts live inside the tree, so an update makes them stale, not gone.
-    # electron-builder suffixes the output dir with the arch on every non-x64
-    # target (win-arm64-unpacked, linux-arm64-unpacked, mac-arm64), so the x64
-    # names alone miss a desktop build on ARM64 (#94703).
-    $release = Join-Path $InstallDir "apps/desktop/release"
-    foreach ($candidate in @("win-unpacked", "win-ia32-unpacked", "win-arm64-unpacked",
-                             "linux-unpacked", "linux-arm64-unpacked", "mac", "mac-arm64")) {
-        if (Test-Path (Join-Path $release $candidate)) { return $true }
-    }
-    return $false
+    # binary built from the previous sources: cargo's output lives inside the
+    # tree (apps/desktop-native/target), so an update makes it stale, not gone.
+    return (Test-Path (Join-Path $InstallDir "apps/desktop-native/target/release/hermes-desktop.exe"))
 }
 
 function Stage-Products {
@@ -1598,44 +1590,16 @@ function Stage-Desktop {
 }
 
 function Confirm-DesktopArtifact {
-    # Probe the packaged artifact the completion just built -- the same
-    # candidates hermes_cli/main_desktop._desktop_packaged_executable resolves.
-    Push-Location $InstallDir
-    try {
-        $desktopDir = Join-Path $InstallDir "apps\desktop"
-        $candidates = @(
-            (Join-Path $desktopDir "release\win-unpacked\Hermes.exe"),
-            (Join-Path $desktopDir "release\win-ia32-unpacked\Hermes.exe"),
-            (Join-Path $desktopDir "release\win-arm64-unpacked\Hermes.exe")
-        )
-        $desktopExe = $null
-        foreach ($cand in $candidates) {
-            if (Test-Path $cand) { $desktopExe = $cand; break }
-        }
-        if (-not $desktopExe) {
-            Fail "desktop build produced no Hermes.exe under $desktopDir\release\*-unpacked" products_build_failed
-        }
-        Write-Ok "Desktop ready: $desktopExe"
-
-        # Grant ALL APPLICATION PACKAGES (S-1-15-2-2) RX on the unpacked
-        # app directory: Chromium's GPU/renderer sandboxes CHECK-fail with
-        # 0x80000003 without this ACE beside orphan AppContainer SIDs under
-        # %LOCALAPPDATA% (electron/electron#51761, hermes-agent#38216).
-        # Best-effort -- never fail an otherwise-good install over ACL.
-        try {
-            $appDir = Split-Path -Parent $desktopExe
-            Invoke-Native { & icacls $appDir /grant "*S-1-15-2-2:(OI)(CI)(RX)" /T /C /Q } | Out-Null
-            if ($LASTEXITCODE -eq 0) {
-                Log "Granted AppContainer read access on $appDir"
-            } else {
-                Write-Warn "icacls AppContainer grant returned exit $LASTEXITCODE for $appDir"
-            }
-        } catch {
-            Write-Warn "Could not grant AppContainer ACL: $($_.Exception.Message)"
-        }
-    } finally {
-        Pop-Location
+    # Build (when needed) and probe the native desktop binary -- the one
+    # hermes_cli/desktop_native.built_binary_path resolves. `hermes desktop
+    # --build-only` runs `soldr cargo build --release --locked` and says how to
+    # get soldr when it is missing.
+    Invoke-InstalledHermes @('desktop', '--build-only')
+    $desktopExe = Join-Path $InstallDir "apps\desktop-native\target\release\hermes-desktop.exe"
+    if (-not (Test-Path $desktopExe)) {
+        Fail "desktop build produced no $desktopExe" products_build_failed
     }
+    Write-Ok "Desktop ready: $desktopExe"
     New-DesktopShortcuts -TargetExe $desktopExe
 }
 

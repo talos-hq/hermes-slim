@@ -736,7 +736,7 @@ class SystemHost:
     def build_bundle(self) -> None:
         from hermes_cli.config import get_project_root
         from hermes_cli.webapp import prepare_webapp_renderer
-        prepare_webapp_renderer(get_project_root(), explicit=True)
+        prepare_webapp_renderer(get_project_root())
 
     # ------------------------------------------------------------------ gateway service
 

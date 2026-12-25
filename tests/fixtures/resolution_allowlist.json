@@ -70,11 +70,6 @@
     "kind": "bare_which"
   },
   {
-    "path": "apps/desktop/electron/fixtures/source-backend.py",
-    "symbol": "main",
-    "kind": "bare_which"
-  },
-  {
     "path": "cron/scheduler_script.py",
     "symbol": "_script_argv",
     "kind": "bare_which"
@@ -145,11 +140,6 @@
   {
     "path": "hermes_cli/doctor_platform.py",
     "symbol": "_check_command_installation",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/doctor_platform.py",
-    "symbol": "_macos_desktop_dr",
     "kind": "bare_which"
   },
   {
@@ -238,46 +228,6 @@
     "kind": "bare_which"
   },
   {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_desktop_linux_sandbox_fixup",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_desktop_linux_userns_sandbox_available",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_desktop_macos_has_valid_real_signature",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_desktop_macos_local_codesign",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_desktop_macos_relaunchable_fixup",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop_tcc.py",
-    "symbol": "_desktop_macos_setup_tcc_identity",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "_install_rebuilt_macos_bundles",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/main_desktop.py",
-    "symbol": "cmd_gui",
-    "kind": "bare_which"
-  },
-  {
     "path": "hermes_cli/main_tui_launch.py",
     "symbol": "_make_tui_argv",
     "kind": "bare_which"
@@ -306,11 +256,6 @@
   {
     "path": "hermes_cli/setup_tts.py",
     "symbol": "_install_neutts_deps",
-    "kind": "bare_which"
-  },
-  {
-    "path": "hermes_cli/source_build.py",
-    "symbol": "_build_desktop_product",
     "kind": "bare_which"
   },
   {

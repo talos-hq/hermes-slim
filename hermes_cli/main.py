@@ -687,6 +687,8 @@ from hermes_cli.main_provider_setup import (
 from hermes_cli.old_updater_main import (
     ShimQuarantineError,
     _BYTECODE_FINGERPRINT_FILE,
+    _desktop_dist_exists,
+    _desktop_packaged_executable,
     _desktop_stamp_path,
     _detect_broken_lazy_refresh_imports,
     _expected_windows_pe_machines,
@@ -730,14 +732,6 @@ from hermes_cli.main_install_repair import (  # frozen updater surface: update_c
 )
 from hermes_cli.main_desktop import (
     cmd_gui,
-)
-from hermes_cli.main_desktop import (  # frozen updater surface: update_cmd*.py resolve these via _m()
-    _desktop_build_needed,
-    _desktop_dist_exists,
-    _desktop_macos_relaunchable_fixup,
-    _desktop_packaged_executable,
-    _install_rebuilt_desktop_app,
-    _installed_desktop_apps,
 )
 from hermes_cli.main_web_build import (
     _sweep_stale_bytecode_if_checkout_changed,

@@ -74,9 +74,7 @@ def _deleted_profile_refusal(home: Path) -> str | None:
 def _build(args):
     from hermes_cli.config import get_project_root
     from hermes_cli.webapp import prepare_webapp_renderer
-    return prepare_webapp_renderer(
-        get_project_root(), force=args.force_build, skip_build=args.skip_build,
-        explicit=args.force_build or args.build_only)
+    return prepare_webapp_renderer(get_project_root(), force=args.force_build, skip_build=args.skip_build)
 
 
 def _ensure(home) -> None:
@@ -616,7 +614,7 @@ def _save_and_launch(target: Path, home: Path, changes: dict, *, asked: bool) ->
 
 
 def cmd_webapp(args) -> int:
-    from hermes_cli.webapp import WebappBuildError, packaged_webapp_dist
+    from hermes_cli.webapp import WebappBuildError
     from hermes_constants import get_hermes_home
 
     home = get_hermes_home()
@@ -642,10 +640,6 @@ def cmd_webapp(args) -> int:
         _build(args)
     except WebappBuildError as exc:
         print(f"✗ {exc}")
-        # A packaged bundle (HERMES_WEBAPP_DIST) is never built here, so no build can fix it.
-        if packaged_webapp_dist() is None:
-            print("  Build it explicitly:")
-            print("    hermes webapp --build-only")
         return 1
     if args.build_only:
         print("Webapp bundle ready.")

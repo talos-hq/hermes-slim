@@ -733,9 +733,8 @@ def _finish_source_update(root: Path, *, current: bool, pending: Path) -> None:
     # Those builds need PM's selected interpreter with its dependencies
     # activated, so hand that file THIS interpreter and let it re-exec
     # itself, exactly as the installers do.
-    desktop_app = root / "apps/desktop"
-    desktop = ((desktop_app / "dist/index.html").is_file()
-               or any((desktop_app / "release").glob("*")))
+    # A checkout that built the native desktop app (hermes_cli.desktop_native) gets it rebuilt.
+    desktop = any(path.is_file() for path in (root / "apps/desktop-native/target/release").glob("hermes-desktop*"))
     # The tail's progress lines go to stderr: this is an automatic repair in
     # front of whatever command the user ran, and that command may be
     # emitting machine-readable stdout (a JSON probe, a piped query).

@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e.core.parity._boot_contract import desktop_parse, require_node
+from tests.e2e.core.parity._boot_contract import desktop_parse
 from tests.e2e.core.parity._drive_rpc import (
     READY_TIMEOUT,
     RpcClient,
@@ -64,7 +64,6 @@ def boot_home(tmp_path: Path):
 
 
 def test_serve_ready_sentinel_is_first_stdout_line_and_names_the_live_port(tmp_path: Path) -> None:
-    require_node()
     with boot_home(tmp_path) as home:
         _check_serve_ready(home)
 
