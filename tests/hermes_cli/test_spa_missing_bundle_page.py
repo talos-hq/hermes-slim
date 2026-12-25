@@ -31,11 +31,11 @@ def _stale_bundle(dist: Path) -> Path:
     return dist
 
 
-@pytest.mark.parametrize(("surface", "command"), [("webapp", "hermes webapp"),
+@pytest.mark.parametrize(("surface", "command"), [("webapp", "hermes desktop"),
                                                   (None, "pnpm --dir web run build")],
                          ids=["webapp", "dashboard"])
 @pytest.mark.parametrize("path", ["/", "/sessions/abc"])
-def test_a_browser_is_shown_a_page_naming_the_build_command(monkeypatch, tmp_path, surface, command, path):
+def test_a_browser_is_shown_a_page_naming_what_to_run(monkeypatch, tmp_path, surface, command, path):
     response = _spa(monkeypatch, tmp_path, surface=surface).get(path, headers=BROWSER)
 
     assert response.status_code == 404
