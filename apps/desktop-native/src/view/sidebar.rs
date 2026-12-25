@@ -50,6 +50,8 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 fn rows(grid: &mut Grid<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let muted_small = theme::muted_small(state.theme);
     let mut used = 0usize;
+    // Row `i` of the grid sits at a fixed pitch below the panel margin.
+    let rect = |row: usize| [super::PANEL_MARGIN, super::PANEL_MARGIN + 9.0 + ROW_PITCH * row as f32, WIDTH, super::ROW_H];
     grid.cell(|f| {
         f.horizontal(|f| {
             f.styled_label("HERMES", theme::strong());
@@ -60,11 +62,13 @@ fn rows(grid: &mut Grid<'_>, state: &AppState, ctx: &mut ViewCtx) {
     });
     used += 1;
     let landing = state.page == Page::Chat && state.active.is_none();
+    ctx.hit("sidebar.new_session", rect(used));
     if grid.cell(|f| f.selectable_row("+  New session", landing)) {
         ctx.emit(Action::NewSession);
     }
     used += 1;
     for def in PAGES.iter().filter(|def| def.placement == Placement::Sidebar) {
+        ctx.hit(format!("nav.{}", super::pages::slug(def.page)), rect(used));
         if grid.cell(|f| f.selectable_row(def.label, state.page == def.page)) {
             ctx.emit(Action::Navigate { page: def.page });
         }
@@ -93,6 +97,7 @@ fn rows(grid: &mut Grid<'_>, state: &AppState, ctx: &mut ViewCtx) {
             }
             f.selectable_row("Search sessions…", false)
         });
+        ctx.hit("sidebar.search", rect(used));
         if clicked {
             ctx.emit(Action::OpenSearch);
         }
@@ -119,10 +124,11 @@ fn rows(grid: &mut Grid<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let max_offset = all.len().saturating_sub(window);
     ctx.sidebar_offset = ctx.sidebar_offset.min(max_offset);
     let offset = ctx.sidebar_offset;
-    for line in all.iter().skip(offset).take(window) {
+    for (index, line) in all.iter().skip(offset).take(window).enumerate() {
         match line {
             Line::Header(name) => grid.cell(|f| f.styled_label(name, muted_small)),
             Line::Session(row) => {
+                ctx.hit(format!("sidebar.session.{}", row.session_id), rect(used + index));
                 let clicked = grid.cell(|f| {
                     let stamp = age(state.now, row.last_active_at);
                     let marker = if row.running { "• " } else { "" };

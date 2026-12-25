@@ -17,6 +17,7 @@ const FOOTER_H: f32 = 20.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let (width, height) = (f.available_width(), f.available_height());
+    ctx.window = (width + 2.0 * super::PANEL_MARGIN, height + 2.0 * super::PANEL_MARGIN);
     ctx.body_h = (height - FOOTER_H - theme::SPACING).max(120.0);
     ctx.main_w = (width - theme::SIDEBAR_WIDTH).max(200.0);
     let before = f.available_height();
@@ -29,8 +30,16 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     });
     // The sidebar is sized to stay shorter than the body, so this is the main column's
     // real height: everything except the scroll region is its fixed part.
-    let used = before - f.available_height();
-    ctx.main_fixed_h = (used - theme::SPACING - ctx.main_scroll_h).clamp(40.0, ctx.body_h);
+    let left = f.available_height();
+    let previous = ctx.main_fixed_h;
+    ctx.main_fixed_h = if left <= 0.5 {
+        // The body overflowed the window, so its real height is unknown (available
+        // height bottoms out at zero). Over-reserve; the next frame measures exactly.
+        (previous + 200.0).min(ctx.body_h - 80.0)
+    } else {
+        (before - left - theme::SPACING - ctx.main_scroll_h).clamp(40.0, ctx.body_h)
+    };
+    ctx.unsettled = (ctx.main_fixed_h - previous).abs() > 0.5;
     let rest = f.available_height() - FOOTER_H;
     if rest > 0.0 {
         f.space(rest);

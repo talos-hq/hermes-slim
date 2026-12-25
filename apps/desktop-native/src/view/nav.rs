@@ -19,7 +19,12 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             // The current page reads as a label so the row shows where you are.
             if state.page == def.page {
                 f.styled_label(def.label, theme::strong());
-            } else if f.button(def.label) {
+                continue;
+            }
+            let x = ctx.right_edge() - f.available_width();
+            let rect = [x, super::PANEL_MARGIN, button_width(f, def.label), super::ROW_H];
+            ctx.hit(format!("nav.{}", super::pages::slug(def.page)), rect);
+            if f.button(def.label) {
                 ctx.emit(Action::Navigate { page: def.page });
             }
         }
@@ -29,6 +34,8 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 
 fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
     if state.page != Page::Chat {
+        let rect = [ctx.right_edge() - f.available_width(), super::PANEL_MARGIN, button_width(f, "< Chat"), super::ROW_H];
+        ctx.hit("nav.chat", rect);
         if f.button("< Chat") {
             ctx.emit(Action::Navigate { page: Page::Chat });
         }

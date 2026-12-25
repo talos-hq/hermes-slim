@@ -26,7 +26,7 @@ pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
 
 /// Width a plain `Frame::button` takes for `text`.
 pub fn button_width(f: &Frame<'_>, text: &str) -> f32 {
-    f.text_width(text, theme::TEXT_SIZE) + 10.0
+    f.text_width(text, theme::TEXT_SIZE) + 8.0
 }
 
 /// Push the next widget of a horizontal row so that `trailing` pixels remain after it.

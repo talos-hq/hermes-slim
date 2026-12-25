@@ -34,6 +34,16 @@ pub fn rows_for(text: &str) -> usize {
     (text.split('\n').count()).clamp(2, MAX_ROWS)
 }
 
+/// Height of the text area for `rows` rows (monospace line + frame), measured.
+pub fn area_height(rows: usize) -> f32 {
+    6.0 + 14.0 * rows as f32
+}
+
+/// Height of the whole composer card for `text`.
+pub fn card_height(text: &str) -> f32 {
+    2.0 * super::CARD_PAD.1 + area_height(rows_for(text)) + theme::SPACING + super::BIG_BUTTON_H
+}
+
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let ready = state.connection.is_ready();
     let running = state.active.as_ref().is_some_and(|s| s.running);
@@ -42,6 +52,15 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     f.card(|f| {
         let mut text = state.composer.clone();
         let rows = rows_for(&text);
+        // Geometry for `--dump-state`: the card is anchored to the body's bottom edge.
+        let inner_right = ctx.right_edge() - super::CARD_PAD.0;
+        let inner_left = inner_right - f.available_width();
+        let button_top = ctx.body_bottom() - super::CARD_PAD.1 - super::BIG_BUTTON_H;
+        let area_h = area_height(rows);
+        if ready {
+            ctx.hit("composer.input", [inner_left, button_top - theme::SPACING - area_h, inner_right - inner_left, area_h]);
+        }
+        let button = [inner_right - 100.0, button_top, 88.0, super::BIG_BUTTON_H];
         let edited = f.enabled(ready, |f| f.text_area(&mut text, rows));
         let mut submit = false;
         if edited {
@@ -66,11 +85,20 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 ctx.emit(Action::JumpToLatest);
             }
             if running {
+                if !stopping {
+                    ctx.hit("composer.stop", button);
+                }
                 if f.enabled(!stopping, |f| f.secondary_button(if stopping { "Stopping…" } else { "Stop" })) {
                     ctx.emit(Action::Stop);
                 }
-            } else if f.enabled(ready && !text.trim().is_empty(), |f| f.primary_button("Send")) {
-                submit = true;
+            } else {
+                let can_send = ready && !text.trim().is_empty();
+                if can_send {
+                    ctx.hit("composer.send", button);
+                }
+                if f.enabled(can_send, |f| f.primary_button("Send")) {
+                    submit = true;
+                }
             }
         });
         if submit && !text.trim().is_empty() {

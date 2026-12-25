@@ -58,6 +58,7 @@ fn run(options: cli::Options) -> Result<(), Box<dyn Error>> {
             let mut app = app::App::offline(state, false);
             let snapshot = gfx::snapshot_with(&window, &SnapshotOptions::new().scale_factor(options.scale), &mut app)?;
             shot::write_png(out, snapshot.width(), snapshot.height(), snapshot.rgba())?;
+            app.write_dump(&hooks);
             println!("rendered {} {}x{}", out.display(), snapshot.width(), snapshot.height());
             return Ok(());
         }

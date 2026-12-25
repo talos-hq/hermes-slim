@@ -150,6 +150,14 @@ impl App {
         }
     }
 
+    /// Write the dump once, for an offscreen render (`--fixture --screenshot --dump-state`).
+    pub fn write_dump(&mut self, hooks: &Hooks) {
+        self.hooks.dump_state.clone_from(&hooks.dump_state);
+        self.hooks.size = hooks.size;
+        self.dump_at = None;
+        self.dump_state();
+    }
+
     /// `--dump-state`: rewrite the file when the model or the hit map changed.
     fn dump_state(&mut self) {
         let Some(path) = self.hooks.dump_state.clone() else {
@@ -264,7 +272,7 @@ impl gfx::App for App {
             self.dump_state();
             self.hooks(f);
             let busy = self.state.active.as_ref().is_some_and(|s| s.running || s.loading) || !self.state.connection.is_ready();
-            let wait = if busy && self.link.is_some() { 33 } else { 250 };
+            let wait = if self.ctx.unsettled { 0 } else if busy && self.link.is_some() { 33 } else { 250 };
             f.request_repaint_after(Duration::from_millis(wait));
         }
     }

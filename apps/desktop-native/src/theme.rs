@@ -67,7 +67,7 @@ pub fn theme(choice: ThemeChoice) -> Theme {
     let mut theme = Theme::with_mode(mode)
         .with_background(palette.background)
         .with_foreground(palette.foreground)
-        .with_accent(palette.primary);
+        .with_accent(palette.accent);
     theme.text_size = TEXT_SIZE;
     theme.spacing = SPACING;
     theme.corner_radius = 6.0;

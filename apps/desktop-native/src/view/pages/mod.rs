@@ -47,6 +47,11 @@ pub const PAGES: &[PageDef] = &[
     PageDef { page: Page::Settings, label: "Settings", placement: Placement::TopBar, render: settings::render },
 ];
 
+/// Stable id of a page (its serde name), used in `--dump-state` hit ids.
+pub fn slug(page: Page) -> String {
+    serde_json::to_value(page).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
+}
+
 pub fn lookup(page: Page) -> &'static PageDef {
     PAGES.iter().find(|def| def.page == page).unwrap_or(&PAGES[0])
 }

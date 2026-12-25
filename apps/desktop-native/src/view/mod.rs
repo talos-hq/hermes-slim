@@ -16,6 +16,15 @@ pub mod widgets;
 
 use crate::model::Action;
 
+/// Margin the backend keeps around the window's content.
+pub const PANEL_MARGIN: f32 = 8.0;
+/// Height of a plain button / selectable row at the 13 px base size.
+pub const ROW_H: f32 = 18.0;
+/// Inner margin of `Frame::card` (x, y).
+pub const CARD_PAD: (f32, f32) = (12.0, 10.0);
+/// Height of `primary_button` / `secondary_button`.
+pub const BIG_BUTTON_H: f32 = 32.0;
+
 /// Frame-to-frame view bookkeeping that is not application state: measured layout,
 /// scroll kicks, focus hand-offs and the secret buffer (which must never enter `AppState`).
 #[derive(Debug)]
@@ -30,6 +39,11 @@ pub struct ViewCtx {
     pub main_fixed_h: f32,
     /// Scroll-region height used this frame (for the measurement above).
     pub main_scroll_h: f32,
+    /// The fixed-part estimate changed this frame: repaint at once.
+    pub unsettled: bool,
+    /// Composer card height last frame (its growth is predictable, so it is applied
+    /// to the estimate immediately instead of costing an overflowing frame).
+    pub composer_h: f32,
     /// The transcript's end anchor is selected this frame (scrolls it into view).
     pub anchor_on: bool,
     pub anchor_was_on: bool,
@@ -45,6 +59,8 @@ pub struct ViewCtx {
     /// Secret prompt input. Cleared the moment it is answered.
     pub secret: String,
     pub actions: Vec<Action>,
+    /// Logical window size, measured by the shell.
+    pub window: (f32, f32),
     /// Clickable rects `[x, y, w, h]` in window pixels, by stable id (`--dump-state`).
     pub hits: std::collections::BTreeMap<String, [f32; 4]>,
 }
@@ -64,7 +80,9 @@ impl ViewCtx {
             live,
             body_h: 0.0,
             main_w: 0.0,
-            main_fixed_h: 150.0,
+            main_fixed_h: 140.0,
+            unsettled: true,
+            composer_h: 0.0,
             main_scroll_h: 0.0,
             anchor_on: false,
             anchor_was_on: false,
@@ -75,11 +93,28 @@ impl ViewCtx {
             focus_owner: FocusOwner::Composer,
             secret: String::new(),
             actions: Vec::new(),
+            window: (0.0, 0.0),
             hits: std::collections::BTreeMap::new(),
         }
     }
 
     pub fn emit(&mut self, action: Action) {
         self.actions.push(action);
+    }
+
+    /// Record where a clickable widget is, for `--dump-state`. The facade reports no
+    /// widget rects, so these are derived from the layout's known geometry.
+    pub fn hit(&mut self, id: impl Into<String>, rect: [f32; 4]) {
+        self.hits.insert(id.into(), rect.map(|v| (v * 2.0).round() / 2.0));
+    }
+
+    /// Right edge of the window's content area.
+    pub fn right_edge(&self) -> f32 {
+        self.window.0 - PANEL_MARGIN
+    }
+
+    /// Bottom edge of the body (the main column is anchored to it).
+    pub fn body_bottom(&self) -> f32 {
+        PANEL_MARGIN + self.body_h
     }
 }

@@ -7,6 +7,11 @@ use kernal_api::gfx::{Frame, TextRole, TextStyle};
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     nav::topbar(f, state, ctx);
+    let composer_h = composer::card_height(&state.composer);
+    if ctx.composer_h > 0.0 {
+        ctx.main_fixed_h += composer_h - ctx.composer_h;
+    }
+    ctx.composer_h = composer_h;
     let height = (ctx.body_h - ctx.main_fixed_h).max(80.0);
     ctx.main_scroll_h = height;
     let booting = !state.connection.is_ready() && state.active.is_none();
