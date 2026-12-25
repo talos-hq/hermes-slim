@@ -1,4 +1,5 @@
-//! Layout bookkeeping shared by the Messaging, Memory and Logs pages.
+//! Layout bookkeeping shared by the pages: `Lay` (Messaging, Memory, Logs) and, further
+//! down, the hand-advanced `Cursor` of the list | detail pages (Capabilities, Cron, Profiles).
 //!
 //! The facade reports no widget rectangles and a scroll region has no measurable
 //! height, so these pages are built from rows of known height and `Lay` adds them up:
@@ -11,10 +12,12 @@
 //! The bottom card is made of plain rows too, so its height is known up front and the
 //! scroll region takes exactly what is left of the body.
 
+use crate::model::{Action, AppState, Notice, Page, ThemeChoice};
 use crate::theme;
-use crate::view::widgets::button_width;
+use crate::view::widgets::{button_width, fit};
 use crate::view::{ViewCtx, CARD_PAD, PANEL_MARGIN, ROW_H};
-use kernal_api::gfx::Frame;
+use kernal_api::gfx::{Frame, TextRole};
+use serde_json::json;
 
 /// Height of the top bar: its row, the separator and the spacing around it (measured).
 pub const TOPBAR_H: f32 = ROW_H + theme::SPACING + 6.0 + theme::SPACING;
@@ -176,4 +179,136 @@ pub fn pad_to(f: &Frame<'_>, text: &str, width: f32) -> String {
     let missing = width - f.text_width(text, theme::TEXT_SIZE);
     let count = (missing / space).ceil().max(0.0) as usize;
     format!("{text}{}", " ".repeat(count))
+}
+
+/// The app-wide notice (action results), with its Dismiss button. Shared by the pages
+/// built on `kit`.
+pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay, page: &str) {
+    let Some(notice) = &state.notice else {
+        return;
+    };
+    lay.line(f, |f, row| {
+        let role = if notice.error {
+            TextRole::Danger
+        } else {
+            TextRole::Success
+        };
+        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
+        f.status(&fit(f, &notice.text, theme::TEXT_SIZE, room), role);
+        if row.button(f, format!("{page}.notice.dismiss"), "Dismiss") {
+            ctx.emit(Action::DismissNotice);
+        }
+    });
+}
+
+// ---- list | detail pages (capabilities, cron, profiles): a cursor advanced by hand ----
+
+/// Vertical pitch of a grid of one-line rows (row + grid spacing).
+pub const GRID_ROW_H: f32 = 26.0;
+/// A grid's first row starts this far below the grid's top (measured).
+pub const GRID_INSET: f32 = 9.0;
+/// Height of a single-line text field's hit rect.
+pub const SEARCH_FIELD_H: f32 = 19.0;
+/// A horizontal row holding a text field, with the spacing under it.
+pub const TOOLBAR_H: f32 = SEARCH_FIELD_H + theme::SPACING;
+/// A one-line label with the spacing under it.
+pub const LINE_H: f32 = 17.0 + theme::SPACING;
+/// A horizontal row of plain buttons, with the spacing under it.
+pub const BUTTON_ROW_H: f32 = ROW_H + theme::SPACING;
+/// The heading line with the spacing under it (measured).
+const HEADING_H: f32 = 20.0 + theme::SPACING;
+
+/// Where the next widget of a page body starts, in window pixels. The facade reports
+/// no widget rects, so a page advances this by the known height of what it draws.
+#[derive(Clone, Copy, Debug)]
+pub struct Cursor {
+    pub left: f32,
+    pub y: f32,
+    /// Bottom edge of the page's scroll region.
+    pub bottom: f32,
+}
+
+impl Cursor {
+    /// Height left under the cursor.
+    pub fn rest(&self) -> f32 {
+        (self.bottom - self.y).max(40.0)
+    }
+
+    /// One-line grid rows that fit under the cursor once `reserved` pixels are drawn.
+    pub fn rows_that_fit(&self, reserved: f32) -> usize {
+        (((self.rest() - reserved - GRID_INSET) / GRID_ROW_H).floor() as usize).max(3)
+    }
+}
+
+/// Page title and one-line summary; returns the cursor below them.
+pub fn header(
+    f: &mut Frame<'_>,
+    ctx: &ViewCtx,
+    choice: ThemeChoice,
+    title: &str,
+    summary: &str,
+) -> Cursor {
+    let left = ctx.right_edge() - f.available_width();
+    // The scroll region ends one spacing above the body's bottom edge.
+    let bottom = ctx.body_bottom() - theme::SPACING;
+    let top = ctx.body_bottom() - ctx.main_scroll_h;
+    f.space(12.0);
+    f.heading(title);
+    f.styled_label(summary, theme::muted(choice));
+    f.space(8.0);
+    Cursor {
+        left,
+        y: top + 12.0 + HEADING_H + LINE_H + 8.0,
+        bottom,
+    }
+}
+
+/// A page's own one-line message (the chat notice is not visible from a page).
+pub fn flash(
+    f: &mut Frame<'_>,
+    ctx: &mut ViewCtx,
+    page: Page,
+    flash: Option<&Notice>,
+    at: &mut Cursor,
+) {
+    let Some(flash) = flash else {
+        return;
+    };
+    let slug = super::slug(page);
+    f.horizontal(|f| {
+        let role = if flash.error {
+            TextRole::Danger
+        } else {
+            TextRole::Success
+        };
+        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
+        f.status(&fit(f, &flash.text, theme::TEXT_SIZE, room), role);
+        let x = ctx.right_edge() - f.available_width();
+        ctx.hit(
+            format!("{slug}.action.dismiss"),
+            [x, at.y, button_width(f, "Dismiss"), ROW_H],
+        );
+        if f.button("Dismiss") {
+            ctx.page_ui(page, "dismiss", json!(null));
+        }
+    });
+    at.y += BUTTON_ROW_H;
+}
+
+/// The card a page shows instead of its list: not connected, failed, empty, unavailable.
+pub fn state_card(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, text: &str) {
+    f.card(|f| {
+        f.styled_label(title, theme::strong());
+        f.styled_label(text, theme::muted(choice));
+    });
+}
+
+/// "Label  value" lines of a detail card.
+pub fn facts(f: &mut Frame<'_>, choice: ThemeChoice, facts: &[(String, String)]) {
+    for (label, value) in facts {
+        f.horizontal(|f| {
+            f.styled_label(label, theme::muted(choice));
+            f.label(value);
+        });
+    }
 }

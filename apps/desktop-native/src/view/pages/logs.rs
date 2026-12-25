@@ -1,11 +1,11 @@
 //! Logs page: the log tail with its filters, and a System tab (gateway status, build,
 //! token usage). State and fetches live in `model/pages/logs.rs`.
 //!
-//! Controls sit in fixed-height rows above the scroll region (`messaging/kit.rs`), so
+//! Controls sit in fixed-height rows above the scroll region (`kit.rs`), so
 //! their hit rects are exact; the log lines wrap freely below them.
 
-use super::messaging::kit::{pad_to, Lay, Row, FIELD_H, FIELD_W};
-use super::messaging::notice;
+use super::kit::notice;
+use super::kit::{pad_to, Lay, Row, FIELD_H, FIELD_W};
 use crate::model::pages::logs::{
     severity, Severity, State, Tab, Usage, COMPONENTS, DAYS, FILES, LEVELS, MAX_RENDERED, POLL_MS,
 };

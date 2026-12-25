@@ -1,12 +1,12 @@
 //! Memory page: the provider, the entries of `MEMORY.md` / `USER.md`, and the open
 //! entry's card (read, edit, delete). State and fetches live in `model/pages/memory.rs`.
 //!
-//! Same layout as the Messaging page (`messaging/kit.rs`): a status card, one scroll
+//! Same layout as the Messaging page (`kit.rs`): a status card, one scroll
 //! region of fixed-height rows, and a bottom card whose text sits in a fixed-height
 //! region so the page's geometry is known.
 
-use super::messaging::kit::{card_height, Lay, Row};
-use super::messaging::notice;
+use super::kit::notice;
+use super::kit::{card_height, Lay, Row};
 use crate::model::pages::memory::{of_source, Confirm, Entry, Open, Source, State, Status};
 use crate::model::pages::messaging::Load;
 use crate::model::{AppState, Page};

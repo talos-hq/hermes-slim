@@ -6,9 +6,8 @@
 //! grant may use, so another profile is opened with its launch command, which the
 //! action row copies.
 
-use super::capabilities::{
-    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, FIELD_W, GRID_INSET, GRID_ROW_H,
-    LINE_H, ROW_H,
+use super::kit::{
+    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, FIELD_W, GRID_INSET, GRID_ROW_H, LINE_H,
 };
 use super::page_frame;
 use crate::model::pages::profiles::{launch_command, Form, Profile, State};
@@ -16,7 +15,7 @@ use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{button_width, fit};
-use crate::view::{ViewCtx, CARD_PAD};
+use crate::view::{ViewCtx, CARD_PAD, ROW_H};
 use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
 use serde_json::{json, Value};
 

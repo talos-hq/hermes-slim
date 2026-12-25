@@ -5,13 +5,17 @@
 //! The `kit` items at the bottom (page header, list geometry, state cards) are shared
 //! with the cron and profiles pages, which use the same list | detail layout.
 
+use super::kit::{
+    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, FIELD_W, GRID_INSET, GRID_ROW_H,
+    SEARCH_FIELD_H, TOOLBAR_H,
+};
 use super::page_frame;
 use crate::model::pages::capabilities::{Item, State, Tab};
 use crate::model::pages::Remote;
-use crate::model::{AppState, Notice, Page, ThemeChoice};
+use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{button_width, fit};
-use crate::view::ViewCtx;
+use crate::view::{ViewCtx, ROW_H};
 use kernal_api::gfx::{Column, ColumnAlign, Frame, MarkdownOptions, ScrollOptions, TextRole};
 use serde_json::json;
 
@@ -146,7 +150,7 @@ fn toolbar(
     f.horizontal(|f| {
         f.styled_label("Search", theme::muted(state.theme));
         let x = ctx.right_edge() - f.available_width();
-        ctx.hit("capabilities.search", [x, at.y, FIELD_W, FIELD_H]);
+        ctx.hit("capabilities.search", [x, at.y, FIELD_W, SEARCH_FIELD_H]);
         let mut query = page.query.clone();
         if f.text_field(&mut query) {
             ctx.page_ui(PAGE, "search", json!(query));
@@ -291,121 +295,5 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State) {
             let _ = f.markdown_with(&doc.content, &MarkdownOptions::new());
         }),
         Remote::Ready(_) => {}
-    }
-}
-
-// ---- kit: shared by the list | detail pages (capabilities, cron, profiles) ---------
-
-/// Height of a plain button or selectable row.
-pub(super) const ROW_H: f32 = crate::view::ROW_H;
-/// Vertical pitch of a grid of one-line rows (row + grid spacing).
-pub(super) const GRID_ROW_H: f32 = 26.0;
-/// A grid's first row starts this far below the grid's top (measured).
-pub(super) const GRID_INSET: f32 = 9.0;
-/// Height of a single-line text field.
-pub(super) const FIELD_H: f32 = 19.0;
-/// Width of a single-line text field.
-pub(super) const FIELD_W: f32 = 280.0;
-/// A horizontal row holding a text field, with the spacing under it.
-pub(super) const TOOLBAR_H: f32 = FIELD_H + theme::SPACING;
-/// A one-line label with the spacing under it.
-pub(super) const LINE_H: f32 = 17.0 + theme::SPACING;
-/// A horizontal row of plain buttons, with the spacing under it.
-pub(super) const BUTTON_ROW_H: f32 = ROW_H + theme::SPACING;
-/// The heading line with the spacing under it (measured).
-const HEADING_H: f32 = 20.0 + theme::SPACING;
-
-/// Where the next widget of a page body starts, in window pixels. The facade reports
-/// no widget rects, so a page advances this by the known height of what it draws.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Cursor {
-    pub left: f32,
-    pub y: f32,
-    /// Bottom edge of the page's scroll region.
-    pub bottom: f32,
-}
-
-impl Cursor {
-    /// Height left under the cursor.
-    pub fn rest(&self) -> f32 {
-        (self.bottom - self.y).max(40.0)
-    }
-
-    /// One-line grid rows that fit under the cursor once `reserved` pixels are drawn.
-    pub fn rows_that_fit(&self, reserved: f32) -> usize {
-        (((self.rest() - reserved - GRID_INSET) / GRID_ROW_H).floor() as usize).max(3)
-    }
-}
-
-/// Page title and one-line summary; returns the cursor below them.
-pub(super) fn header(
-    f: &mut Frame<'_>,
-    ctx: &ViewCtx,
-    choice: ThemeChoice,
-    title: &str,
-    summary: &str,
-) -> Cursor {
-    let left = ctx.right_edge() - f.available_width();
-    // The scroll region ends one spacing above the body's bottom edge.
-    let bottom = ctx.body_bottom() - theme::SPACING;
-    let top = ctx.body_bottom() - ctx.main_scroll_h;
-    f.space(12.0);
-    f.heading(title);
-    f.styled_label(summary, theme::muted(choice));
-    f.space(8.0);
-    Cursor {
-        left,
-        y: top + 12.0 + HEADING_H + LINE_H + 8.0,
-        bottom,
-    }
-}
-
-/// A page's own one-line message (the chat notice is not visible from a page).
-pub(super) fn flash(
-    f: &mut Frame<'_>,
-    ctx: &mut ViewCtx,
-    page: Page,
-    flash: Option<&Notice>,
-    at: &mut Cursor,
-) {
-    let Some(flash) = flash else {
-        return;
-    };
-    let slug = super::slug(page);
-    f.horizontal(|f| {
-        let role = if flash.error {
-            TextRole::Danger
-        } else {
-            TextRole::Success
-        };
-        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
-        f.status(&fit(f, &flash.text, theme::TEXT_SIZE, room), role);
-        let x = ctx.right_edge() - f.available_width();
-        ctx.hit(
-            format!("{slug}.action.dismiss"),
-            [x, at.y, button_width(f, "Dismiss"), ROW_H],
-        );
-        if f.button("Dismiss") {
-            ctx.page_ui(page, "dismiss", json!(null));
-        }
-    });
-    at.y += BUTTON_ROW_H;
-}
-
-/// The card a page shows instead of its list: not connected, failed, empty, unavailable.
-pub(super) fn state_card(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, text: &str) {
-    f.card(|f| {
-        f.styled_label(title, theme::strong());
-        f.styled_label(text, theme::muted(choice));
-    });
-}
-
-/// "Label  value" lines of a detail card.
-pub(super) fn facts(f: &mut Frame<'_>, choice: ThemeChoice, facts: &[(String, String)]) {
-    for (label, value) in facts {
-        f.horizontal(|f| {
-            f.styled_label(label, theme::muted(choice));
-            f.label(value);
-        });
     }
 }

@@ -3,6 +3,7 @@
 
 pub mod capabilities;
 pub mod cron;
+pub mod kit;
 pub mod logs;
 pub mod memory;
 pub mod messaging;

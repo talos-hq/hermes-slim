@@ -4,17 +4,15 @@
 //! Layout (see `kit.rs`): a status card, one scroll region of fixed-height rows, and the
 //! detail card anchored to the bottom of the body with its buttons on its last row.
 
-pub mod kit;
-
+use super::kit::{card_height, notice, pad_to, Lay, Row};
 use crate::model::pages::messaging::{
     label, Confirm, Filter, Gateway, Load, Pairing, Platform, State,
 };
-use crate::model::{Action, AppState, Page};
+use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
 use crate::view::{nav, ViewCtx};
 use kernal_api::gfx::{Frame, ScrollOptions, TextRole};
-use kit::{card_height, pad_to, Lay, Row};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Messaging;
@@ -46,26 +44,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     });
     lay.commit_scrolled(ctx, top, scrolled.offset, height);
     detail(f, state, ctx, top + height + theme::SPACING);
-}
-
-/// The app-wide notice (action results), with its Dismiss button. Shared by the pages
-/// built on `kit`.
-pub fn notice(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay, page: &str) {
-    let Some(notice) = &state.notice else {
-        return;
-    };
-    lay.line(f, |f, row| {
-        let role = if notice.error {
-            TextRole::Danger
-        } else {
-            TextRole::Success
-        };
-        let room = f.available_width() - button_width(f, "Dismiss") - 40.0;
-        f.status(&fit(f, &notice.text, theme::TEXT_SIZE, room), role);
-        if row.button(f, format!("{page}.notice.dismiss"), "Dismiss") {
-            ctx.emit(Action::DismissNotice);
-        }
-    });
 }
 
 /// `Yes` / `No` buttons of an inline confirmation, pushed to the right of the row.

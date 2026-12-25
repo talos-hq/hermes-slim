@@ -6,8 +6,8 @@
 //! heads the right column) so `--dump-state` can say where it is; nothing clickable
 //! lives below text that wraps.
 
-use super::capabilities::{
-    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, GRID_INSET, GRID_ROW_H, LINE_H, ROW_H,
+use super::kit::{
+    facts, flash, header, state_card, Cursor, BUTTON_ROW_H, GRID_INSET, GRID_ROW_H, LINE_H,
 };
 use super::page_frame;
 use crate::model::pages::cron::{label, Form, Job, Run, State};
@@ -15,7 +15,7 @@ use crate::model::pages::Remote;
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit};
-use crate::view::{ViewCtx, CARD_PAD};
+use crate::view::{ViewCtx, CARD_PAD, ROW_H};
 use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole};
 use serde_json::{json, Value};
 
@@ -279,7 +279,7 @@ fn form(f: &mut Frame<'_>, state: &AppState, form: &Form, ctx: &mut ViewCtx, lef
                 let y = grid_top + GRID_ROW_H * index as f32;
                 ctx.hit(
                     format!("cron.form.{id}"),
-                    [field_x, y, super::capabilities::FIELD_W, ROW_H],
+                    [field_x, y, super::kit::FIELD_W, ROW_H],
                 );
                 let mut value = text.clone();
                 if grid.cell(|f| f.text_field(&mut value)) {
