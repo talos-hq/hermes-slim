@@ -2,19 +2,13 @@
 from copy import deepcopy
 import hashlib
 import json
-from pathlib import Path
-import importlib.util
 
 import pytest
 
-# The HTTP fixture is shared without making tests/ an importable package.
-_spec = importlib.util.spec_from_file_location("channel_http_fixture", Path(__file__).parents[1] / "scripts/test_release_channels.py")
-_fixture = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_fixture)
-object_server, publisher = _fixture.object_server, _fixture.publisher
+from tests.hermes_cli.channel_fixture import allocate, create, object_server, preview_identity
 
 
-def seed_manifest(pub, request, objects):
+def seed_manifest(request, objects):
     from hermes_cli.release_channels import build_prefix, canonical_json
     key = build_prefix(request["buildId"]) + "build.json"
     manifest = {"schema": 1, "receiverProtocol": 1, "request": request, "packages": [{"platform": "darwin", "arch": "arm64", "variant": "bundled",
@@ -33,18 +27,15 @@ def seed_manifest(pub, request, objects):
 
 def test_resolve_verifies_exact_manifest_and_preserves_retirement_constraints():
     from hermes_cli.release_channels import ChannelReader, ChannelError, canonical_json
-    with object_server() as (url, objects, _headers, _requests, _faults):
-        pub = publisher(url)
-        for name in ("old-preview", "next-preview"):
-            pub.create(name)
-        request = pub.allocate("next-preview", "a" * 40, "1.2.3")
+    with object_server() as (url, objects):
+        old = create(objects, "old-preview", "a" * 16)
+        request = allocate(objects, url, create(objects, "next-preview", "b" * 16), "c" * 32, "a" * 40, "1.2.3")
         request.update(version="1.2.3", windowsVersion="1.2.3.0", releaseTag="v1.2.3")
-        manifest, record = seed_manifest(pub, request, objects)
+        manifest, record = seed_manifest(request, objects)
         record["policy"] = "stable-release"
         objects["releases/channels/next-preview.json"] = canonical_json(record)
         reader = ChannelReader(url + "/bucket", repository="example/hermes-agent")
         assert reader.resolve("next-preview").manifest == manifest
-        old = pub._read("old-preview")[0]
         old.update(state="retired", destination="next-preview", minimumVersion="1.0.0",
                    destinationHead=record["head"], receiverProtocol=1,
                    receiver={"kind": "discontinued"}, lastHead=None)
@@ -56,7 +47,7 @@ def test_resolve_verifies_exact_manifest_and_preserves_retirement_constraints():
         newer = dict(request, buildId="f" * 32, sequence=2, sourceVersion="1.3.0", version="1.3.0", windowsVersion="1.3.0.0", releaseTag="v1.3.0")
         record["nextSequence"] = 3
         objects["releases/channels/next-preview.json"] = canonical_json(record)
-        seed_manifest(pub, newer, objects)
+        seed_manifest(newer, objects)
         after_advance = reader.resolve("old-preview")
         assert after_advance.manifest == manifest
         assert after_advance.terminal["head"]["buildId"] == newer["buildId"]
@@ -167,11 +158,9 @@ def test_cdn_firewall_403_names_the_network_not_the_install(base, headers, block
 
 def test_reader_rejects_cycles_identity_substitution_and_cross_authority():
     from hermes_cli.release_channels import ChannelReader, ChannelError, canonical_json
-    with object_server() as (url, objects, _headers, _requests, _faults):
-        pub = publisher(url)
-        pub.create("alpha")
-        request = pub.allocate("alpha", "a" * 40, "1.2.3")
-        manifest, record = seed_manifest(pub, request, objects)
+    with object_server() as (url, objects):
+        request = allocate(objects, url, create(objects, "alpha", "a" * 16), "c" * 32, "a" * 40, "1.2.3")
+        manifest, record = seed_manifest(request, objects)
         reader = ChannelReader(url + "/bucket", repository="example/hermes-agent")
         substituted = deepcopy(manifest)
         substituted["request"]["identity"]["appId"] = "ai.other.identity"
@@ -194,14 +183,15 @@ def test_reader_rejects_cycles_identity_substitution_and_cross_authority():
             reader.resolve("alpha")
 
 
-def test_legacy_bootstrap_uses_real_archive_keys_and_source_main_has_no_bundle():
-    from hermes_cli.release_channels import canonical_json, ChannelError
-    with object_server() as (url, objects, _headers, _requests, _faults):
-        pub = publisher(url, verify_build=lambda request, manifest: True)
-        preview = pub.create("temporary")
-        request = pub.allocate("temporary", "a" * 40, "2.0.0")
-        manifest, _ = seed_manifest(pub, request, objects)
-        from hermes_cli.update_channel import release_version
+def test_protected_channels_resolve_manifests_that_name_real_archive_keys():
+    from hermes_cli.release_channels import ChannelError, ChannelReader, canonical_json, channel_key, validate_request
+    from hermes_cli.update_channel import release_version
+
+    with object_server() as (url, objects):
+        preview = create(objects, "temporary", "a" * 16)
+        request = allocate(objects, url, preview, "c" * 32, "a" * 40, "2.0.0")
+        manifest, _ = seed_manifest(request, objects)
+        reader = ChannelReader(url + "/bucket", repository="example/hermes-agent")
 
         for name, policy, tag in [("stable", "stable-release", "v2.0.0"), ("canary", "canary-release", "canary.20260913T000100Z-v2.1.0")]:
             legacy = deepcopy(manifest)
@@ -210,24 +200,20 @@ def test_legacy_bootstrap_uses_real_archive_keys_and_source_main_has_no_bundle()
             legacy["packages"][0].update(version=release_version(tag))
             legacy["packages"][0]["artifact"]["key"] = f"releases/tag/{tag}/actual.zip"
             legacy["packages"][0]["feed"]["key"] = f"releases/tag/{tag}/stable-mac.yml"
+            manifest_key = "releases/channel-builds/" + legacy["request"]["buildId"] + "/build.json"
             record = dict(preview, name=name, policy=policy, nextSequence=2,
-                          head={"buildId": legacy["request"]["buildId"], "sequence": 1,
-                                "manifestKey": "releases/channel-builds/" + legacy["request"]["buildId"] + "/build.json",
+                          head={"buildId": legacy["request"]["buildId"], "sequence": 1, "manifestKey": manifest_key,
                                 "sha256": hashlib.sha256(canonical_json(legacy)).hexdigest()})
-            pub.bootstrap(record, legacy, publish=True)
-            assert pub.reader.resolve(name).manifest == legacy
-            assert pub.request(legacy["request"]["buildId"]) == legacy["request"]
-            from hermes_cli.release_channels import validate_request
+            record.pop("lastAllocation", None)
+            objects[manifest_key] = canonical_json(legacy)
+            objects[channel_key(name)] = canonical_json(record)
+            assert reader.resolve(name).manifest == legacy
             invalid_versions = ["2.1.0.65536", "65536.1.0.0", "2.1.0.-1", "2.1.0.1.0", "2.1.0.x"]
             if policy == "stable-release":
                 invalid_versions.append("2.0.0.10")
             for windows_version in invalid_versions:
                 with pytest.raises(ChannelError, match="Windows version"):
                     validate_request(dict(legacy["request"], windowsVersion=windows_version), policy=policy)
-            with pytest.raises(ChannelError, match="Protected"):
-                pub.promote(legacy["request"]["buildId"])
-            with pytest.raises(ChannelError, match="Protected"):
-                pub.allocate(name, "a" * 40, "2.0.0")
 
 
 @pytest.mark.parametrize("sequence", [1, 65535, 65536, 2**32 - 1])
@@ -249,21 +235,19 @@ def test_sequence_exhaustion_never_wraps(sequence):
 
 
 def test_malformed_record_and_unqualified_retirement_never_resolve():
-    from hermes_cli.release_channels import ChannelError, canonical_json
-    with object_server() as (url, objects, _headers, _requests, _faults):
-        pub = publisher(url)
-        pub.create("preview")
-        record = pub._read("preview")[0]
+    from hermes_cli.release_channels import ChannelError, ChannelReader, canonical_json
+    with object_server() as (url, objects):
+        reader = ChannelReader(url + "/bucket", repository="example/hermes-agent")
+        record = create(objects, "preview", "a" * 16)
         malformed = dict(record)
         del malformed["head"]
         objects["releases/channels/preview.json"] = canonical_json(malformed)
         with pytest.raises(ChannelError):
-            pub.reader.resolve("preview")
+            reader.resolve("preview")
         objects["releases/channels/preview.json"] = canonical_json(record)
-        pub.create("destination")
-        request = pub.allocate("destination", "a" * 40, "1.0.0")
+        request = allocate(objects, url, create(objects, "destination", "b" * 16), "c" * 32, "a" * 40, "1.0.0")
         request.update(version="1.0.0", windowsVersion="1.0.0.0", releaseTag="v1.0.0")
-        _, target = seed_manifest(pub, request, objects)
+        _, target = seed_manifest(request, objects)
         target["policy"] = "stable-release"
         objects["releases/channels/destination.json"] = canonical_json(target)
         record.update(state="retired", destination="destination", minimumVersion="2.0.0", lastHead=None,
@@ -271,13 +255,12 @@ def test_malformed_record_and_unqualified_retirement_never_resolve():
                       receiver={"kind": "discontinued"})
         objects["releases/channels/preview.json"] = canonical_json(record)
         with pytest.raises(ChannelError, match="minimum version"):
-            pub.reader.resolve("preview")
+            reader.resolve("preview")
 
 
 @pytest.mark.parametrize("field,value", [("policy", []), ("state", {}), ("revision", True), ("head", []), ("identity", None)])
 def test_malformed_wire_types_are_channel_errors(field, value):
     from hermes_cli.release_channels import validate_record, ChannelError
-    from scripts.releases.channels import preview_identity
     record = {"schema": 1, "name": "arbitrary", "repository": "example/hermes-agent", "policy": "preview",
               "state": "active", "revision": 1, "nextSequence": 1, "head": None,
               "identity": preview_identity("arbitrary", "a" * 16)}
@@ -287,7 +270,6 @@ def test_malformed_wire_types_are_channel_errors(field, value):
 
 
 def stable_request(version="1.2.3", archive_ref=None):
-    from scripts.releases.channels import preview_identity
     request = {"schema": 1, "buildId": "a" * 32, "channel": "stable", "sequence": 1,
                "repository": "example/hermes-agent", "commit": "b" * 40,
                "sourceVersion": version, "version": version, "windowsVersion": version + ".0",

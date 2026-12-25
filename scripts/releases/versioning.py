@@ -48,8 +48,7 @@ def published_release_identity(repository: str, run=None) -> tuple[str, str] | N
     """The newest published stable GitHub release and its commit, or None.
 
     Publication makes a release public only after its final tag and draft edits
-    read back, so this covers every published release. That includes a release
-    that skipped bundles, which never moves the protected channel. A bare
+    read back, so this covers every published release. A bare
     ``vX.Y.Z`` tag without a published release does not count.
     """
     run = run or _gh
@@ -68,12 +67,29 @@ def published_release_identity(repository: str, run=None) -> tuple[str, str] | N
     return newest, commit
 
 
+def published_canary_tags(repository: str, run=None) -> list[str]:
+    """Every canary tag whose GitHub prerelease is public.
+
+    Stable Release's final job makes a canary's draft prerelease public once the canary
+    published (its Docker aliases moved), so a public prerelease is the record that a canary
+    is done. A draft is a canary still in flight, or one that was held back.
+    """
+    from hermes_cli.update_channel import is_canary_tag
+
+    run = run or _gh
+    pages = json.loads(run(["gh", "api", "--paginate", "--slurp",
+                            f"repos/{repository}/releases?per_page=100"]))
+    return [row["tag_name"] for page in pages for row in page
+            if isinstance(row, dict) and row.get("draft") is False
+            and row.get("prerelease") is True and is_canary_tag(row.get("tag_name"))]
+
+
 def published_stable_identity(repository: str, *, base_url: str | None = None,
                               reader_type=None, run=None) -> tuple[str, str | None]:
     """The newest published stable ``(version, commit)``, or the seed before one exists.
 
-    The protected channel names the newest release that shipped bundles. The
-    GitHub releases also name one that skipped them. The newer of the two wins.
+    The protected channel names the newest release that shipped desktop bundles, while
+    those were built. The GitHub releases name every release. The newer of the two wins.
     """
     found = published_channel_identity(
         repository, "stable", base_url=base_url, reader_type=reader_type,

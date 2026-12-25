@@ -3,42 +3,19 @@
 # One job, two orthogonal axes: tests/install/windows-e2e.ps1 dispatches its
 # install phase on install-method and its update phase on update-method, so
 # implementing a new pair is a driver function + a gate edit here - never a
-# new job. The driver's phases share state via the workroot, and every leg
-# runs the REAL user surface for its methods:
+# new job. The driver's phases share state via the workroot:
 #
-#   desktop-installer@latest    the website's Hermes-Setup.exe, downloaded and
-#                               run headed, AutoHotkey clicks Install ->
-#                               Launch, the real Electron window must appear.
 #   installer-script            the irm | iex one-liner: the install.ps1
 #                               shipped AT the OLD ref, headless.
-#   installer-script+desktop    the same one-liner with -IncludeDesktop:
-#                               builds Hermes.exe AND registers Start Menu /
-#                               Desktop shortcuts.
 #   hermes-update               venv hermes.exe update.
-#   open-app-update             the app's own Update button, app launched
-#                               from the installed exe under Playwright's
-#                               Electron driver (Settings -> About ->
-#                               "Update now"); the production hand-off chain
-#                               runs untouched.
-#   hermes-desktop-app-update   the same button, app launched via `hermes
-#                               desktop`: the driver captures the product's
-#                               own spawn (argv/cwd/env) and re-executes it
-#                               under Playwright.
 #
-# Method pairs without a driver arm yet NATIVELY SKIP (grey check, no
-# runner): the capability knowledge lives here, next to the driver, so the
-# caller can dispatch every declared combination without knowing which ones
-# work.
+# Method pairs without a driver arm NATIVELY SKIP (grey check, no runner):
+# the capability knowledge lives here, next to the driver.
 #
-# Call it:
-#
-#   jobs:
-#     windows:
-#       uses: ./.github/workflows/install-e2e-windows-run.yml
-#       with:
-#         install-method: desktop-installer@latest
-#         update-method: open-app-update
-#         install-ref: v2026.8.3
+# The Electron desktop legs (Hermes-Setup.exe, -IncludeDesktop, the in-app
+# Update button under Playwright, the signed MSIX upgrade) went with the
+# Electron app. The native app (apps/desktop-native) has no install/update
+# E2E leg yet.
 
 name: install-e2e windows leg
 
@@ -50,11 +27,11 @@ on:
         type: string
         default: ''
       install-method:
-        description: 'How OLD gets installed. Supported: desktop-installer@latest (website exe, AHK-clicked), installer-script (irm | iex install.ps1) and installer-script+desktop (the same with -IncludeDesktop). Declared-but-TODO methods skip.'
+        description: 'How OLD gets installed. Supported: installer-script (irm | iex install.ps1).'
         required: true
         type: string
       update-method:
-        description: 'How the install updates to HEAD. Supported: open-app-update (Update button under Playwright, from a desktop-bearing install), hermes-desktop-app-update (same button, app launched via hermes desktop), hermes-update, installer-script, installer-script+desktop, desktop-installer@latest (re-download Hermes-Setup.exe, AHK clicks Install over the existing install).'
+        description: 'How the install updates to HEAD. Supported: hermes-update (the updater) and installer-script (re-run the one-liner).'
         required: true
         type: string
       install-ref:
@@ -67,39 +44,18 @@ on:
         required: false
         type: string
         default: HEAD
-      tag-has-desktop:
-        description: "Whether install-ref ships the desktop app (apps/desktop). The caller annotates this from the tag's own tree; desktop-method legs from pre-desktop releases natively skip."
-        required: false
-        type: boolean
-        default: true
       leg-id:
         description: "Artifact-safe matrix leg id (from generate-e2e-matrix.mjs legId). Names this leg's logs + player artifacts so the report job can link a row to its zip."
         required: true
         type: string
-      setup-exe-url:
-        description: 'Bootstrap installer to install OLD with. Default: the latest published one — what a user downloads today.'
-        required: false
-        type: string
-        default: https://hermes-assets.nousresearch.com/Hermes-Setup.exe
       timeout-minutes:
-        description: 'Job timeout. The install leg does real toolchain work and the update leg a full Electron rebuild.'
+        description: 'Job timeout. The install and update legs both do real toolchain work.'
         required: false
         type: number
         # Green legs take up to ~40 min; from v2026.9.24 the update alone runs the venv->PM
-        # takeover plus the JS install and a Desktop rebuild (24 min in 108542725043, 11 of them
-        # one npm ci), and the app-update driver may wait 30 min. pty-run.py's deadline and the
-        # per-step budgets bound real hangs, so the job cap only has to clear a slow runner.
+        # takeover plus the JS install. pty-run.py's deadline and the per-step budgets bound
+        # real hangs, so the job cap only has to clear a slow runner.
         default: 90
-      bundle-manifest-url:
-        type: string
-        default: ''
-      bundle-manifest-sha256:
-        description: Pinned transition manifest digest for stable acceptance
-        type: string
-        default: ''
-      bundle-arch:
-        type: string
-        default: x64
 
 permissions:
   contents: read
@@ -109,81 +65,14 @@ env:
   HERMES_TESTED_COMMIT: ${{ inputs.commit || github.sha }}
 
 jobs:
-  bundled-e2e:
-    name: packaged bundle (open-app-update)
-    if: inputs.install-method == 'packaged-app' && inputs.update-method == 'open-app-update'
-    runs-on: ${{ inputs.bundle-arch == 'arm64' && 'windows-latest-32-arm-core' || 'blacksmith-32vcpu-windows-2025' }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
-    steps:
-      - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
-        with:
-          ref: ${{ inputs.commit || github.sha }}
-      - name: Set up driver tools only
-        uses: ./.github/actions/setup-pm
-        with:
-          toolchain: all
-          packages: ffmpeg
-          cache: false
-          cache-python: false
-          cache-node: false
-      - name: Install locked chat driver dependencies
-        shell: bash
-        run: just js-install-tests
-      - name: Verify native helpers
-        shell: pwsh
-        run: |
-          node --test tests/install/e2e-assets/windows-bundled-helpers.test.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests/install/e2e-assets/windows-bundled-processes.test.ps1
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Start recording
-        uses: ./.github/actions/e2e-screen-record
-        with:
-          mode: start
-          output: ${{ runner.temp }}/hermes-bundled-update-recording.mkv
-      - name: Install, update and observe native relaunch
-        shell: pwsh
-        env:
-          BUNDLE_MANIFEST: ${{ inputs.bundle-manifest-url }}
-          BUNDLE_MANIFEST_SHA256: ${{ inputs.bundle-manifest-sha256 }}
-          BUNDLE_ARCH: ${{ inputs.bundle-arch }}
-        run: |
-          powershell -NoProfile -ExecutionPolicy Bypass -File tests/install/windows-bundled-e2e.ps1 -ManifestUrl $env:BUNDLE_MANIFEST -Arch $env:BUNDLE_ARCH
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Stop recording
-        if: always()
-        uses: ./.github/actions/e2e-screen-record
-        with:
-          mode: stop
-          output: ${{ runner.temp }}/hermes-bundled-update-recording.mkv
-      - name: Upload native acceptance evidence
-        if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: install-e2e-logs-${{ inputs.leg-id }}-bundle-${{ inputs.bundle-arch }}
-          path: |
-            ${{ runner.temp }}/hermes-bundled-update/proof/
-            ${{ runner.temp }}/hermes-bundled-update/home/logs/
-            ${{ runner.temp }}/hermes-bundled-update-recording.mkv
-          if-no-files-found: error
-          retention-days: 14
   e2e:
     # Short static name on purpose: name expressions render UNEXPANDED on
     # skipped jobs.
     name: e2e
-    # The implemented {install x update} pairs. Two rules feed the table:
-    #   * every desktop-surface method needs the starting tag to ship
-    #     apps/desktop (pre-desktop releases have no window to launch, no
-    #     Update button to click, no -IncludeDesktop to pass);
-    #   * open-app-update needs an OS entry point, which only the
-    #     desktop-bearing installs create.
+    # The implemented {install x update} pairs.
     if: >-
-      (inputs.install-method == 'installer-script'
-        || (contains(fromJSON('["installer-script+desktop", "desktop-installer@latest"]'), inputs.install-method) && inputs.tag-has-desktop))
-      && (contains(fromJSON('["hermes-update", "installer-script"]'), inputs.update-method)
-        || (contains(fromJSON('["installer-script+desktop", "hermes-desktop-app-update", "desktop-installer@latest"]'), inputs.update-method) && inputs.tag-has-desktop)
-        || (inputs.update-method == 'open-app-update' && inputs.tag-has-desktop
-            && contains(fromJSON('["desktop-installer@latest", "installer-script+desktop"]'), inputs.install-method)))
+      inputs.install-method == 'installer-script'
+      && contains(fromJSON('["hermes-update", "installer-script"]'), inputs.update-method)
     # Extra cores save little time on installs and updates.
     runs-on: blacksmith-4vcpu-windows-2025
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -278,14 +167,13 @@ jobs:
           UPDATE_METHOD: ${{ inputs.update-method }}
           INSTALL_REF: ${{ inputs.install-ref }}
           UPDATE_REF: ${{ inputs.update-ref }}
-          SETUP_EXE_URL: ${{ inputs.setup-exe-url }}
         run: |
           $work = [System.IO.Path]::GetFullPath($env:HERMES_E2E_WORKROOT)
           $shortcuts = @([Environment]::GetFolderPath('Programs'), [Environment]::GetFolderPath('Desktop')) | ForEach-Object { Join-Path $_ 'Hermes.lnk' }
           python tests\install\e2e-assets\leg_retry.py --archive "$work=$work-attempt-1" --gateway-home (Join-Path $work 'hermes-home') `
             --absent $shortcuts[0] --absent $shortcuts[1] --user-env Path `
             --phase stage --phase install --phase update --phase verify-stamp -- `
-            powershell -NoProfile -ExecutionPolicy Bypass -File tests\install\windows-e2e.ps1 -Phase '{phase}' -InstallMethod $env:INSTALL_METHOD -Route $env:UPDATE_METHOD -InstallRef $env:INSTALL_REF -UpdateRef $env:UPDATE_REF -SetupExeUrl $env:SETUP_EXE_URL
+            powershell -NoProfile -ExecutionPolicy Bypass -File tests\install\windows-e2e.ps1 -Phase '{phase}' -InstallMethod $env:INSTALL_METHOD -Route $env:UPDATE_METHOD -InstallRef $env:INSTALL_REF -UpdateRef $env:UPDATE_REF
           exit $LASTEXITCODE
 
       - name: Stage known-failure receipt

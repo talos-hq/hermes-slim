@@ -175,21 +175,18 @@ def promote_stable(tag: str, digest: str, release_tag: str, *, run=output, sleep
         _publish_aliases(version_digest, aliases, run=run, sleep=sleep)
 
 
-def _live_canary_stamp(repository: str, public_base: str | None = None) -> str | None:
-    from hermes_cli.release_channels import ChannelError
-    from hermes_cli.update_channel import published_canary_timestamp
-    from scripts.releases.versioning import published_channel_identity
+def _live_canary_stamp(repository: str) -> str | None:
+    """The stamp of the newest canary whose GitHub prerelease is public, or None before the first."""
+    import subprocess
+
+    from hermes_cli.update_channel import canary_timestamp
+    from scripts.releases.versioning import published_canary_tags
 
     try:
-        published = published_channel_identity(repository, "canary", base_url=public_base)
-    except (ChannelError, OSError, ValueError) as exc:
-        raise DockerReleaseError(f"Could not read live canary head: {exc}") from exc
-    if published is None:
-        return None
-    stamp = published_canary_timestamp(f"v{published[0]}")
-    if stamp is None:
-        raise DockerReleaseError(f"Live canary head has an invalid version: {published[0]!r}")
-    return stamp
+        tags = published_canary_tags(repository)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        raise DockerReleaseError(f"Could not read the published canaries: {exc}") from exc
+    return max((stamp for tag in tags if (stamp := canary_timestamp(tag)) is not None), default=None)
 
 
 def promote_canary(
@@ -198,23 +195,22 @@ def promote_canary(
     run=output,
     sleep=time.sleep,
     repository: str | None = None,
-    public_base: str | None = None,
 ) -> None:
     """Point the moving ``canary`` and ``canary-desktop`` aliases at a canary's pushed images.
 
     The canary's own versioned tag stays immutable; stable and latest are never touched here.
-    When ``repository`` is provided, refuses to roll the aliases back behind the live
-    protected canary head in R2."""
+    When ``repository`` is provided, refuses to roll the aliases back behind the newest
+    canary whose GitHub prerelease is public."""
     from hermes_cli.update_channel import canary_timestamp
 
     if not is_canary_image_tag(tag):
         raise DockerReleaseError(f"Not a canary image tag: {tag!r}")
     if repository is not None:
-        live_stamp = _live_canary_stamp(repository, public_base)
+        live_stamp = _live_canary_stamp(repository)
         candidate_stamp = canary_timestamp(tag)
         if live_stamp is not None and candidate_stamp is not None and candidate_stamp < live_stamp:
             raise DockerReleaseError(
-                f"Refusing to roll Docker canary aliases back: live canary head ({live_stamp}) is newer than {tag}"
+                f"Refusing to roll Docker canary aliases back: published canary ({live_stamp}) is newer than {tag}"
             )
     # Inspect both before moving either alias; desktop has its own registry digest.
     variants = [(suffix, _version_digest(tag, suffix, run)) for suffix in ("", "-desktop")]
@@ -282,12 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     p_canary = sub.add_parser("promote-canary", help="Move the canary aliases to a canary's pushed images")
     p_canary.add_argument("--tag", required=True)
     p_canary.add_argument("--repository", required=True)
-    p_canary.add_argument("--public-base", default=None)
 
     args = parser.parse_args(argv)
     try:
         if args.command == "promote-canary":
-            promote_canary(args.tag, repository=args.repository, public_base=args.public_base or None)
+            promote_canary(args.tag, repository=args.repository)
         elif args.command == "manifest":
             archive_hashes = {}
             for arch, path in (("amd64", args.archive_amd64), ("arm64", args.archive_arm64)):

@@ -249,4 +249,4 @@ otherwise. The update path is derived, not remembered:
 `tests/ci/test_update_ci_routing.py` reads every module the update entry points
 import (and every build script they run) and fails until each is routed or is a
 declared shared hub, and it replays the real classifier's output through the real
-workflow files so a set lane always reaches its job. Related: [macOS bundle updates](macos-bundle-updates.md).
+workflow files so a set lane always reaches its job.

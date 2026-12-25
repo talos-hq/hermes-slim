@@ -98,7 +98,6 @@ def test_real_cli_miss_hit_and_staging_use_the_same_archived_bytes(tmp_path, ups
     entry = engine.stage_only("stage-test", "linux-arm64-bionic")
     assert (entry / "bin/tool").read_bytes() == body
     assert not store.entry(f"fetch-{digest}").exists()
-    assert r2.canary_doomed_keys([object_key(digest)], "99999999") == []
 
 
 @pytest.mark.parametrize("failure", ["upstream-hash", "r2-hash", "r2-permission", "readback"])

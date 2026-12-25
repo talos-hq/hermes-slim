@@ -10,22 +10,19 @@ name: Install & Update E2E
 #   Matrix: linux     the real curl|bash install one-liner, isolated by a
 #                     git URL redirect to a local bare clone
 #                     (install-e2e-run.yml)
-#   Matrix: windows   the real desktop user flow: website Hermes-Setup.exe
-#                     clicked by AutoHotkey, update via the app, Playwright
-#                     clicking "Update now" (install-e2e-windows-run.yml)
-#   Matrix: macos     script installs on the shared OS-agnostic driver,
-#                     plus the real desktop user flow: website
-#                     Hermes-Setup.dmg mounted and run, updates via the
-#                     app under Playwright (install-e2e-macos-run.yml)
+#   Matrix: windows   the irm | iex one-liner, headless
+#                     (install-e2e-windows-run.yml)
+#   Matrix: macos     the same driver on a macOS runner
+#                     (install-e2e-run.yml)
+#
+# The Electron desktop legs (bootstrap installer, in-app Update button,
+# signed-bundle upgrades) went with the Electron app.
 #
 # Every combination is dispatched to its OS's run workflow; the run
 # workflow natively skips (grey) what its driver cannot run yet -- an
-# unimplemented method pair, or a starting tag that predates the surface
-# under test (pick-releases annotates each tag with what its tree ships,
-# e.g. whether the desktop app exists yet). Capability knowledge lives
-# next to each driver, never here and never in the generator: declaring a
-# method is a spec edit, implementing one is flipping the run workflow's
-# gate.
+# unimplemented method pair. Capability knowledge lives next to each
+# driver, never here and never in the generator: declaring a method is a
+# spec edit, implementing one is flipping the run workflow's gate.
 #
 # The starting versions are chosen at runtime from the repo's release tags
 # (scripts/sandbox/pick-release-tags.sh): newest, oldest, and a spread
@@ -41,18 +38,10 @@ on:
   workflow_dispatch:
     inputs:
       route:
-        description: 'Which legs to run: all = every OS; both/update/installer = the linux legs; windows-desktop / macos-desktop = that OS; bundled / windows-bundled / macos-bundled = the signed-bundle legs. Anything else selects legs by name (a leg or job name, or a fragment of one).'
+        description: 'Which legs to run: all = every OS; both/update/installer = the linux legs; windows / macos = that OS. Anything else selects legs by name (a leg or job name, or a fragment of one).'
         required: false
         type: string
         default: all
-      windows-bundle-manifest:
-        description: 'HTTPS manifest pinning signed Windows OLD/NEW msixbundles; NEW must match this ref.'
-        type: string
-        default: ''
-      macos-bundle-manifest:
-        description: 'HTTPS manifest pinning signed macOS OLD/NEW app ZIPs; NEW must match this ref.'
-        type: string
-        default: ''
       tag-count:
         description: 'How many release tags to sample (newest, oldest, and a spread between).'
         required: false
@@ -68,35 +57,23 @@ on:
     # workflow_dispatch; on a release run the caller dispatches on the exact
     # candidate tag, so github.sha is the candidate commit throughout.
     #
-    # route: which combinations to run (same choices as dispatch). The
-    # bundled routes require the matching bundle manifests, exactly like a
-    # manual dispatch — a source (non-bundle) release run passes route=all
-    # with empty manifests and gets the source install/update matrix only.
+    # route: which combinations to run (same choices as dispatch); a release
+    # run passes route=all.
     inputs:
       commit:
         description: Commit to test and build. Empty keeps the triggering commit.
         type: string
         default: ''
       release:
-        description: 'Stable-release candidate run (informational; jobs behave as route=all with empty manifests).'
+        description: 'Stable-release candidate run (turns on the strict source-matrix gate).'
         required: false
         type: boolean
         default: false
       route:
-        description: 'Which legs to run: all = every OS; both/update/installer = the linux legs; windows-desktop / macos-desktop = that OS; bundled / windows-bundled / macos-bundled = the signed-bundle legs. Anything else selects legs by name (a leg or job name, or a fragment of one).'
+        description: 'Which legs to run: all = every OS; both/update/installer = the linux legs; windows / macos = that OS. Anything else selects legs by name (a leg or job name, or a fragment of one).'
         required: false
         type: string
         default: all
-      windows-bundle-manifest:
-        description: 'HTTPS manifest pinning signed Windows OLD/NEW msixbundles; NEW must match this ref.'
-        required: false
-        type: string
-        default: ''
-      macos-bundle-manifest:
-        description: 'HTTPS manifest pinning signed macOS OLD/NEW app ZIPs; NEW must match this ref.'
-        required: false
-        type: string
-        default: ''
       tag-count:
         description: 'How many release tags to sample (newest, oldest, and a spread between).'
         required: false
@@ -180,17 +157,7 @@ jobs:
             tags="$(scripts/sandbox/pick-release-tags.sh --count "$TAG_COUNT")"
           fi
           echo "Testing updates from: $tags"
-          # Annotate each tag with what its own tree supports, so run
-          # workflows can natively skip surfaces the starting version does
-          # not have. Today: does the release ship the desktop app
-          # (apps/desktop, #20059)? Cheaper here -- the tags are already
-          # fetched -- than a probe job per leg.
-          enriched="$(for t in $(echo "$tags" | jq -r '.[]'); do
-            if git ls-tree -d "$t" apps/desktop | grep -q .; then d=true; else d=false; fi
-            echo "{\"ref\":\"$t\",\"desktop\":$d}"
-          done | jq -sc .)"
-          echo "Annotated: $enriched"
-          echo "tags=$enriched" >> "$GITHUB_OUTPUT"
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
 
   # Expand the support matrix against the picked tags: one leg per
   # {os, install-method, update-method, tag}, split into a matrix per OS.
@@ -231,75 +198,6 @@ jobs:
             --tags '${{ needs.pick-releases.outputs.tags }}' \
             --format markdown >> "$GITHUB_STEP_SUMMARY"
 
-  bundle-inputs:
-    name: Validate pinned bundle transitions
-    # Only the bundled legs read this plan, so source-only runs skip it; an explicit
-    # bundled route still runs it, so bundle-plan.mjs fails fast on a missing manifest.
-    if: >-
-      inputs.windows-bundle-manifest != ''
-      || inputs.macos-bundle-manifest != ''
-      || contains(fromJSON('["bundled", "windows-bundled", "macos-bundled"]'), inputs.route)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    timeout-minutes: 10
-    outputs:
-      windows: ${{ steps.inputs.outputs.windows }}
-      macos: ${{ steps.inputs.outputs.macos }}
-      windows-arch: ${{ steps.inputs.outputs.windows-arch }}
-      macos-arch: ${{ steps.inputs.outputs.macos-arch }}
-    steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a  # v1
-        with:
-          ref: ${{ inputs.commit }}
-      # The repo's engines require the locked Node (>=26); the runner's system Node is older.
-      - uses: ./.github/actions/setup-pm
-        with:
-          toolchain: node
-          cache: false
-          cache-python: false
-          cache-node: false
-      - id: inputs
-        env:
-          BUNDLE_WINDOWS_MANIFEST: ${{ inputs.windows-bundle-manifest }}
-          BUNDLE_MACOS_MANIFEST: ${{ inputs.macos-bundle-manifest }}
-          BUNDLE_ROUTE: ${{ inputs.route }}
-        run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          node tests/install/e2e-assets/bundle-plan.mjs
-
-  windows-bundled:
-    name: ${{ matrix.name }}
-    if: inputs.windows-bundle-manifest != '' && contains(fromJSON('["all", "bundled", "windows-bundled"]'), inputs.route)
-    needs: bundle-inputs
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.bundle-inputs.outputs.windows) }}
-    uses: ./.github/workflows/install-e2e-windows-run.yml
-    with:
-      commit: ${{ inputs.commit }}
-      install-method: packaged-app
-      update-method: open-app-update
-      install-ref: ${{ matrix.install_ref }}
-      leg-id: ${{ matrix.leg_id }}
-      bundle-manifest-url: ${{ inputs.windows-bundle-manifest }}
-      bundle-arch: ${{ needs.bundle-inputs.outputs.windows-arch }}
-
-  macos-bundled:
-    name: ${{ matrix.name }}
-    if: inputs.macos-bundle-manifest != '' && contains(fromJSON('["all", "bundled", "macos-bundled"]'), inputs.route)
-    needs: bundle-inputs
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.bundle-inputs.outputs.macos) }}
-    uses: ./.github/workflows/install-e2e-macos-run.yml
-    with:
-      commit: ${{ inputs.commit }}
-      install-method: packaged-app
-      update-method: open-app-update
-      install-ref: ${{ matrix.install_ref }}
-      leg-id: ${{ matrix.leg_id }}
-      bundle-manifest-url: ${{ inputs.macos-bundle-manifest }}
-      bundle-arch: ${{ needs.bundle-inputs.outputs.macos-arch }}
-
   linux:
     name: ${{ matrix.name }}
     # The generator applies the route; an OS it selected no legs for is skipped
@@ -318,7 +216,6 @@ jobs:
       update-method: ${{ matrix.update_method }}
       install-ref: ${{ matrix.install_ref }}
       update-ref: ${{ matrix.update_ref }}
-      tag-has-desktop: ${{ matrix.tag_has_desktop }}
       leg-id: ${{ matrix.leg_id }}
 
   windows:
@@ -335,7 +232,6 @@ jobs:
       update-method: ${{ matrix.update_method }}
       install-ref: ${{ matrix.install_ref }}
       update-ref: ${{ matrix.update_ref }}
-      tag-has-desktop: ${{ matrix.tag_has_desktop }}
       leg-id: ${{ matrix.leg_id }}
 
   macos:
@@ -345,17 +241,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.generate-matrix.outputs.macos) }}
-    # Two driver arms: the OS-agnostic script driver (shared with linux)
-    # and the published-dmg GUI driver; the run workflow routes.
-    uses: ./.github/workflows/install-e2e-macos-run.yml
+    uses: ./.github/workflows/install-e2e-run.yml
     with:
       commit: ${{ inputs.commit }}
       install-method: ${{ matrix.install_method }}
       update-method: ${{ matrix.update_method }}
       install-ref: ${{ matrix.install_ref }}
       update-ref: ${{ matrix.update_ref }}
-      tag-has-desktop: ${{ matrix.tag_has_desktop }}
       leg-id: ${{ matrix.leg_id }}
+      runner: blacksmith-6vcpu-macos-latest
 
   # The leg player: one static HTML for the whole run. Uploaded BEFORE the
   # matrix legs so it exists even when every leg dies; the report job links
@@ -384,12 +278,8 @@ jobs:
 
   # Strict source-matrix gate (release runs). needs collapses each matrix to
   # one aggregate, so the three source parents are the required check here.
-  # Every source leg must succeed — a skip is a failure EXCEPT when it is the
-  # native, declared capability skip (a starting tag predating the desktop
-  # app reports tag-has-desktop=false and its GUI leg legitimately cannot
-  # run); those are honest skips, counted and listed. A no-legs-at-all
-  # generation (empty matrix) also fails: a release run must actually test
-  # the source install/update paths.
+  # Every source leg must succeed. A no-legs-at-all generation (empty matrix)
+  # also fails: a release run must actually test the source install/update paths.
   source-gate:
     name: Source matrix gate
     if: always() && inputs.release == true
@@ -435,7 +325,7 @@ jobs:
   report:
     name: Result chart
     if: always()
-    needs: [leg-player, pick-releases, linux, windows, macos, bundle-inputs, windows-bundled, macos-bundled]
+    needs: [leg-player, pick-releases, linux, windows, macos]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
@@ -473,11 +363,8 @@ jobs:
           {
             echo "OS jobs: linux ${{ needs.linux.result }}, windows ${{ needs.windows.result }}, macos ${{ needs.macos.result }}"
             echo
-            # The tag annotations let the chart say WHY a cell skipped
-            # (pre-desktop vs declared TODO) instead of a flat "skip".
-            echo 'Legend: ✅ upgrade passed · known [n] = exact historical failure, see footnote · ❌ unexpected failure · pre-desktop / TODO = why a leg skipped · 📼 opens the leg player (recording + synced logs)'
+            echo 'Legend: ✅ upgrade passed · known [n] = exact historical failure, see footnote · ❌ unexpected failure · skip = no driver ran the leg · 📼 opens the leg player (recording + synced logs)'
             echo
             node scripts/sandbox/generate-e2e-matrix.mjs --format results \
-              --tags '${{ needs.pick-releases.outputs.tags }}' \
               --artifacts /tmp/e2e-artifacts.ndjson < /tmp/e2e-jobs.ndjson
           } >> "$GITHUB_STEP_SUMMARY"

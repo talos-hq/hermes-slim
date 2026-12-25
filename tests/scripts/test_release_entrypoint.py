@@ -100,7 +100,7 @@ def test_release_claims_the_first_attempt_creates_a_draft_and_dispatches(source)
         return ""
 
     result = _release(source, commit, execute=execute, autopublish=True,
-                     lanes=lane_set.select(only=["docker", "ci"], with_=["windows"]))
+                     lanes=lane_set.select(only=["docker", "ci"], with_=["nix"]))
 
     assert result["version"] == "0.21.5"
     assert result["tag"] == "rc.1-v0.21.5"
@@ -117,11 +117,11 @@ def test_release_claims_the_first_attempt_creates_a_draft_and_dispatches(source)
         "autopublish": True,
         "commit": commit,
         "schema": 1,
-        "lanes": ["ci", "docker", "windows"],
+        "lanes": ["ci", "docker", "nix"],
         "lanesRevision": lane_set.LANES_REVISION,
         "version": "0.21.5",
     }
-    assert result["lanes"] == frozenset({"ci", "docker", "windows"})
+    assert result["lanes"] == frozenset({"ci", "docker", "nix"})
     create = calls[0]
     assert create[:4] == ["gh", "release", "create", "rc.1-v0.21.5"]
     assert "--verify-tag" in create and "--draft" in create
@@ -181,20 +181,18 @@ def test_release_output_names_the_ci_run_and_the_publish_step():
     assert "Draft release: " + result["url"] in text
     # The publish command sits on its own line so it can be copied whole.
     assert "\n    python scripts/release.py publish --version 0.21.5 --remote origin" in text
-    # The default set names what it leaves out, and warns about no test lane.
-    assert "Not built: termux." in text
+    # The default set runs every lane, so nothing is reported as left out or untested.
+    assert "Not built" not in text
     assert "Not tested" not in text
 
     automatic = next_steps({**result, "autopublish": True})
     assert "Autopublish is on" in automatic
     assert "publish --version" not in automatic
 
-    # --only windows,docker: no tests, no macOS, and a partial desktop set never moves the channel.
-    windows = next_steps({**result, "lanes": lane_set.select(only=["windows", "docker"])})
-    assert "Not built: windows-store, macos-arm64, termux." in windows
-    assert "Not tested: ci, nix, docker-tests, pm-bundle, windows-live, install-e2e, bootstrap-version, smoke, upgrade" in windows
-    assert "partial desktop release" in windows
-    assert "\033[" not in windows
+    # --only docker: the image is built, and every test lane is named as skipped.
+    untested = next_steps({**result, "lanes": lane_set.select(only=["docker"])})
+    assert "Not tested: ci, nix, docker-tests, pm-bundle, windows-live, install-e2e" in untested
+    assert "\033[" not in untested
     assert "\033[1mNot tested" in next_steps({**result, "lanes": lane_set.select(without=["ci"])}, bold=True)
     assert "partial desktop release" not in text
 
@@ -505,7 +503,6 @@ def test_release_draft_lists_the_commits_since_the_stable_base(source, published
     assert "hipped in the published release" not in body
     assert "compare/v0.21.4...rc.1-v0.21.5" in body
     # The stable workflow renders the download tables into this marker.
-    assert "<!-- HERMES_BUILDS_TABLE -->" in body
     assert "python scripts/release.py publish --version 0.21.5" in body
     assert "python scripts/release.py abandon --version 0.21.5" in body
 
@@ -570,7 +567,6 @@ def test_no_changelog_releases_what_the_full_changelog_could_not(source, tmp_pat
 
     assert result["tag"] == "rc.1-v0.21.5"
     assert len(seen["body"]) <= GITHUB_BODY_LIMIT
-    assert "<!-- HERMES_BUILDS_TABLE -->" in seen["body"]
 
 
 def test_changelog_prints_the_notes_a_draft_would_carry_and_claims_nothing(source, monkeypatch, capsys):
@@ -1071,14 +1067,14 @@ def test_a_concurrent_cut_of_another_version_is_stopped_before_dispatch(
 
 def test_release_refuses_an_unknown_lane_before_touching_git(tmp_path):
     ran = subprocess.run(
-        [sys.executable, "scripts/release.py", "release", "--commit", "HEAD", "--with", "macos-arm"],
+        [sys.executable, "scripts/release.py", "release", "--commit", "HEAD", "--with", "dockr"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False)
     assert ran.returncode != 0
-    assert "unknown lane macos-arm" in ran.stderr and "macos-arm64" in ran.stderr
+    assert "unknown lane dockr" in ran.stderr and "docker-tests" in ran.stderr
     both = subprocess.run(
         [sys.executable, "scripts/release.py", "release", "--commit", "HEAD", "--with", "ci", "--without", "ci"],
         cwd=ROOT, capture_output=True, text=True, encoding="utf-8", check=False)
     assert "--with and --without both name ci" in both.stderr
     helped = subprocess.run([sys.executable, "scripts/release.py", "release", "--help"], cwd=ROOT,
                             capture_output=True, text=True, encoding="utf-8", check=False)
-    assert "termux (off)" in helped.stdout and "docker-tests" in helped.stdout
+    assert "docker-tests" in helped.stdout and "install-e2e" in helped.stdout

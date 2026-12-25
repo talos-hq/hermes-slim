@@ -7,8 +7,7 @@ release gate, Termux APT distribution, and Python 3.14. Those changes do not
 retroactively extend earlier test receipts.
 
 For current implementation contracts, use [Package management](../reference/package-management.md),
-[shared bundle builds](shared-bundle-builds.md), [stable releases](stable-releases.md),
-and [bundled update acceptance](https://github.com/NousResearch/hermes-agent/blob/main/tests/install/BUNDLED_UPDATES.md).
+[shared bundle builds](shared-bundle-builds.md) and [stable releases](stable-releases.md).
 
 This change integrates repairs from the aggregate branch audit. It is not a
 release certificate. The audit compared `49945b14029e09fef608db9ede899377cdb54e11`

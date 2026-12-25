@@ -585,13 +585,7 @@ def next_steps(result: dict, *, bold: bool = False) -> str:
     if left_out:
         effects = "; ".join(lane_set.LEFT_OUT[name] for name in left_out)
         lines.append(f"Not built: {', '.join(left_out)}. {effects[0].upper()}{effects[1:]}.")
-    if lane_set.has_bundles(lanes) and not lane_set.advances_desktop(lanes):
-        lines.append("This is a partial desktop release: its packages are verified, but the desktop "
-                     "update channel and feeds stay on the previous release (they move only when "
-                     "windows and macos-arm64 are both built).")
-    untested = [name for name in lane_set.NAMES if name not in lanes and name not in lane_set.LEFT_OUT
-                and name not in lane_set.DIAGNOSTIC_LANES
-                and not (name == "termux-checks" and "termux" not in lanes)]
+    untested = [name for name in lane_set.NAMES if name not in lanes and name not in lane_set.LEFT_OUT]
     if untested:
         warning = f"Not tested: {', '.join(untested)}"
         lines.append(f"\033[1m{warning}\033[0m" if bold else warning)
