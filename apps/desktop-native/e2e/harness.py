@@ -49,7 +49,7 @@ import mock_llm
 E2E_DIR = Path(__file__).resolve().parent
 REPO_ROOT = E2E_DIR.parents[2]
 
-GATEWAY_START_TIMEOUT = 90
+GATEWAY_START_TIMEOUT = 180
 CONFIG_TEMPLATE = """\
 model: {{provider: custom, default: mock-model, base_url: "{mock_url}", context_length: 64000}}
 approvals: {{mode: manual, timeout: 60}}
@@ -361,6 +361,18 @@ def _stop(backend: Backend) -> None:
             time.sleep(0.05)
 
 
+def _start_gateway(instance: Backend) -> dict:
+    """``attach --start`` until the gateway serves; its own start deadline is shorter than a loaded host needs."""
+    deadline = time.monotonic() + GATEWAY_START_TIMEOUT
+    while True:
+        try:
+            return instance.attach("--start", timeout=GATEWAY_START_TIMEOUT)
+        except HarnessError as error:
+            # `state: starting` means the gateway is still booting: asking again waits for the same process.
+            if '"state":"starting"' not in str(error) or time.monotonic() >= deadline:
+                raise
+
+
 class _Terminated(BaseException):
     pass
 
@@ -396,7 +408,7 @@ def backend(*, keep: bool = False, slow_interval: float = 0.25, word_interval: f
         for signum in (signal.SIGTERM, signal.SIGHUP):
             previous[signum] = signal.signal(signum, terminate)
     try:
-        instance.attach_json = instance.attach("--start", timeout=GATEWAY_START_TIMEOUT)
+        instance.attach_json = _start_gateway(instance)
         instance.timings["backend_start_s"] = round(time.monotonic() - started, 2)
         yield instance
     finally:

@@ -1,0 +1,41 @@
+[package]
+name = "hermes-desktop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.95.0"
+publish = false
+description = "Native Hermes desktop UI on the kernal-api gfx facade"
+
+[[bin]]
+name = "hermes-desktop"
+path = "src/main.rs"
+
+[dependencies]
+# Only the `kernal_api::gfx` facade and `kernal_api::async_engine`/`http::websocket` are used:
+# no direct egui, winit or tokio dependency (kernal-api's boundary rules).
+# Unreleased chat widgets (markdown, stick-to-bottom scroll, waker, clipboard):
+# forge-ci/kernal-api#782. Return to a crates.io pin once it ships.
+kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "c6e70a6969969af721161383fd24a95e03403a0a", default-features = false, features = ["gfx-egui", "websocket-client"] }
+png = "=0.18.1"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.151"
+
+# The CPU rasterizer dominates snapshot time; build it optimized even in dev/test.
+[profile.dev.package.kernal-api]
+opt-level = 3
+codegen-units = 1
+
+[profile.test.package.kernal-api]
+opt-level = 3
+codegen-units = 1
+
+[profile.dev.package.egui]
+opt-level = 3
+
+[profile.dev.package.epaint]
+opt-level = 3
+
+[profile.release]
+debug = "line-tables-only"
+
+[workspace]

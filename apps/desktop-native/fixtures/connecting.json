@@ -1,0 +1,13 @@
+{
+  "now": 1798160000.0,
+  "theme": "dark",
+  "profile": "",
+  "connection": {
+    "state": "connecting",
+    "detail": "Starting the gateway for profile default\u2026"
+  },
+  "backend": {},
+  "page": "chat",
+  "sessions": [],
+  "sessions_loaded": false
+}

@@ -1,0 +1,14 @@
+{
+  "now": 1798160000.0,
+  "theme": "dark",
+  "profile": "",
+  "connection": {
+    "state": "failed",
+    "message": "`hermes gateway attach --json --start` exited with status 7: gateway inaccessible (runtime_exited).",
+    "detail": "RuntimeError: gateway session bootstrap control listener unavailable\nFull log: tail -n 200 ~/.hermes/logs/gateway-stdio.log"
+  },
+  "backend": {},
+  "page": "chat",
+  "sessions": [],
+  "sessions_loaded": false
+}
