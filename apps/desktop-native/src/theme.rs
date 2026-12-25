@@ -75,17 +75,38 @@ pub fn theme(choice: ThemeChoice) -> Theme {
 }
 
 pub fn muted(choice: ThemeChoice) -> TextStyle {
-    TextStyle { color: Some(palette(choice).muted), ..TextStyle::default() }
+    TextStyle {
+        color: Some(palette(choice).muted),
+        ..TextStyle::default()
+    }
 }
 
 pub fn muted_small(choice: ThemeChoice) -> TextStyle {
-    TextStyle { color: Some(palette(choice).muted), small: true, ..TextStyle::default() }
+    TextStyle {
+        color: Some(palette(choice).muted),
+        small: true,
+        ..TextStyle::default()
+    }
+}
+
+/// Sidebar group headers that carry the accent colour (PINNED, SESSIONS).
+pub fn accent_small(choice: ThemeChoice) -> TextStyle {
+    TextStyle {
+        color: Some(palette(choice).primary),
+        ..muted_small(choice)
+    }
 }
 
 pub fn strong() -> TextStyle {
-    TextStyle { strong: true, ..TextStyle::default() }
+    TextStyle {
+        strong: true,
+        ..TextStyle::default()
+    }
 }
 
 pub fn destructive(choice: ThemeChoice) -> TextStyle {
-    TextStyle { color: Some(palette(choice).destructive), ..TextStyle::default() }
+    TextStyle {
+        color: Some(palette(choice).destructive),
+        ..TextStyle::default()
+    }
 }

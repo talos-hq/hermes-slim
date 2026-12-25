@@ -82,8 +82,13 @@ impl App {
             Some(link) => link.send(command),
             // Without a backend only "connect" has a visible answer.
             None if command == Command::Connect => {
-                let message = "This window was opened from a fixture; there is no gateway to connect to.".to_string();
-                self.dispatch(Action::ConnectFailed { message, detail: String::new() });
+                let message =
+                    "This window was opened from a fixture; there is no gateway to connect to."
+                        .to_string();
+                self.dispatch(Action::ConnectFailed {
+                    message,
+                    detail: String::new(),
+                });
             }
             None => {}
         }
@@ -122,7 +127,8 @@ impl App {
         }
         if lines != 0 {
             let max = crate::view::sidebar::line_count(&self.state) as i64;
-            self.ctx.sidebar_offset = (self.ctx.sidebar_offset as i64 + lines).clamp(0, max) as usize;
+            self.ctx.sidebar_offset =
+                (self.ctx.sidebar_offset as i64 + lines).clamp(0, max) as usize;
         }
         if scrolled_up && self.state.follow_tail {
             self.dispatch(Action::ScrolledUp);
@@ -137,12 +143,21 @@ impl App {
         let Ok(bytes) = std::fs::read(&path) else {
             return;
         };
-        let start = usize::try_from(self.control_offset).unwrap_or(usize::MAX).min(bytes.len());
-        let Some(end) = bytes[start..].iter().rposition(|b| *b == b'\n').map(|i| start + i + 1) else {
+        let start = usize::try_from(self.control_offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let Some(end) = bytes[start..]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map(|i| start + i + 1)
+        else {
             return;
         };
         self.control_offset = end as u64;
-        for line in String::from_utf8_lossy(&bytes[start..end]).lines().filter(|l| !l.trim().is_empty()) {
+        for line in String::from_utf8_lossy(&bytes[start..end])
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+        {
             match serde_json::from_str::<Action>(line) {
                 Ok(action) => self.dispatch(action),
                 Err(error) => eprintln!("hermes-desktop: --control line ignored ({error}): {line}"),
@@ -163,7 +178,10 @@ impl App {
         let Some(path) = self.hooks.dump_state.clone() else {
             return;
         };
-        if self.dump_at.is_some_and(|at| at.elapsed() < Duration::from_millis(50)) {
+        if self
+            .dump_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(50))
+        {
             return;
         }
         let body = serde_json::json!({ "state": self.state, "hit": self.ctx.hits }).to_string();
@@ -181,13 +199,17 @@ impl App {
             "hit_source": "estimated",
         });
         let tmp = path.with_extension("tmp");
-        let written = std::fs::write(&tmp, document.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
+        let written =
+            std::fs::write(&tmp, document.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
         match written {
             Ok(()) => {
                 self.dump_last = body;
                 self.dump_at = Some(Instant::now());
             }
-            Err(error) => eprintln!("hermes-desktop: --dump-state {} failed: {error}", path.display()),
+            Err(error) => eprintln!(
+                "hermes-desktop: --dump-state {} failed: {error}",
+                path.display()
+            ),
         }
     }
 
@@ -195,7 +217,8 @@ impl App {
     fn plan_anchor(&mut self) {
         let ctx = &mut self.ctx;
         ctx.anchor_was_on = ctx.anchor_on;
-        let streaming = self.state.active.as_ref().is_some_and(|s| s.running) && self.state.follow_tail;
+        let streaming =
+            self.state.active.as_ref().is_some_and(|s| s.running) && self.state.follow_tail;
         ctx.anchor_on = if self.state.scroll_epoch != ctx.seen_scroll_epoch {
             // A jump needs an unselected -> selected edge.
             if ctx.anchor_was_on {
@@ -206,7 +229,7 @@ impl App {
             }
         } else {
             // While a turn streams, pulse the anchor so the view keeps following the tail.
-            ctx.live && streaming && (ctx.elapsed_ms / 400) % 2 == 0
+            ctx.live && streaming && (ctx.elapsed_ms / 400).is_multiple_of(2)
         };
     }
 
@@ -214,14 +237,24 @@ impl App {
         let elapsed = self.ctx.elapsed_ms;
         let mut captured = None;
         for event in f.events() {
-            if let Event::Screenshot { width, height, rgba } = event {
+            if let Event::Screenshot {
+                width,
+                height,
+                rgba,
+            } = event
+            {
                 captured = Some((*width, *height, rgba.clone()));
             }
         }
-        if let (Some((width, height, rgba)), Some((_, path))) = (captured, &self.hooks.screenshot_after) {
+        if let (Some((width, height, rgba)), Some((_, path))) =
+            (captured, &self.hooks.screenshot_after)
+        {
             match shot::write_png(path, width, height, &rgba) {
                 Ok(()) => println!("screenshot {} {width}x{height}", path.display()),
-                Err(error) => eprintln!("hermes-desktop: screenshot {} failed: {error}", path.display()),
+                Err(error) => eprintln!(
+                    "hermes-desktop: screenshot {} failed: {error}",
+                    path.display()
+                ),
             }
             self.screenshot_done = true;
         }
@@ -231,9 +264,18 @@ impl App {
                 f.request_screenshot();
             }
         }
+        if crate::gateway::QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+            f.close();
+        }
         if let Some(after) = self.hooks.exit_after_ms {
-            let waiting_for_shot = self.screenshot_requested && !self.screenshot_done && elapsed < after + 3000;
-            let shot_due = self.hooks.screenshot_after.as_ref().is_some_and(|(at, _)| *at <= after) && !self.screenshot_requested;
+            let waiting_for_shot =
+                self.screenshot_requested && !self.screenshot_done && elapsed < after + 3000;
+            let shot_due = self
+                .hooks
+                .screenshot_after
+                .as_ref()
+                .is_some_and(|(at, _)| *at <= after)
+                && !self.screenshot_requested;
             if elapsed >= after && !waiting_for_shot && !shot_due {
                 f.close();
             }
@@ -245,12 +287,15 @@ impl gfx::App for App {
     fn frame(&mut self, f: &mut Frame<'_>) {
         let live = self.ctx.live;
         if live {
-            self.ctx.elapsed_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            self.ctx.elapsed_ms =
+                u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
             self.drain_worker();
             self.drain_control();
             // Minute resolution is all the sidebar ages need; fixtures keep their own `now`.
             if self.link.is_some() {
-                let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64());
                 if (now - self.state.now).abs() >= 30.0 {
                     self.dispatch(Action::Tick { now });
                 }
@@ -271,8 +316,19 @@ impl gfx::App for App {
         if live {
             self.dump_state();
             self.hooks(f);
-            let busy = self.state.active.as_ref().is_some_and(|s| s.running || s.loading) || !self.state.connection.is_ready();
-            let wait = if self.ctx.unsettled { 0 } else if busy && self.link.is_some() { 33 } else { 250 };
+            let busy = self
+                .state
+                .active
+                .as_ref()
+                .is_some_and(|s| s.running || s.loading)
+                || !self.state.connection.is_ready();
+            let wait = if self.ctx.unsettled {
+                0
+            } else if busy && self.link.is_some() {
+                33
+            } else {
+                250
+            };
             f.request_repaint_after(Duration::from_millis(wait));
         }
     }

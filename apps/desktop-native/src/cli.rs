@@ -90,7 +90,9 @@ pub fn parse_size(text: &str) -> Result<(f32, f32), String> {
         .and_then(|(w, h)| Some((w.trim().parse::<f32>().ok()?, h.trim().parse::<f32>().ok()?)));
     match parsed {
         Some((w, h)) if w >= 320.0 && h >= 240.0 && w <= 16384.0 && h <= 16384.0 => Ok((w, h)),
-        _ => Err(format!("--size expects WxH between 320x240 and 16384x16384, got `{text}`")),
+        _ => Err(format!(
+            "--size expects WxH between 320x240 and 16384x16384, got `{text}`"
+        )),
     }
 }
 
@@ -99,7 +101,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
     let mut args = args.into_iter();
     while let Some(flag) = args.next() {
         let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
-        let number = |name: &str, text: String| text.parse::<u64>().map_err(|_| format!("{name} expects milliseconds, got `{text}`"));
+        let number = |name: &str, text: String| {
+            text.parse::<u64>()
+                .map_err(|_| format!("{name} expects milliseconds, got `{text}`"))
+        };
         match flag.as_str() {
             "-h" | "--help" => options.help = true,
             "-V" | "--version" => options.version = true,
@@ -108,11 +113,15 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--size" => options.size = parse_size(&value("--size")?)?,
             "--scale" => {
                 let text = value("--scale")?;
-                options.scale = text.parse::<f32>().map_err(|_| format!("--scale expects a number, got `{text}`"))?;
+                options.scale = text
+                    .parse::<f32>()
+                    .map_err(|_| format!("--scale expects a number, got `{text}`"))?;
             }
             "--fixture" => options.fixture = Some(value("--fixture")?.into()),
             "--screenshot" => options.screenshot = Some(value("--screenshot")?.into()),
-            "--exit-after-ms" => options.exit_after_ms = Some(number("--exit-after-ms", value("--exit-after-ms")?)?),
+            "--exit-after-ms" => {
+                options.exit_after_ms = Some(number("--exit-after-ms", value("--exit-after-ms")?)?)
+            }
             "--screenshot-after-ms" => {
                 let ms = number("--screenshot-after-ms", value("--screenshot-after-ms")?)?;
                 options.screenshot_after = Some((ms, value("--screenshot-after-ms")?.into()));
@@ -120,7 +129,10 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
             "--dump-state" => options.dump_state = Some(value("--dump-state")?.into()),
             "--control" => options.control = Some(value("--control")?.into()),
             "--probe" => options.probe = Some(value("--probe")?),
-            "--probe-timeout-ms" => options.probe_timeout_ms = number("--probe-timeout-ms", value("--probe-timeout-ms")?)?,
+            "--probe-timeout-ms" => {
+                options.probe_timeout_ms =
+                    number("--probe-timeout-ms", value("--probe-timeout-ms")?)?
+            }
             "--probe-answer" => options.probe_answer = Some(value("--probe-answer")?),
             "--gateway-url" => options.gateway_url = Some(value("--gateway-url")?),
             "--gateway-ticket" => options.gateway_ticket = Some(value("--gateway-ticket")?),
@@ -128,13 +140,19 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Options, String> 
         }
     }
     if options.screenshot.is_some() && options.fixture.is_none() {
-        return Err("--screenshot needs --fixture (use --screenshot-after-ms for a live window)".into());
+        return Err(
+            "--screenshot needs --fixture (use --screenshot-after-ms for a live window)".into(),
+        );
     }
     if options.gateway_url.is_none() {
-        options.gateway_url = std::env::var("HERMES_DESKTOP_GATEWAY_URL").ok().filter(|v| !v.is_empty());
+        options.gateway_url = std::env::var("HERMES_DESKTOP_GATEWAY_URL")
+            .ok()
+            .filter(|v| !v.is_empty());
     }
     if options.gateway_ticket.is_none() {
-        options.gateway_ticket = std::env::var("HERMES_DESKTOP_GATEWAY_TICKET").ok().filter(|v| !v.is_empty());
+        options.gateway_ticket = std::env::var("HERMES_DESKTOP_GATEWAY_TICKET")
+            .ok()
+            .filter(|v| !v.is_empty());
     }
     Ok(options)
 }

@@ -1,7 +1,9 @@
 //! `hermes-gateway-v1` wire shapes: JSON-RPC 2.0 framing and the translation of results
 //! and events into model types. Hand-written, tolerant of missing and unknown fields.
 
-use crate::model::{approval_from, clarify_from, Backend, GatewayEvent, Item, SessionRow, Snapshot, ToolStatus};
+use crate::model::{
+    approval_from, clarify_from, Backend, GatewayEvent, Item, SessionRow, Snapshot, ToolStatus,
+};
 use serde_json::{json, Value};
 
 pub const PROTOCOL: &str = "hermes-gateway-v1";
@@ -20,7 +22,9 @@ pub fn request(id: &str, method: &str, params: Value) -> String {
 pub fn response(id: &Value, result: Result<Value, (i64, String)>) -> String {
     match result {
         Ok(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-        Err((code, message)) => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+        Err((code, message)) => {
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+        }
     }
     .to_string()
 }
@@ -50,10 +54,17 @@ impl RpcError {
 /// One inbound frame, classified.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Incoming {
-    Response { id: String, result: Result<Value, RpcError> },
+    Response {
+        id: String,
+        result: Result<Value, RpcError>,
+    },
     Event(GatewayEvent),
     /// A server->client request; `id` must be echoed back verbatim.
-    ServerRequest { id: Value, method: String, params: Value },
+    ServerRequest {
+        id: Value,
+        method: String,
+        params: Value,
+    },
     Unknown,
 }
 
@@ -65,12 +76,16 @@ pub fn parse(text: &str) -> Incoming {
     let Ok(mut frame) = serde_json::from_str::<Value>(text) else {
         return Incoming::Unknown;
     };
-    let method = frame.get("method").and_then(Value::as_str).map(str::to_string);
+    let method = frame
+        .get("method")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     let id = frame.get("id").filter(|id| !id.is_null()).cloned();
     match (method, id) {
         (Some(method), None) if method == "event" => {
             let params = frame.get_mut("params").map(Value::take).unwrap_or_default();
-            serde_json::from_value(params).map_or(Incoming::Unknown, |event| Incoming::Event(prune(event)))
+            serde_json::from_value(params)
+                .map_or(Incoming::Unknown, |event| Incoming::Event(prune(event)))
         }
         (Some(method), Some(id)) => {
             let params = frame.get_mut("params").map(Value::take).unwrap_or_default();
@@ -82,14 +97,25 @@ pub fn parse(text: &str) -> Incoming {
                     let data = error.get("data").cloned().unwrap_or_default();
                     Err(RpcError {
                         code: error.get("code").and_then(Value::as_i64).unwrap_or(0),
-                        message: error.get("message").and_then(Value::as_str).unwrap_or("request failed").to_string(),
-                        reason: data.get("reason").and_then(Value::as_str).unwrap_or_default().to_string(),
+                        message: error
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .unwrap_or("request failed")
+                            .to_string(),
+                        reason: data
+                            .get("reason")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string(),
                         data,
                     })
                 }
                 _ => Ok(frame.get_mut("result").map(Value::take).unwrap_or_default()),
             };
-            Incoming::Response { id: id_text(&id), result }
+            Incoming::Response {
+                id: id_text(&id),
+                result,
+            }
         }
         _ => Incoming::Unknown,
     }
@@ -101,7 +127,13 @@ fn prune(mut event: GatewayEvent) -> GatewayEvent {
     match event.kind.as_str() {
         "session.info" => {
             let mut kept = serde_json::Map::new();
-            for key in ["running", "revision", "title", "model", "execution_generation"] {
+            for key in [
+                "running",
+                "revision",
+                "title",
+                "model",
+                "execution_generation",
+            ] {
                 if let Some(value) = event.payload.get(key) {
                     kept.insert(key.to_string(), value.clone());
                 }
@@ -115,7 +147,11 @@ fn prune(mut event: GatewayEvent) -> GatewayEvent {
 }
 
 fn text(value: &Value, key: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn number(value: &Value, key: &str) -> u64 {
@@ -124,12 +160,20 @@ fn number(value: &Value, key: &str) -> u64 {
 
 /// `runtime.describe` result (+ the attach endpoint) as footer facts.
 pub fn backend(describe: &Value, url: &str) -> Backend {
-    Backend { url: url.to_string(), profile_id: text(describe, "profile_id"), ..Backend::default() }
+    Backend {
+        url: url.to_string(),
+        profile_id: text(describe, "profile_id"),
+        ..Backend::default()
+    }
 }
 
 /// Rows of a `session.list` result (`scope` live or stored).
 pub fn session_rows(result: &Value) -> Vec<SessionRow> {
-    let rows = result.get("sessions").and_then(Value::as_array).cloned().unwrap_or_default();
+    let rows = result
+        .get("sessions")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     rows.iter()
         .filter_map(|row| {
             let session_id = match text(row, "session_id") {
@@ -171,9 +215,19 @@ fn content_text(content: &Value) -> String {
             .iter()
             .filter_map(|part| match part {
                 Value::String(text) => Some(text.clone()),
-                part => part.get("text").and_then(Value::as_str).map(str::to_string).or_else(|| {
-                    part.get("type").and_then(Value::as_str).map(|kind| if kind.contains("image") { "[image]".to_string() } else { format!("[{kind}]") })
-                }),
+                part => part
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .or_else(|| {
+                        part.get("type").and_then(Value::as_str).map(|kind| {
+                            if kind.contains("image") {
+                                "[image]".to_string()
+                            } else {
+                                format!("[{kind}]")
+                            }
+                        })
+                    }),
             })
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
@@ -190,8 +244,15 @@ fn items(rows: &[Value]) -> Vec<Item> {
             _ => row.get("content").map(content_text).unwrap_or_default(),
         };
         match row.get("role").and_then(Value::as_str).unwrap_or_default() {
-            "user" if !body.trim().is_empty() => out.push(Item::User { text: body, pending: false, input_id: String::new() }),
-            "assistant" if !body.trim().is_empty() => out.push(Item::Assistant { text: body, streaming: false }),
+            "user" if !body.trim().is_empty() => out.push(Item::User {
+                text: body,
+                pending: false,
+                input_id: String::new(),
+            }),
+            "assistant" if !body.trim().is_empty() => out.push(Item::Assistant {
+                text: body,
+                streaming: false,
+            }),
             "tool" => {
                 let name = match text(row, "name") {
                     name if name.is_empty() => text(row, "tool_name"),
@@ -223,8 +284,16 @@ pub fn snapshot(result: &Value) -> Snapshot {
         .cloned()
         .unwrap_or_default();
     let generation = number(result, "execution_generation");
-    let prompts = result.get("prompts").and_then(Value::as_array).cloned().unwrap_or_default();
-    let of_kind = |kind: &str| prompts.iter().find(|p| p.get("kind").and_then(Value::as_str) == Some(kind));
+    let prompts = result
+        .get("prompts")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let of_kind = |kind: &str| {
+        prompts
+            .iter()
+            .find(|p| p.get("kind").and_then(Value::as_str) == Some(kind))
+    };
     Snapshot {
         session_id: text(result, "session_id"),
         title: text(&info, "title"),
@@ -234,7 +303,10 @@ pub fn snapshot(result: &Value) -> Snapshot {
         execution_generation: generation,
         replay_epoch: text(result, "replay_epoch"),
         last_sequence: number(result, "last_sequence"),
-        running: result.get("running").and_then(Value::as_bool).unwrap_or(false),
+        running: result
+            .get("running")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
         items: items(&rows),
         approval: of_kind("approval").map(|p| approval_from(p, generation, None)),
         clarify: of_kind("clarify").map(|p| clarify_from(p, generation, None)),
@@ -243,16 +315,33 @@ pub fn snapshot(result: &Value) -> Snapshot {
 
 /// Hermes version from a snapshot's `info`, when the gateway reports one.
 pub fn version(result: &Value) -> String {
-    result.get("info").map(|info| text(info, "version")).unwrap_or_default()
+    result
+        .get("info")
+        .map(|info| text(info, "version"))
+        .unwrap_or_default()
 }
 
 /// Events of a `session.events.since` result; `None` when a fresh snapshot is required.
 pub fn replay(result: &Value) -> Option<Vec<GatewayEvent>> {
-    if result.get("snapshot_required").and_then(Value::as_bool).unwrap_or(false) {
+    if result
+        .get("snapshot_required")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
         return None;
     }
-    let frames = result.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
-    Some(frames.into_iter().filter_map(|frame| serde_json::from_value(frame).ok()).map(prune).collect())
+    let frames = result
+        .get("events")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    Some(
+        frames
+            .into_iter()
+            .filter_map(|frame| serde_json::from_value(frame).ok())
+            .map(prune)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -261,29 +350,57 @@ mod tests {
 
     #[test]
     fn frames_are_classified_by_method_and_id() {
-        let event = parse(r#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"s","payload":{"text":"hi"},"seq":7,"replay_epoch":"e","execution_generation":1,"future":true}}"#);
-        let Incoming::Event(event) = event else { panic!("event") };
-        assert_eq!((event.kind.as_str(), event.seq, event.execution_generation), ("message.delta", Some(7), Some(1)));
+        let event = parse(
+            r#"{"jsonrpc":"2.0","method":"event","params":{"type":"message.delta","session_id":"s","payload":{"text":"hi"},"seq":7,"replay_epoch":"e","execution_generation":1,"future":true}}"#,
+        );
+        let Incoming::Event(event) = event else {
+            panic!("event")
+        };
+        assert_eq!(
+            (event.kind.as_str(), event.seq, event.execution_generation),
+            ("message.delta", Some(7), Some(1))
+        );
 
         let ok = parse(r#"{"jsonrpc":"2.0","id":"c1","result":{"x":1}}"#);
-        assert_eq!(ok, Incoming::Response { id: "c1".into(), result: Ok(json!({"x":1})) });
+        assert_eq!(
+            ok,
+            Incoming::Response {
+                id: "c1".into(),
+                result: Ok(json!({"x":1}))
+            }
+        );
 
-        let Incoming::Response { result: Err(error), .. } =
-            parse(r#"{"jsonrpc":"2.0","id":"c2","error":{"code":4001,"message":"invalid_params","data":{"reason":"revision_conflict","revision":4}}}"#)
+        let Incoming::Response {
+            result: Err(error), ..
+        } = parse(
+            r#"{"jsonrpc":"2.0","id":"c2","error":{"code":4001,"message":"invalid_params","data":{"reason":"revision_conflict","revision":4}}}"#,
+        )
         else {
             panic!("error")
         };
-        assert_eq!((error.code, error.reason.as_str(), error.data["revision"].as_u64()), (4001, "revision_conflict", Some(4)));
+        assert_eq!(
+            (
+                error.code,
+                error.reason.as_str(),
+                error.data["revision"].as_u64()
+            ),
+            (4001, "revision_conflict", Some(4))
+        );
 
-        let request = parse(r#"{"jsonrpc":"2.0","id":"srv-1","method":"sudo","params":{"prompt":"Password"}}"#);
+        let request = parse(
+            r#"{"jsonrpc":"2.0","id":"srv-1","method":"sudo","params":{"prompt":"Password"}}"#,
+        );
         assert!(matches!(request, Incoming::ServerRequest { ref method, .. } if method == "sudo"));
         assert_eq!(parse("not json"), Incoming::Unknown);
     }
 
     #[test]
     fn unknown_methods_read_as_feature_unavailable() {
-        let Incoming::Response { result: Err(error), .. } =
-            parse(r#"{"jsonrpc":"2.0","id":"c3","error":{"code":-32601,"message":"unknown method: x"}}"#)
+        let Incoming::Response {
+            result: Err(error), ..
+        } = parse(
+            r#"{"jsonrpc":"2.0","id":"c3","error":{"code":-32601,"message":"unknown method: x"}}"#,
+        )
         else {
             panic!("error")
         };
@@ -305,8 +422,17 @@ mod tests {
         });
         let snapshot = snapshot(&result);
         assert_eq!(snapshot.items.len(), 3);
-        assert!(matches!(&snapshot.items[1], Item::Tool { name, status: ToolStatus::Done, .. } if name == "terminal"));
-        assert_eq!((snapshot.last_sequence, snapshot.model.as_str(), snapshot.title.as_str()), (29, "mock-model", ""));
+        assert!(
+            matches!(&snapshot.items[1], Item::Tool { name, status: ToolStatus::Done, .. } if name == "terminal")
+        );
+        assert_eq!(
+            (
+                snapshot.last_sequence,
+                snapshot.model.as_str(),
+                snapshot.title.as_str()
+            ),
+            (29, "mock-model", "")
+        );
         assert_eq!(snapshot.approval.expect("approval").prompt_id, "p1");
         assert_eq!(version(&result), "0.22.6");
     }
@@ -317,16 +443,35 @@ mod tests {
             {"role": "user", "content": [{"type": "text", "text": "look"}, {"type": "image_url"}]},
             {"role": "assistant", "content": ""}
         ]});
-        assert_eq!(snapshot(&result).items, vec![Item::User { text: "look\n[image]".into(), pending: false, input_id: String::new() }]);
+        assert_eq!(
+            snapshot(&result).items,
+            vec![Item::User {
+                text: "look\n[image]".into(),
+                pending: false,
+                input_id: String::new()
+            }]
+        );
     }
 
     #[test]
     fn live_and_stored_lists_merge_without_duplicates() {
-        let live = session_rows(&json!({"sessions": [{"session_id": "a", "title": "", "preview": "hello", "last_active_at": 5.0, "running": true}]}));
-        let stored = session_rows(&json!({"sessions": [{"id": "a"}, {"id": "b", "title": "Old", "started_at": 2.0}, {"title": "no id"}]}));
+        let live = session_rows(
+            &json!({"sessions": [{"session_id": "a", "title": "", "preview": "hello", "last_active_at": 5.0, "running": true}]}),
+        );
+        let stored = session_rows(
+            &json!({"sessions": [{"id": "a"}, {"id": "b", "title": "Old", "started_at": 2.0}, {"title": "no id"}]}),
+        );
         let rows = merge_rows(live, stored);
-        assert_eq!(rows.iter().map(|r| r.session_id.as_str()).collect::<Vec<_>>(), ["a", "b"]);
-        assert_eq!((rows[0].label(), rows[0].running, rows[1].last_active_at), ("hello", true, 2.0));
+        assert_eq!(
+            rows.iter()
+                .map(|r| r.session_id.as_str())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        assert_eq!(
+            (rows[0].label(), rows[0].running, rows[1].last_active_at),
+            ("hello", true, 2.0)
+        );
     }
 
     #[test]

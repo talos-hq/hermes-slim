@@ -21,7 +21,8 @@ fn line(value: &serde_json::Value) {
 }
 
 pub fn run(config: Config, mut state: AppState, probe: &Probe) -> Result<(), String> {
-    let link = gateway::start(config).map_err(|e| format!("could not start the gateway worker: {e}"))?;
+    let link =
+        gateway::start(config).map_err(|e| format!("could not start the gateway worker: {e}"))?;
     let started = Instant::now();
     let dispatch = |state: &mut AppState, action: Action| {
         for command in update(state, action) {
@@ -29,13 +30,22 @@ pub fn run(config: Config, mut state: AppState, probe: &Probe) -> Result<(), Str
             link.send(command);
         }
     };
-    state.connection = Connection::Connecting { detail: String::new() };
+    state.connection = Connection::Connecting {
+        detail: String::new(),
+    };
     link.send(Command::Connect);
     let (mut submitted, mut completed, mut answered) = (false, false, false);
     while !completed {
-        let left = probe.timeout.checked_sub(started.elapsed()).ok_or_else(|| {
-            format!("timed out after {} ms (connection: {:?})", probe.timeout.as_millis(), state.connection)
-        })?;
+        let left = probe
+            .timeout
+            .checked_sub(started.elapsed())
+            .ok_or_else(|| {
+                format!(
+                    "timed out after {} ms (connection: {:?})",
+                    probe.timeout.as_millis(),
+                    state.connection
+                )
+            })?;
         let action = match link.actions.recv_timeout(left) {
             Ok(action) => action,
             Err(_) => continue, // the deadline check above reports it
@@ -44,21 +54,32 @@ pub fn run(config: Config, mut state: AppState, probe: &Probe) -> Result<(), Str
         if let Action::ConnectFailed { message, detail } = &action {
             return Err(format!("{message}\n{detail}"));
         }
-        if let Action::SessionOpenFailed { message, .. } | Action::SubmitFailed { message, .. } = &action {
+        if let Action::SessionOpenFailed { message, .. } | Action::SubmitFailed { message, .. } =
+            &action
+        {
             return Err(message.clone());
         }
         let finished = matches!(&action, Action::Event { event } if event.kind == "message.complete" && Some(event.session_id.as_str()) == state.active_id());
         dispatch(&mut state, action);
         if state.connection.is_ready() && !submitted {
             submitted = true;
-            dispatch(&mut state, Action::ComposerEdited { text: probe.text.clone() });
+            dispatch(
+                &mut state,
+                Action::ComposerEdited {
+                    text: probe.text.clone(),
+                },
+            );
             dispatch(&mut state, Action::Submit);
         }
         if let (Some(answer), Some(session), false) = (&probe.answer, &state.active, answered) {
             let reply = if session.approval.is_some() {
-                Some(Action::ApprovalChoice { choice: answer.clone() })
+                Some(Action::ApprovalChoice {
+                    choice: answer.clone(),
+                })
             } else if session.clarify.is_some() {
-                Some(Action::ClarifyAnswer { answer: answer.clone() })
+                Some(Action::ClarifyAnswer {
+                    answer: answer.clone(),
+                })
             } else {
                 None
             };

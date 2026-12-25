@@ -326,29 +326,54 @@ pub struct GatewayEvent {
 }
 
 /// Everything that can change `AppState`: user intent and gateway results.
+// Actions are short-lived values moved once through a channel; boxing the snapshot
+// would only add an allocation per session open.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
     // ---- user intent ----
-    Navigate { page: Page },
+    Navigate {
+        page: Page,
+    },
     NewSession,
-    SelectSession { session_id: String },
-    ComposerEdited { text: String },
+    SelectSession {
+        session_id: String,
+    },
+    ComposerEdited {
+        text: String,
+    },
     Submit,
     Stop,
-    ApprovalChoice { choice: String },
-    ClarifyDraft { text: String },
-    ClarifyAnswer { answer: String },
+    ApprovalChoice {
+        choice: String,
+    },
+    ClarifyDraft {
+        text: String,
+    },
+    ClarifyAnswer {
+        answer: String,
+    },
     /// `value: None` cancels the prompt.
-    SecretAnswer { value: Option<String> },
+    SecretAnswer {
+        value: Option<String>,
+    },
     OpenSearch,
     CloseSearch,
-    FilterEdited { text: String },
-    BeginRename { session_id: String },
-    RenameEdited { title: String },
+    FilterEdited {
+        text: String,
+    },
+    BeginRename {
+        session_id: String,
+    },
+    RenameEdited {
+        title: String,
+    },
     CommitRename,
     CancelRename,
-    RequestDelete { session_id: String },
+    RequestDelete {
+        session_id: String,
+    },
     ConfirmDelete,
     CancelDelete,
     RetryConnect,
@@ -356,29 +381,77 @@ pub enum Action {
     DismissNotice,
     ScrolledUp,
     JumpToLatest,
-    Tick { now: f64 },
+    Tick {
+        now: f64,
+    },
 
     // ---- gateway results ----
-    Connecting { detail: String },
-    Connected { backend: Backend },
-    ConnectFailed { message: String, detail: String },
-    BackendVersion { version: String },
-    Disconnected { reason: String, attempt: u32 },
-    SessionsLoaded { sessions: Vec<SessionRow> },
-    SessionOpened { snapshot: Snapshot, created: bool },
-    SessionOpenFailed { session_id: String, message: String },
-    SubmitAccepted { input_id: String },
-    SubmitFailed { input_id: String, message: String },
-    Event { event: GatewayEvent },
+    Connecting {
+        detail: String,
+    },
+    Connected {
+        backend: Backend,
+    },
+    ConnectFailed {
+        message: String,
+        detail: String,
+    },
+    BackendVersion {
+        version: String,
+    },
+    Disconnected {
+        reason: String,
+        attempt: u32,
+    },
+    SessionsLoaded {
+        sessions: Vec<SessionRow>,
+    },
+    SessionOpened {
+        snapshot: Snapshot,
+        created: bool,
+    },
+    SessionOpenFailed {
+        session_id: String,
+        message: String,
+    },
+    SubmitAccepted {
+        input_id: String,
+    },
+    SubmitFailed {
+        input_id: String,
+        message: String,
+    },
+    Event {
+        event: GatewayEvent,
+    },
     /// Replayed events from `session.events.since`.
-    Replayed { session_id: String, events: Vec<GatewayEvent> },
+    Replayed {
+        session_id: String,
+        events: Vec<GatewayEvent>,
+    },
     /// Replay cannot cover the gap: take a fresh snapshot.
-    SnapshotRequired { session_id: String },
-    Mutated { session_id: String, operation: String, title: Option<String>, revision: Option<u64> },
+    SnapshotRequired {
+        session_id: String,
+    },
+    Mutated {
+        session_id: String,
+        operation: String,
+        title: Option<String>,
+        revision: Option<u64>,
+    },
     /// Any other failed RPC, already phrased for the user.
-    RpcFailed { context: String, message: String },
-    PromptSettled { prompt_id: String },
-    ServerRequest { request_id: String, method: String, params: Value },
+    RpcFailed {
+        context: String,
+        message: String,
+    },
+    PromptSettled {
+        prompt_id: String,
+    },
+    ServerRequest {
+        request_id: String,
+        method: String,
+        params: Value,
+    },
 }
 
 /// Side effects `update` asks the gateway worker for.
@@ -387,12 +460,33 @@ pub enum Action {
 pub enum Command {
     Connect,
     ListSessions,
-    CreateSession { request_id: String },
-    ResumeSession { session_id: String },
-    Submit { session_id: String, input_id: String, text: String },
-    Interrupt { session_id: String, execution_generation: u64 },
-    ApprovalRespond { session_id: String, execution_generation: u64, prompt_id: String, choice: String },
-    ClarifyRespond { session_id: String, execution_generation: u64, prompt_id: String, answer: String },
+    CreateSession {
+        request_id: String,
+    },
+    ResumeSession {
+        session_id: String,
+    },
+    Submit {
+        session_id: String,
+        input_id: String,
+        text: String,
+    },
+    Interrupt {
+        session_id: String,
+        execution_generation: u64,
+    },
+    ApprovalRespond {
+        session_id: String,
+        execution_generation: u64,
+        prompt_id: String,
+        choice: String,
+    },
+    ClarifyRespond {
+        session_id: String,
+        execution_generation: u64,
+        prompt_id: String,
+        answer: String,
+    },
     Mutate {
         session_id: String,
         request_id: String,
@@ -403,9 +497,16 @@ pub enum Command {
         operation: String,
         payload: Value,
     },
-    EventsSince { session_id: String, last_sequence: u64, replay_epoch: String },
+    EventsSince {
+        session_id: String,
+        last_sequence: u64,
+        replay_epoch: String,
+    },
     /// Answer a server->client request: `Ok(result)` or `Err((code, message))`.
-    RespondServerRequest { request_id: String, result: Result<Value, (i64, String)> },
+    RespondServerRequest {
+        request_id: String,
+        result: Result<Value, (i64, String)>,
+    },
 }
 
 impl AppState {
@@ -452,7 +553,10 @@ impl AppState {
     }
 
     fn notify(&mut self, text: impl Into<String>, error: bool) {
-        self.notice = Some(Notice { text: text.into(), error });
+        self.notice = Some(Notice {
+            text: text.into(),
+            error,
+        });
     }
 
     fn jump_to_end(&mut self) {
@@ -461,7 +565,9 @@ impl AppState {
     }
 
     fn row_mut(&mut self, session_id: &str) -> Option<&mut SessionRow> {
-        self.sessions.iter_mut().find(|row| row.session_id == session_id)
+        self.sessions
+            .iter_mut()
+            .find(|row| row.session_id == session_id)
     }
 }
 
@@ -482,8 +588,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
             state.rename = None;
             state.confirm_delete = None;
             if state.active_id() != Some(session_id.as_str()) {
-                let title = state.row_mut(&session_id).map(|row| row.label().to_string()).unwrap_or_default();
-                state.active = Some(ActiveSession { session_id: session_id.clone(), title, loading: true, ..ActiveSession::default() });
+                let title = state
+                    .row_mut(&session_id)
+                    .map(|row| row.label().to_string())
+                    .unwrap_or_default();
+                state.active = Some(ActiveSession {
+                    session_id: session_id.clone(),
+                    title,
+                    loading: true,
+                    ..ActiveSession::default()
+                });
                 state.pending_first_prompt = None;
                 out.push(Command::ResumeSession { session_id });
             }
@@ -562,7 +676,10 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
         }
         Action::FilterEdited { text } => state.session_filter = text,
         Action::BeginRename { session_id } => {
-            let title = state.row_mut(&session_id).map(|row| row.title.clone()).unwrap_or_default();
+            let title = state
+                .row_mut(&session_id)
+                .map(|row| row.title.clone())
+                .unwrap_or_default();
             let title = match state.active.as_ref().filter(|s| s.session_id == session_id) {
                 Some(active) if title.is_empty() => active.title.clone(),
                 _ => title,
@@ -580,8 +697,11 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
                 let title = draft.title.trim().to_string();
                 if !title.is_empty() {
                     let request_id = state.next_id();
-                    let expected_revision =
-                        state.active.as_ref().filter(|s| s.session_id == draft.session_id).map(|s| s.revision);
+                    let expected_revision = state
+                        .active
+                        .as_ref()
+                        .filter(|s| s.session_id == draft.session_id)
+                        .map(|s| s.revision);
                     out.push(Command::Mutate {
                         session_id: draft.session_id,
                         request_id,
@@ -601,9 +721,14 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
         Action::ConfirmDelete => {
             if let Some(session_id) = state.confirm_delete.take() {
                 let request_id = state.next_id();
-                let known = state.active.as_ref().filter(|s| s.session_id == session_id && !s.loading);
-                let (expected_revision, expected_generation) =
-                    (known.map(|s| s.revision), known.map(|s| s.execution_generation));
+                let known = state
+                    .active
+                    .as_ref()
+                    .filter(|s| s.session_id == session_id && !s.loading);
+                let (expected_revision, expected_generation) = (
+                    known.map(|s| s.revision),
+                    known.map(|s| s.execution_generation),
+                );
                 out.push(Command::Mutate {
                     session_id,
                     request_id,
@@ -616,8 +741,13 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
         }
         Action::CancelDelete => state.confirm_delete = None,
         Action::RetryConnect => {
-            if matches!(state.connection, Connection::Failed { .. } | Connection::Offline) {
-                state.connection = Connection::Connecting { detail: String::new() };
+            if matches!(
+                state.connection,
+                Connection::Failed { .. } | Connection::Offline
+            ) {
+                state.connection = Connection::Connecting {
+                    detail: String::new(),
+                };
                 out.push(Command::Connect);
             }
         }
@@ -649,9 +779,16 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
             state.sessions = sessions;
             state.sessions_loaded = true;
         }
-        Action::SessionOpened { snapshot, created } => session_opened(state, snapshot, created, &mut out),
-        Action::SessionOpenFailed { session_id, message } => {
-            if state.active_id() == Some(session_id.as_str()) || (session_id.is_empty() && state.pending_first_prompt.is_some()) {
+        Action::SessionOpened { snapshot, created } => {
+            session_opened(state, snapshot, created, &mut out)
+        }
+        Action::SessionOpenFailed {
+            session_id,
+            message,
+        } => {
+            if state.active_id() == Some(session_id.as_str())
+                || (session_id.is_empty() && state.pending_first_prompt.is_some())
+            {
                 if let Some(text) = state.pending_first_prompt.take() {
                     state.composer = text;
                 }
@@ -662,7 +799,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
         Action::SubmitAccepted { input_id } => {
             if let Some(session) = state.active.as_mut() {
                 for item in &mut session.items {
-                    if let Item::User { pending, input_id: id, .. } = item {
+                    if let Item::User {
+                        pending,
+                        input_id: id,
+                        ..
+                    } = item
+                    {
                         if *id == input_id {
                             *pending = false;
                         }
@@ -673,10 +815,9 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
         Action::SubmitFailed { input_id, message } => {
             if let Some(session) = state.active.as_mut() {
                 // The prompt never reached the agent: give the text back to the composer.
-                let failed = session
-                    .items
-                    .iter()
-                    .position(|item| matches!(item, Item::User { input_id: id, .. } if *id == input_id));
+                let failed = session.items.iter().position(
+                    |item| matches!(item, Item::User { input_id: id, .. } if *id == input_id),
+                );
                 if let Some(index) = failed {
                     if let Item::User { text, .. } = session.items.remove(index) {
                         if state.composer.trim().is_empty() {
@@ -700,7 +841,12 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
                 out.push(Command::ResumeSession { session_id });
             }
         }
-        Action::Mutated { session_id, operation, title, revision } => {
+        Action::Mutated {
+            session_id,
+            operation,
+            title,
+            revision,
+        } => {
             mutated(state, &session_id, &operation, title, revision);
         }
         Action::RpcFailed { context, message } => {
@@ -721,7 +867,11 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
                 settle_prompt(session, &prompt_id);
             }
         }
-        Action::ServerRequest { request_id, method, params } => {
+        Action::ServerRequest {
+            request_id,
+            method,
+            params,
+        } => {
             server_request(state, request_id, &method, &params, &mut out);
         }
     }
@@ -740,9 +890,17 @@ fn submit(state: &mut AppState, out: &mut Vec<Command>) {
         Some(session_id) => {
             let input_id = state.next_id();
             if let Some(session) = state.active.as_mut() {
-                session.items.push(Item::User { text: text.clone(), pending: true, input_id: input_id.clone() });
+                session.items.push(Item::User {
+                    text: text.clone(),
+                    pending: true,
+                    input_id: input_id.clone(),
+                });
             }
-            out.push(Command::Submit { session_id, input_id, text });
+            out.push(Command::Submit {
+                session_id,
+                input_id,
+                text,
+            });
         }
         None => {
             // Sessions are created lazily, by the first prompt (as the Electron app does).
@@ -768,7 +926,9 @@ fn connected(state: &mut AppState, backend: Backend, out: &mut Vec<Command>) {
             });
         } else {
             session.loading = true;
-            out.push(Command::ResumeSession { session_id: session.session_id.clone() });
+            out.push(Command::ResumeSession {
+                session_id: session.session_id.clone(),
+            });
         }
     }
 }
@@ -807,9 +967,21 @@ fn session_opened(state: &mut AppState, snapshot: Snapshot, created: bool, out: 
     if created {
         if let Some(text) = state.pending_first_prompt.take() {
             let input_id = state.next_id();
-            session.items.push(Item::User { text: text.clone(), pending: true, input_id: input_id.clone() });
-            out.push(Command::Submit { session_id: session.session_id.clone(), input_id, text: text.clone() });
-            if !state.sessions.iter().any(|row| row.session_id == session.session_id) {
+            session.items.push(Item::User {
+                text: text.clone(),
+                pending: true,
+                input_id: input_id.clone(),
+            });
+            out.push(Command::Submit {
+                session_id: session.session_id.clone(),
+                input_id,
+                text: text.clone(),
+            });
+            if !state
+                .sessions
+                .iter()
+                .any(|row| row.session_id == session.session_id)
+            {
                 state.sessions.push(SessionRow {
                     session_id: session.session_id.clone(),
                     preview: text,
@@ -823,7 +995,13 @@ fn session_opened(state: &mut AppState, snapshot: Snapshot, created: bool, out: 
     state.jump_to_end();
 }
 
-fn mutated(state: &mut AppState, session_id: &str, operation: &str, title: Option<String>, revision: Option<u64>) {
+fn mutated(
+    state: &mut AppState,
+    session_id: &str,
+    operation: &str,
+    title: Option<String>,
+    revision: Option<u64>,
+) {
     if operation == "delete" {
         state.sessions.retain(|row| row.session_id != session_id);
         if state.active_id() == Some(session_id) {
@@ -845,35 +1023,60 @@ fn mutated(state: &mut AppState, session_id: &str, operation: &str, title: Optio
 }
 
 fn settle_prompt(session: &mut ActiveSession, prompt_id: &str) {
-    if session.approval.as_ref().is_some_and(|p| p.prompt_id == prompt_id) {
+    if session
+        .approval
+        .as_ref()
+        .is_some_and(|p| p.prompt_id == prompt_id)
+    {
         session.approval = None;
     }
-    if session.clarify.as_ref().is_some_and(|p| p.prompt_id == prompt_id) {
+    if session
+        .clarify
+        .as_ref()
+        .is_some_and(|p| p.prompt_id == prompt_id)
+    {
         session.clarify = None;
     }
 }
 
 fn text_of(payload: &Value, key: &str) -> String {
-    payload.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    payload
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn strings_of(payload: &Value, key: &str) -> Vec<String> {
     payload
         .get(key)
         .and_then(Value::as_array)
-        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// Build the approval card from an `approval.request` payload (event or server request).
-pub fn approval_from(payload: &Value, generation: u64, request_id: Option<String>) -> ApprovalPrompt {
+pub fn approval_from(
+    payload: &Value,
+    generation: u64,
+    request_id: Option<String>,
+) -> ApprovalPrompt {
     let mut choices = strings_of(payload, "choices");
     if choices.is_empty() {
         choices = vec!["once".into(), "deny".into()];
     }
     ApprovalPrompt {
         prompt_id: text_of(payload, "prompt_id"),
-        execution_generation: payload.get("execution_generation").and_then(Value::as_u64).unwrap_or(generation),
+        execution_generation: payload
+            .get("execution_generation")
+            .and_then(Value::as_u64)
+            .unwrap_or(generation),
         command: text_of(payload, "command"),
         description: text_of(payload, "description"),
         choices,
@@ -885,7 +1088,10 @@ pub fn approval_from(payload: &Value, generation: u64, request_id: Option<String
 /// Build the clarify card from a `clarify.request` payload (event or server request).
 pub fn clarify_from(payload: &Value, generation: u64, request_id: Option<String>) -> ClarifyPrompt {
     // `clarify-batch-v1` gateways send `questions: [{question, choices}]`; older ones one question.
-    let first = payload.get("questions").and_then(Value::as_array).and_then(|q| q.first());
+    let first = payload
+        .get("questions")
+        .and_then(Value::as_array)
+        .and_then(|q| q.first());
     let source = first.unwrap_or(payload);
     let mut question = text_of(source, "question");
     if question.is_empty() {
@@ -893,7 +1099,10 @@ pub fn clarify_from(payload: &Value, generation: u64, request_id: Option<String>
     }
     ClarifyPrompt {
         prompt_id: text_of(payload, "prompt_id"),
-        execution_generation: payload.get("execution_generation").and_then(Value::as_u64).unwrap_or(generation),
+        execution_generation: payload
+            .get("execution_generation")
+            .and_then(Value::as_u64)
+            .unwrap_or(generation),
         question,
         choices: strings_of(source, "choices"),
         draft: String::new(),
@@ -902,7 +1111,13 @@ pub fn clarify_from(payload: &Value, generation: u64, request_id: Option<String>
     }
 }
 
-fn server_request(state: &mut AppState, request_id: String, method: &str, params: &Value, out: &mut Vec<Command>) {
+fn server_request(
+    state: &mut AppState,
+    request_id: String,
+    method: &str,
+    params: &Value,
+    out: &mut Vec<Command>,
+) {
     let unsupported = |out: &mut Vec<Command>, request_id: String| {
         out.push(Command::RespondServerRequest {
             request_id,
@@ -910,19 +1125,35 @@ fn server_request(state: &mut AppState, request_id: String, method: &str, params
         });
     };
     let target = text_of(params, "session_id");
-    let Some(session) = state.active.as_mut().filter(|s| target.is_empty() || s.session_id == target) else {
+    let Some(session) = state
+        .active
+        .as_mut()
+        .filter(|s| target.is_empty() || s.session_id == target)
+    else {
         return unsupported(out, request_id);
     };
     let generation = session.execution_generation;
     match method {
-        "approval" | "approval.request" => session.approval = Some(approval_from(params, generation, Some(request_id))),
-        "clarify" | "clarify.request" => session.clarify = Some(clarify_from(params, generation, Some(request_id))),
+        "approval" | "approval.request" => {
+            session.approval = Some(approval_from(params, generation, Some(request_id)))
+        }
+        "clarify" | "clarify.request" => {
+            session.clarify = Some(clarify_from(params, generation, Some(request_id)))
+        }
         "sudo" | "secret" => {
             let mut prompt = text_of(params, "prompt");
             if prompt.is_empty() {
-                prompt = if method == "sudo" { "Password for sudo".into() } else { "Enter the secret".into() };
+                prompt = if method == "sudo" {
+                    "Password for sudo".into()
+                } else {
+                    "Enter the secret".into()
+                };
             }
-            session.secret = Some(SecretPrompt { request_id, method: method.into(), prompt });
+            session.secret = Some(SecretPrompt {
+                request_id,
+                method: method.into(),
+                prompt,
+            });
         }
         _ => unsupported(out, request_id),
     }
@@ -935,17 +1166,26 @@ fn end_segment(session: &mut ActiveSession) {
             *streaming = false;
         }
     }
-    session.items.retain(|item| !matches!(item, Item::Assistant { text, .. } if text.trim().is_empty()));
+    session
+        .items
+        .retain(|item| !matches!(item, Item::Assistant { text, .. } if text.trim().is_empty()));
 }
 
 fn append_text(session: &mut ActiveSession, delta: &str) {
     if delta.is_empty() {
         return;
     }
-    if let Some(Item::Assistant { text, streaming: true }) = session.items.last_mut() {
+    if let Some(Item::Assistant {
+        text,
+        streaming: true,
+    }) = session.items.last_mut()
+    {
         text.push_str(delta);
     } else {
-        session.items.push(Item::Assistant { text: delta.to_string(), streaming: true });
+        session.items.push(Item::Assistant {
+            text: delta.to_string(),
+            streaming: true,
+        });
     }
 }
 
@@ -974,11 +1214,24 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             id if id.is_empty() => event.session_id.clone(),
             id => id,
         };
-        let title = payload.get("title").and_then(Value::as_str).map(str::to_string);
+        let title = payload
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let operation = text_of(payload, "operation");
-        mutated(state, &session_id, &operation, title, payload.get("revision").and_then(Value::as_u64));
+        mutated(
+            state,
+            &session_id,
+            &operation,
+            title,
+            payload.get("revision").and_then(Value::as_u64),
+        );
     }
-    let Some(session) = state.active.as_mut().filter(|s| s.session_id == event.session_id) else {
+    let Some(session) = state
+        .active
+        .as_mut()
+        .filter(|s| s.session_id == event.session_id)
+    else {
         if matches!(event.kind.as_str(), "message.start" | "message.complete") {
             if let Some(row) = state.row_mut(&event.session_id) {
                 row.running = event.kind == "message.start";
@@ -987,7 +1240,10 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
         return;
     };
     if let Some(seq) = event.seq {
-        let same_epoch = event.replay_epoch.as_deref().is_none_or(|epoch| epoch == session.replay_epoch);
+        let same_epoch = event
+            .replay_epoch
+            .as_deref()
+            .is_none_or(|epoch| epoch == session.replay_epoch);
         if same_epoch && seq <= session.last_seq {
             return; // already applied (a replay overlapping live delivery)
         }
@@ -1015,7 +1271,10 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             end_segment(session);
             let text = text_of(payload, "text");
             if !text.trim().is_empty() {
-                session.items.push(Item::Assistant { text, streaming: false });
+                session.items.push(Item::Assistant {
+                    text,
+                    streaming: false,
+                });
             }
         }
         "thinking.delta" | "reasoning.delta" => {
@@ -1036,27 +1295,55 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
         }
         "tool.start" => {
             end_segment(session);
-            let (id, name, context) = (text_of(payload, "tool_id"), text_of(payload, "name"), text_of(payload, "context"));
+            let (id, name, context) = (
+                text_of(payload, "tool_id"),
+                text_of(payload, "name"),
+                text_of(payload, "context"),
+            );
             let placeholder = session.items.iter_mut().rev().find(|item| {
                 matches!(item, Item::Tool { tool_id, name: n, status: ToolStatus::Generating, .. } if tool_id.is_empty() && *n == name)
             });
             match placeholder {
-                Some(Item::Tool { tool_id, context: c, status, .. }) => {
+                Some(Item::Tool {
+                    tool_id,
+                    context: c,
+                    status,
+                    ..
+                }) => {
                     *tool_id = id;
                     *c = context;
                     *status = ToolStatus::Running;
                 }
-                _ => session.items.push(Item::Tool { tool_id: id, name, context, status: ToolStatus::Running, duration_s: None }),
+                _ => session.items.push(Item::Tool {
+                    tool_id: id,
+                    name,
+                    context,
+                    status: ToolStatus::Running,
+                    duration_s: None,
+                }),
             }
         }
         "tool.complete" => {
             let id = text_of(payload, "tool_id");
-            let failed = payload.get("is_error").and_then(Value::as_bool).unwrap_or(false);
-            let done = if failed { ToolStatus::Failed } else { ToolStatus::Done };
+            let failed = payload
+                .get("is_error")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let done = if failed {
+                ToolStatus::Failed
+            } else {
+                ToolStatus::Done
+            };
             let duration = payload.get("duration_s").and_then(Value::as_f64);
-            let found = session.items.iter_mut().rev().find(|item| matches!(item, Item::Tool { tool_id, .. } if *tool_id == id));
+            let found = session
+                .items
+                .iter_mut()
+                .rev()
+                .find(|item| matches!(item, Item::Tool { tool_id, .. } if *tool_id == id));
             match found {
-                Some(Item::Tool { status, duration_s, .. }) => {
+                Some(Item::Tool {
+                    status, duration_s, ..
+                }) => {
                     *status = done;
                     *duration_s = duration;
                 }
@@ -1073,9 +1360,15 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             let text = text_of(payload, "text");
             match session.items.last_mut() {
                 // The final text is authoritative for the open segment.
-                Some(Item::Assistant { text: shown, streaming: true }) if !text.is_empty() => *shown = text,
+                Some(Item::Assistant {
+                    text: shown,
+                    streaming: true,
+                }) if !text.is_empty() => *shown = text,
                 Some(Item::Assistant { .. }) => {}
-                _ if !text.trim().is_empty() => session.items.push(Item::Assistant { text, streaming: false }),
+                _ if !text.trim().is_empty() => session.items.push(Item::Assistant {
+                    text,
+                    streaming: false,
+                }),
                 _ => {}
             }
             finish_turn(session);
@@ -1083,21 +1376,34 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             session.clarify = None;
             let error = match payload.get("error") {
                 Some(Value::String(message)) => message.clone(),
-                Some(Value::Object(map)) => map.get("message").and_then(Value::as_str).unwrap_or("the turn failed").to_string(),
+                Some(Value::Object(map)) => map
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .unwrap_or("the turn failed")
+                    .to_string(),
                 _ => String::new(),
             };
             let status = text_of(payload, "status");
             if !error.is_empty() {
-                session.items.push(Item::Notice { text: error, error: true });
+                session.items.push(Item::Notice {
+                    text: error,
+                    error: true,
+                });
             } else if status == "interrupted" || status == "cancelled" {
-                session.items.push(Item::Notice { text: "Stopped.".into(), error: false });
+                session.items.push(Item::Notice {
+                    text: "Stopped.".into(),
+                    error: false,
+                });
             }
             jump = true;
         }
         "error" => {
             let message = text_of(payload, "message");
             if !message.is_empty() {
-                session.items.push(Item::Notice { text: message, error: true });
+                session.items.push(Item::Notice {
+                    text: message,
+                    error: true,
+                });
             }
         }
         "approval.request" => {
@@ -1108,7 +1414,9 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             session.clarify = Some(clarify_from(payload, session.execution_generation, None));
             jump = true;
         }
-        "approval.settled" | "clarify.settled" => settle_prompt(session, &text_of(payload, "prompt_id")),
+        "approval.settled" | "clarify.settled" => {
+            settle_prompt(session, &text_of(payload, "prompt_id"))
+        }
         "session.info" => {
             if let Some(running) = payload.get("running").and_then(Value::as_bool) {
                 if session.running && !running {
@@ -1119,22 +1427,40 @@ fn apply_event(state: &mut AppState, event: GatewayEvent, out: &mut Vec<Command>
             if let Some(revision) = payload.get("revision").and_then(Value::as_u64) {
                 session.revision = session.revision.max(revision);
             }
-            if let Some(title) = payload.get("title").and_then(Value::as_str).filter(|t| !t.is_empty()) {
+            if let Some(title) = payload
+                .get("title")
+                .and_then(Value::as_str)
+                .filter(|t| !t.is_empty())
+            {
                 session.title = title.to_string();
             }
-            if let Some(model) = payload.get("model").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+            if let Some(model) = payload
+                .get("model")
+                .and_then(Value::as_str)
+                .filter(|m| !m.is_empty())
+            {
                 session.model = model.to_string();
             }
         }
         "session.usage" => {
             let usage = payload.get("usage").unwrap_or(&Value::Null);
             let read = |key: &str| usage.get(key).and_then(Value::as_u64).unwrap_or(0);
-            session.usage = Usage { total_tokens: read("total"), context_used: read("context_used"), context_max: read("context_max") };
+            session.usage = Usage {
+                total_tokens: read("total"),
+                context_used: read("context_used"),
+                context_max: read("context_max"),
+            };
         }
-        "session.replay_gap" => out.push(Command::ResumeSession { session_id: session.session_id.clone() }),
+        "session.replay_gap" => out.push(Command::ResumeSession {
+            session_id: session.session_id.clone(),
+        }),
         _ => {}
     }
-    let (session_id, title, running) = (session.session_id.clone(), session.title.clone(), session.running);
+    let (session_id, title, running) = (
+        session.session_id.clone(),
+        session.title.clone(),
+        session.running,
+    );
     if let Some(row) = state.row_mut(&session_id) {
         row.running = running;
         if !title.is_empty() {

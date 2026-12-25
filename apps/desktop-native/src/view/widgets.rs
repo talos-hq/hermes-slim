@@ -21,7 +21,12 @@ pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
             high = mid - 1;
         }
     }
-    chars[..low].iter().collect::<String>().trim_end().to_string() + "…"
+    chars[..low]
+        .iter()
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+        + "…"
 }
 
 /// Width a plain `Frame::button` takes for `text`.

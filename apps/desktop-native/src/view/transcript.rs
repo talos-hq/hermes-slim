@@ -20,6 +20,24 @@ pub enum Block {
 }
 
 /// Split assistant text into paragraphs, headings and fenced code blocks.
+/// Markdown the facade cannot style, reduced to readable plain text: list markers
+/// become bullets and emphasis markers are dropped.
+pub fn plain(text: &str) -> String {
+    let lines = text.lines().map(|line| {
+        let body = line.trim_start();
+        let indent = &line[..line.len() - body.len()];
+        match body.strip_prefix("- ").or_else(|| body.strip_prefix("* ")) {
+            Some(item) => format!("{indent}  •  {item}"),
+            None => line.to_string(),
+        }
+    });
+    lines
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("**", "")
+        .replace("__", "")
+}
+
 pub fn blocks(text: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut paragraph: Vec<&str> = Vec::new();
@@ -45,7 +63,9 @@ pub fn blocks(text: &str) -> Vec<Block> {
             (None, false) if line.trim().is_empty() => flush(&mut paragraph, &mut out),
             (None, false) if line.starts_with('#') => {
                 flush(&mut paragraph, &mut out);
-                out.push(Block::Heading(line.trim_start_matches('#').trim().to_string()));
+                out.push(Block::Heading(
+                    line.trim_start_matches('#').trim().to_string(),
+                ));
             }
             (None, false) => paragraph.push(line),
         }
@@ -81,7 +101,13 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                 });
             }
             Item::Assistant { text, .. } => assistant(f, text),
-            Item::Tool { name, context, status, duration_s, .. } => {
+            Item::Tool {
+                name,
+                context,
+                status,
+                duration_s,
+                ..
+            } => {
                 f.card(|f| {
                     let (role, verb) = match status {
                         ToolStatus::Generating => (TextRole::Accent, "preparing"),
@@ -89,7 +115,9 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                         ToolStatus::Done => (TextRole::Success, "done"),
                         ToolStatus::Failed => (TextRole::Danger, "failed"),
                     };
-                    let took = duration_s.map(|s| format!(" · {s:.1}s")).unwrap_or_default();
+                    let took = duration_s
+                        .map(|s| format!(" · {s:.1}s"))
+                        .unwrap_or_default();
                     f.horizontal(|f| {
                         f.status(name, role);
                         f.styled_label(&format!("{verb}{took}"), theme::muted_small(state.theme));
@@ -100,7 +128,14 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                 });
             }
             Item::Notice { text, error } => {
-                f.status(text, if *error { TextRole::Danger } else { TextRole::Secondary });
+                f.status(
+                    text,
+                    if *error {
+                        TextRole::Danger
+                    } else {
+                        TextRole::Secondary
+                    },
+                );
             }
         }
     }
@@ -125,7 +160,7 @@ fn assistant(f: &mut Frame<'_>, text: &str) {
         f.vertical(|f| {
             for block in blocks(text) {
                 match block {
-                    Block::Paragraph(text) => f.label(&text),
+                    Block::Paragraph(text) => f.label(&plain(&text)),
                     Block::Heading(text) => f.styled_label(&text, theme::strong()),
                     Block::Code(code) => f.code_box(&code),
                 }

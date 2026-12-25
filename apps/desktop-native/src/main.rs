@@ -56,19 +56,34 @@ fn run(options: cli::Options) -> Result<(), Box<dyn Error>> {
         let window = window(&options, &state);
         if let Some(out) = &options.screenshot {
             let mut app = app::App::offline(state, false);
-            let snapshot = gfx::snapshot_with(&window, &SnapshotOptions::new().scale_factor(options.scale), &mut app)?;
+            let snapshot = gfx::snapshot_with(
+                &window,
+                &SnapshotOptions::new().scale_factor(options.scale),
+                &mut app,
+            )?;
             shot::write_png(out, snapshot.width(), snapshot.height(), snapshot.rgba())?;
             app.write_dump(&hooks);
-            println!("rendered {} {}x{}", out.display(), snapshot.width(), snapshot.height());
+            println!(
+                "rendered {} {}x{}",
+                out.display(),
+                snapshot.width(),
+                snapshot.height()
+            );
             return Ok(());
         }
-        return Ok(gfx::run(window, app::App::offline(state, true).with_hooks(hooks))?);
+        gateway::watch_signals()?;
+        return Ok(gfx::run(
+            window,
+            app::App::offline(state, true).with_hooks(hooks),
+        )?);
     }
     let state = AppState {
         theme: theme_override.unwrap_or_default(),
         profile: options.profile.clone().unwrap_or_default(),
         id_seed: seed(),
-        connection: Connection::Connecting { detail: String::new() },
+        connection: Connection::Connecting {
+            detail: String::new(),
+        },
         ..AppState::default()
     };
     let config = gateway::Config {
@@ -84,11 +99,14 @@ fn run(options: cli::Options) -> Result<(), Box<dyn Error>> {
         };
         return Ok(probe::run(config, state, &probe)?);
     }
+    gateway::watch_signals()?;
     let link = gateway::start(config)?;
     link.send(model::Command::Connect);
     let window = window(&options, &state);
     let mut app = app::App::live(state, link, hooks);
-    app.dispatch(Action::Connecting { detail: "Attaching to the local gateway…".into() });
+    app.dispatch(Action::Connecting {
+        detail: "Attaching to the local gateway…".into(),
+    });
     Ok(gfx::run(window, app)?)
 }
 

@@ -34,7 +34,14 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     }
     if let Some(notice) = &state.notice {
         f.horizontal(|f| {
-            f.status(&notice.text, if notice.error { TextRole::Danger } else { TextRole::Secondary });
+            f.status(
+                &notice.text,
+                if notice.error {
+                    TextRole::Danger
+                } else {
+                    TextRole::Secondary
+                },
+            );
             if f.button("Dismiss") {
                 ctx.emit(Action::DismissNotice);
             }

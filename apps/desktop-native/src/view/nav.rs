@@ -9,9 +9,16 @@ use crate::theme;
 use kernal_api::gfx::Frame;
 
 pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    let top: Vec<_> = PAGES.iter().filter(|def| def.placement == Placement::TopBar).collect();
+    let top: Vec<_> = PAGES
+        .iter()
+        .filter(|def| def.placement == Placement::TopBar)
+        .collect();
     f.horizontal(|f| {
-        let nav_w: f32 = top.iter().map(|def| button_width(f, def.label) + theme::SPACING).sum::<f32>() + 8.0;
+        let nav_w: f32 = top
+            .iter()
+            .map(|def| button_width(f, def.label) + theme::SPACING)
+            .sum::<f32>()
+            + 8.0;
         let title_w = (f.available_width() - nav_w - 260.0).max(80.0);
         left(f, state, ctx, title_w);
         push_right(f, nav_w);
@@ -22,7 +29,12 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 continue;
             }
             let x = ctx.right_edge() - f.available_width();
-            let rect = [x, super::PANEL_MARGIN, button_width(f, def.label), super::ROW_H];
+            let rect = [
+                x,
+                super::PANEL_MARGIN,
+                button_width(f, def.label),
+                super::ROW_H,
+            ];
             ctx.hit(format!("nav.{}", super::pages::slug(def.page)), rect);
             if f.button(def.label) {
                 ctx.emit(Action::Navigate { page: def.page });
@@ -34,7 +46,12 @@ pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 
 fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
     if state.page != Page::Chat {
-        let rect = [ctx.right_edge() - f.available_width(), super::PANEL_MARGIN, button_width(f, "< Chat"), super::ROW_H];
+        let rect = [
+            ctx.right_edge() - f.available_width(),
+            super::PANEL_MARGIN,
+            button_width(f, "< Chat"),
+            super::ROW_H,
+        ];
         ctx.hit("nav.chat", rect);
         if f.button("< Chat") {
             ctx.emit(Action::Navigate { page: Page::Chat });
@@ -47,7 +64,10 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         return;
     };
     let id = &session.session_id;
-    let renaming = state.rename.as_ref().filter(|draft| draft.session_id == *id);
+    let renaming = state
+        .rename
+        .as_ref()
+        .filter(|draft| draft.session_id == *id);
     if let Some(draft) = renaming {
         if ctx.focus_owner != FocusOwner::Rename {
             f.clear_keyboard_focus();
@@ -70,7 +90,10 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         ctx.focus_owner = FocusOwner::Composer;
     }
     if state.confirm_delete.as_deref() == Some(id.as_str()) {
-        f.styled_label("Delete this session and its history?", theme::destructive(state.theme));
+        f.styled_label(
+            "Delete this session and its history?",
+            theme::destructive(state.theme),
+        );
         if f.button("Delete") {
             ctx.emit(Action::ConfirmDelete);
         }
@@ -79,7 +102,11 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         }
         return;
     }
-    let title = if session.title.trim().is_empty() { "Untitled session" } else { session.title.trim() };
+    let title = if session.title.trim().is_empty() {
+        "Untitled session"
+    } else {
+        session.title.trim()
+    };
     let shown = fit(f, &title.to_uppercase(), theme::TEXT_SIZE, title_w);
     f.styled_label(&shown, theme::strong());
     if session.running {
@@ -87,10 +114,14 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
     }
     if !session.loading {
         if f.button("Rename") {
-            ctx.emit(Action::BeginRename { session_id: id.clone() });
+            ctx.emit(Action::BeginRename {
+                session_id: id.clone(),
+            });
         }
         if f.button("Delete") {
-            ctx.emit(Action::RequestDelete { session_id: id.clone() });
+            ctx.emit(Action::RequestDelete {
+                session_id: id.clone(),
+            });
         }
     }
 }

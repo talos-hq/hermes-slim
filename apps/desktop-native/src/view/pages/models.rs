@@ -6,5 +6,11 @@ use crate::view::ViewCtx;
 use kernal_api::gfx::Frame;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    stub(f, state, ctx, "Models", "Providers, the default model and per-task auxiliary models.");
+    stub(
+        f,
+        state,
+        ctx,
+        "Models",
+        "Providers, the default model and per-task auxiliary models.",
+    );
 }

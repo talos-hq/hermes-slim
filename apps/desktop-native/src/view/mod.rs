@@ -105,7 +105,8 @@ impl ViewCtx {
     /// Record where a clickable widget is, for `--dump-state`. The facade reports no
     /// widget rects, so these are derived from the layout's known geometry.
     pub fn hit(&mut self, id: impl Into<String>, rect: [f32; 4]) {
-        self.hits.insert(id.into(), rect.map(|v| (v * 2.0).round() / 2.0));
+        self.hits
+            .insert(id.into(), rect.map(|v| (v * 2.0).round() / 2.0));
     }
 
     /// Right edge of the window's content area.

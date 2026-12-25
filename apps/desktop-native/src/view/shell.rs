@@ -17,7 +17,10 @@ const FOOTER_H: f32 = 20.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let (width, height) = (f.available_width(), f.available_height());
-    ctx.window = (width + 2.0 * super::PANEL_MARGIN, height + 2.0 * super::PANEL_MARGIN);
+    ctx.window = (
+        width + 2.0 * super::PANEL_MARGIN,
+        height + 2.0 * super::PANEL_MARGIN,
+    );
     ctx.body_h = (height - FOOTER_H - theme::SPACING).max(120.0);
     ctx.main_w = (width - theme::SIDEBAR_WIDTH).max(200.0);
     let before = f.available_height();
@@ -54,7 +57,10 @@ fn footer(f: &mut Frame<'_>, state: &AppState) {
             Connection::Ready => f.status("Backend ready", TextRole::Success),
             Connection::Offline => f.status("Offline", TextRole::Secondary),
             Connection::Connecting { .. } => f.status("Connecting…", TextRole::Accent),
-            Connection::Reconnecting { attempt, .. } => f.status(&format!("Reconnecting… (attempt {attempt})"), TextRole::Warning),
+            Connection::Reconnecting { attempt, .. } => f.status(
+                &format!("Reconnecting… (attempt {attempt})"),
+                TextRole::Warning,
+            ),
             Connection::Failed { .. } => f.status("Backend unavailable", TextRole::Danger),
         }
         let backend = &state.backend;
@@ -66,7 +72,13 @@ fn footer(f: &mut Frame<'_>, state: &AppState) {
         }
         if let Some(session) = state.active.as_ref().filter(|s| s.usage.context_max > 0) {
             f.styled_label("·", muted);
-            f.styled_label(&format!("context {} / {}", session.usage.context_used, session.usage.context_max), muted);
+            f.styled_label(
+                &format!(
+                    "context {} / {}",
+                    session.usage.context_used, session.usage.context_max
+                ),
+                muted,
+            );
         }
         let mut tail = String::new();
         if !state.profile.is_empty() {

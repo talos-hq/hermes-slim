@@ -30,7 +30,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, height: f3
         Connection::Offline => {
             f.card(|f| {
                 f.heading("Not connected");
-                f.styled_label("No Hermes gateway is attached to this window.", theme::muted(state.theme));
+                f.styled_label(
+                    "No Hermes gateway is attached to this window.",
+                    theme::muted(state.theme),
+                );
                 if f.primary_button("Connect") {
                     ctx.emit(Action::RetryConnect);
                 }
@@ -45,7 +48,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, height: f3
             f.card(|f| {
                 f.heading("Starting Hermes");
                 f.status(detail, TextRole::Accent);
-                f.styled_label("The first start can take a few seconds while the gateway boots.", theme::muted(state.theme));
+                f.styled_label(
+                    "The first start can take a few seconds while the gateway boots.",
+                    theme::muted(state.theme),
+                );
             });
         }
     }

@@ -41,19 +41,27 @@ pub struct AttachError {
 
 impl AttachError {
     fn new(message: impl Into<String>, detail: impl Into<String>) -> Self {
-        Self { message: message.into(), detail: detail.into() }
+        Self {
+            message: message.into(),
+            detail: detail.into(),
+        }
     }
 }
 
 fn env(name: &str) -> Option<String> {
-    std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+    std::env::var(name)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
 }
 
 /// The program and leading arguments that run the Hermes CLI.
 pub fn hermes_command() -> (String, Vec<String>) {
     match env("HERMES_DESKTOP_PYTHON") {
         Some(python) => (python, vec!["-m".into(), "hermes_cli.main".into()]),
-        None => (env("HERMES_DESKTOP_HERMES").unwrap_or_else(|| "hermes".into()), Vec::new()),
+        None => (
+            env("HERMES_DESKTOP_HERMES").unwrap_or_else(|| "hermes".into()),
+            Vec::new(),
+        ),
     }
 }
 
@@ -69,7 +77,12 @@ pub fn attach_args(profile: Option<&str>, recover: bool) -> Vec<String> {
 
 /// The last stdout line that parses as a JSON object.
 pub fn parse_grant(stdout: &str) -> Option<Grant> {
-    stdout.lines().rev().map(str::trim).filter(|line| line.starts_with('{')).find_map(|line| serde_json::from_str(line).ok())
+    stdout
+        .lines()
+        .rev()
+        .map(str::trim)
+        .filter(|line| line.starts_with('{'))
+        .find_map(|line| serde_json::from_str(line).ok())
 }
 
 fn tail(text: &str, lines: usize) -> String {
@@ -95,7 +108,11 @@ pub fn attach(config: &Config, recover: bool) -> Result<Grant, AttachError> {
     args.extend(attach_args(config.profile.as_deref(), recover));
     let shown = format!("{program} {}", args.join(" "));
     let mut command = Command::new(&program);
-    command.args(&args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(cwd) = env("HERMES_DESKTOP_CWD") {
         command.current_dir(cwd);
     }
@@ -113,29 +130,54 @@ pub fn attach(config: &Config, recover: bool) -> Result<Grant, AttachError> {
             Ok(None) if started.elapsed() > DEADLINE => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(AttachError::new(format!("`{shown}` did not answer within {} s", DEADLINE.as_secs()), ""));
+                return Err(AttachError::new(
+                    format!("`{shown}` did not answer within {} s", DEADLINE.as_secs()),
+                    "",
+                ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(40)),
-            Err(error) => return Err(AttachError::new(format!("Could not wait for `{shown}`: {error}"), "")),
+            Err(error) => {
+                return Err(AttachError::new(
+                    format!("Could not wait for `{shown}`: {error}"),
+                    "",
+                ))
+            }
         }
     };
-    let (stdout, stderr) = (stdout.join().unwrap_or_default(), stderr.join().unwrap_or_default());
+    let (stdout, stderr) = (
+        stdout.join().unwrap_or_default(),
+        stderr.join().unwrap_or_default(),
+    );
     let grant = parse_grant(&stdout);
     if !status.success() {
         let (message, detail) = match &grant {
             Some(grant) => (
-                grant.message.clone().or(grant.reason_code.clone()).unwrap_or_default(),
+                grant
+                    .message
+                    .clone()
+                    .or(grant.reason_code.clone())
+                    .unwrap_or_default(),
                 grant.detail.clone().unwrap_or_default(),
             ),
             None => (String::new(), tail(&stderr, 12)),
         };
         let headline = message.lines().next().unwrap_or_default();
-        let detail = if detail.trim().is_empty() { tail(&message, 12) } else { tail(&detail, 12) };
-        return Err(AttachError::new(format!("`{shown}` exited with {status}. {headline}"), detail));
+        let detail = if detail.trim().is_empty() {
+            tail(&message, 12)
+        } else {
+            tail(&detail, 12)
+        };
+        return Err(AttachError::new(
+            format!("`{shown}` exited with {status}. {headline}"),
+            detail,
+        ));
     }
     match grant {
         Some(grant) if grant.url.is_some() && grant.ticket.is_some() => Ok(grant),
-        _ => Err(AttachError::new(format!("`{shown}` printed no connection grant"), tail(&stdout, 6))),
+        _ => Err(AttachError::new(
+            format!("`{shown}` printed no connection grant"),
+            tail(&stdout, 6),
+        )),
     }
 }
 
@@ -154,7 +196,20 @@ mod tests {
 
     #[test]
     fn start_and_recover_are_exclusive_and_profile_leads() {
-        assert_eq!(attach_args(None, false), ["gateway", "attach", "--json", "--start"]);
-        assert_eq!(attach_args(Some("work"), true), ["--profile", "work", "gateway", "attach", "--json", "--recover"]);
+        assert_eq!(
+            attach_args(None, false),
+            ["gateway", "attach", "--json", "--start"]
+        );
+        assert_eq!(
+            attach_args(Some("work"), true),
+            [
+                "--profile",
+                "work",
+                "gateway",
+                "attach",
+                "--json",
+                "--recover"
+            ]
+        );
     }
 }

@@ -6,5 +6,11 @@ use crate::view::ViewCtx;
 use kernal_api::gfx::Frame;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    stub(f, state, ctx, "Scheduled jobs", "Cron jobs: schedules, last runs and outputs.");
+    stub(
+        f,
+        state,
+        ctx,
+        "Scheduled jobs",
+        "Cron jobs: schedules, last runs and outputs.",
+    );
 }

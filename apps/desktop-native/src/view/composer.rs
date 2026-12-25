@@ -17,7 +17,11 @@ pub fn strip_inserted_newline(old: &str, new: &str) -> Option<String> {
     if new.len() != old.len() + 1 {
         return None;
     }
-    let prefix = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+    let prefix = old
+        .bytes()
+        .zip(new.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
     (new.as_bytes().get(prefix) == Some(&b'\n') && old[prefix..] == new[prefix + 1..])
         .then(|| format!("{}{}", &new[..prefix], &new[prefix + 1..]))
 }
@@ -58,13 +62,23 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         let button_top = ctx.body_bottom() - super::CARD_PAD.1 - super::BIG_BUTTON_H;
         let area_h = area_height(rows);
         if ready {
-            ctx.hit("composer.input", [inner_left, button_top - theme::SPACING - area_h, inner_right - inner_left, area_h]);
+            ctx.hit(
+                "composer.input",
+                [
+                    inner_left,
+                    button_top - theme::SPACING - area_h,
+                    inner_right - inner_left,
+                    area_h,
+                ],
+            );
         }
         let button = [inner_right - 100.0, button_top, 88.0, super::BIG_BUTTON_H];
         let edited = f.enabled(ready, |f| f.text_area(&mut text, rows));
         let mut submit = false;
         if edited {
-            if let Some(stripped) = strip_inserted_newline(&state.composer, &text).filter(|_| enter_pressed(f)) {
+            if let Some(stripped) =
+                strip_inserted_newline(&state.composer, &text).filter(|_| enter_pressed(f))
+            {
                 text = stripped;
                 submit = true;
             }
@@ -88,7 +102,9 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 if !stopping {
                     ctx.hit("composer.stop", button);
                 }
-                if f.enabled(!stopping, |f| f.secondary_button(if stopping { "Stopping…" } else { "Stop" })) {
+                if f.enabled(!stopping, |f| {
+                    f.secondary_button(if stopping { "Stopping…" } else { "Stop" })
+                }) {
                     ctx.emit(Action::Stop);
                 }
             } else {
