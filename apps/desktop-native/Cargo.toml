@@ -39,3 +39,6 @@ opt-level = 3
 debug = "line-tables-only"
 
 [workspace]
+
+[workspace.metadata.soldr.lint]
+steps = ["fmt", "clippy"]

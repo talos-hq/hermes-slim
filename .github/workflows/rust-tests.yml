@@ -35,6 +35,10 @@ jobs:
 
       - name: Set up soldr
         uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
+        with:
+          # The crate's toolchain file is not at the repo root; without this the action
+          # provisions bare `stable` (no rustfmt/clippy) and exports RUSTUP_TOOLCHAIN=stable.
+          toolchain-file: apps/desktop-native/rust-toolchain.toml
         env:
           SOLDR_GITHUB_TOKEN: ${{ github.token }}
 
