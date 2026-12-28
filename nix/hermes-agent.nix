@@ -397,8 +397,9 @@ stdenv.mkDerivation (finalAttrs: {
         pmPython
         ;
 
-      # TODO(#258): package the native desktop app (apps/desktop-native, built with
-      # soldr cargo) as `hermesDesktop`; the Electron derivation was removed.
+      hermesDesktop = callPackage ./desktop.nix {
+        hermesAgent = finalAttrs.finalPackage;
+      };
 
       devShellHook = ''
         export HERMES_PYTHON=${devVenv}/bin/python3
