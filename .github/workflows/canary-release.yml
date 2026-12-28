@@ -67,7 +67,6 @@ jobs:
     name: Prune canaries older than 14 days
     runs-on: blacksmith-4vcpu-ubuntu-2404
     needs: tag
-    environment: release-signing
     # Prune even when this run had nothing new to tag. The release pipeline
     # runs in its own workflow run, so this does not wait on it — the
     # window is 14 days, far wider than any build.
