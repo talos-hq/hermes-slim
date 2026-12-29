@@ -13,23 +13,44 @@ Stdlib only.
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
-from typing import Callable
 from urllib.parse import urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import pe_signatures
+SLIM = Path(__file__).resolve().parent
+if str(SLIM) not in sys.path:
+    sys.path.insert(0, str(SLIM))
+
+try:
+    from slim import _env, pe_signatures
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    import pe_signatures
+    from _env import EnvKey
 
 DEFAULT_TSA_URL = "http://timestamp.acs.microsoft.com"
 AZURE_CODESIGNING_RESOURCE = "https://codesigning.azure.net"
 DEFAULT_BATCH_SIZE = 50
+
+
+class SignCommand(Enum):
+    SIGN = "sign"
+    VERIFY = "verify"
+
+    @classmethod
+    def parse(cls, raw: str) -> SignCommand:
+        for member in cls:
+            if member.value == raw:
+                return member
+        raise ValueError(f"unknown command: {raw!r}")
 
 
 def _unescape_catalog_entry(line: str) -> str:
@@ -68,15 +89,15 @@ class TrustedSigningConfig:
         return ep.rstrip("/")
 
     def validate(self) -> None:
-        missing = []
+        missing: list[str] = []
         if not self.keystore_host():
-            missing.append("AZURE_SIGNING_ENDPOINT")
+            missing.append(EnvKey.AZURE_SIGNING_ENDPOINT.value)
         if not self.account.strip():
-            missing.append("AZURE_SIGNING_ACCOUNT")
+            missing.append(EnvKey.AZURE_SIGNING_ACCOUNT.value)
         if not self.profile.strip():
-            missing.append("AZURE_SIGNING_PROFILE")
+            missing.append(EnvKey.AZURE_SIGNING_PROFILE.value)
         if not self.access_token.strip():
-            missing.append("AZURE_SIGNING_ACCESS_TOKEN")
+            missing.append(EnvKey.AZURE_SIGNING_ACCESS_TOKEN.value)
         if missing:
             raise ValueError(f"missing Azure Trusted Signing settings: {', '.join(missing)}")
 
@@ -106,12 +127,14 @@ def build_jsign_command(
 
 
 def acquire_azure_token() -> str:
-    env_tok = os.environ.get("AZURE_SIGNING_ACCESS_TOKEN", "").strip()
+    env_tok = _env.get_str(EnvKey.AZURE_SIGNING_ACCESS_TOKEN).strip()
     if env_tok:
         return env_tok
     proc = subprocess.run(
-        ["az", "account", "get-access-token", "--resource", AZURE_CODESIGNING_RESOURCE,
-         "--query", "accessToken", "-o", "tsv"],
+        [
+            "az", "account", "get-access-token", "--resource", AZURE_CODESIGNING_RESOURCE,
+            "--query", "accessToken", "-o", "tsv",
+        ],
         capture_output=True, text=True, timeout=60, check=False,
     )
     if proc.returncode != 0 or not proc.stdout.strip():
@@ -204,21 +227,21 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p_sign = sub.add_parser("sign", help="Sign all binaries listed in unsigned.txt with jsign")
+    p_sign = sub.add_parser(SignCommand.SIGN.value, help="Sign all binaries listed in unsigned.txt with jsign")
     p_sign.add_argument("catalog", type=Path)
     p_sign.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     p_sign.add_argument("--jsign-jar", type=Path, default=None)
 
-    p_verify = sub.add_parser("verify", help="Verify Authenticode signatures under one or more directories")
+    p_verify = sub.add_parser(SignCommand.VERIFY.value, help="Verify Authenticode signatures under one or more directories")
     p_verify.add_argument("roots", nargs="+", type=Path)
     p_verify.add_argument("--skip-osslsigncode", action="store_true")
 
     args = ap.parse_args(argv)
-    if args.cmd == "sign":
+    if SignCommand.parse(args.cmd) is SignCommand.SIGN:
         cfg = TrustedSigningConfig(
-            endpoint=os.environ.get("AZURE_SIGNING_ENDPOINT", ""),
-            account=os.environ.get("AZURE_SIGNING_ACCOUNT", ""),
-            profile=os.environ.get("AZURE_SIGNING_PROFILE", ""),
+            endpoint=_env.get_str(EnvKey.AZURE_SIGNING_ENDPOINT),
+            account=_env.get_str(EnvKey.AZURE_SIGNING_ACCOUNT),
+            profile=_env.get_str(EnvKey.AZURE_SIGNING_PROFILE),
             access_token=acquire_azure_token(),
         )
         count, elapsed = sign_catalog(args.catalog, cfg, batch_size=args.batch_size, java_jar=args.jsign_jar)

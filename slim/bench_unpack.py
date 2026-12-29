@@ -16,7 +16,21 @@ import shutil
 import subprocess
 import tempfile
 import time
+from collections.abc import Callable
+from enum import Enum
 from pathlib import Path
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
+
+
+class BenchMethod(Enum):
+    ZSTD_TAR = "zstd | tar"
+    UNPACKER = "hermes-slim-unpack"
 
 
 def timed(cmd: list[str]) -> float:
@@ -57,28 +71,28 @@ def main() -> int:
     windows = os.name == "nt"
 
     def baseline(out: Path) -> float:
-        tar = str(Path(os.environ["SystemRoot"]) / "System32" / "tar.exe") if windows else "tar"
+        tar = str(Path(_env.require(EnvKey.SYSTEMROOT)) / "System32" / "tar.exe") if windows else "tar"
         return timed_pipe([str(args.zstd), "-dcq", str(args.archive)], [tar, "-xf", "-", "-C", str(out)])
 
-    methods = {
-        "zstd | tar": baseline,
-        "hermes-slim-unpack": lambda out: timed([str(args.unpacker), str(args.archive), str(out)]),
+    methods: dict[BenchMethod, Callable[[Path], float]] = {
+        BenchMethod.ZSTD_TAR: baseline,
+        BenchMethod.UNPACKER: lambda out: timed([str(args.unpacker), str(args.archive), str(out)]),
     }
-    results: dict[str, list[float]] = {name: [] for name in methods}
+    results: dict[BenchMethod, list[float]] = {method: [] for method in methods}
     for _ in range(args.rounds):
-        for name, run in methods.items():
+        for method, run in methods.items():
             out = work / "out"
             shutil.rmtree(out, ignore_errors=True)
             out.mkdir()
-            results[name].append(run(out))
+            results[method].append(run(out))
     shutil.rmtree(work, ignore_errors=True)
-    base = min(results["zstd | tar"])
+    base = min(results[BenchMethod.ZSTD_TAR])
     lines = [f"| method | best of {args.rounds} | vs zstd \\| tar |", "|---|---|---|"]
-    for name, ts in results.items():
-        lines.append(f"| {name.replace('|', chr(92) + '|')} | {min(ts):.2f}s | {base / min(ts):.1f}x |")
+    for method, ts in results.items():
+        lines.append(f"| {method.value.replace('|', chr(92) + '|')} | {min(ts):.2f}s | {base / min(ts):.1f}x |")
     table = "\n".join(lines)
     print(table)
-    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    summary = _env.get(EnvKey.GITHUB_STEP_SUMMARY)
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
             f.write(f"\n### Unpack {args.archive.name}\n\n{table}\n")

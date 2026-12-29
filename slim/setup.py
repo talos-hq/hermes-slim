@@ -25,11 +25,20 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
 if str(APP) not in sys.path:
     sys.path.insert(0, str(APP))
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
 
 DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
@@ -39,6 +48,76 @@ _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z'\-]*$")
 
 class SetupError(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class DotEnvValues:
+    openrouter_api_key: str = ""
+    api_server_key: str = ""
+    api_server_port: str = ""
+
+
+@dataclass(frozen=True)
+class ConfigPaths:
+    home: Path
+    config: Path
+    env_path: Path
+
+
+@dataclass(frozen=True)
+class ComputerUseStatus:
+    ready: bool
+    driver: str | None
+    error: str | None = None
+
+    def to_json_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {"ready": self.ready, "driver": self.driver}
+        if self.error is not None:
+            out["error"] = self.error
+        return out
+
+
+@dataclass(frozen=True)
+class GatewayHealth:
+    status: str
+    payload: Mapping[str, object]
+
+
+@dataclass(frozen=True)
+class GatewayRestartSummary:
+    ok: bool
+    home: str
+    gateway: GatewayHealth
+
+    def to_json_dict(self) -> dict[str, object]:
+        return {"ok": self.ok, "home": self.home, "gateway": dict(self.gateway.payload)}
+
+
+@dataclass(frozen=True)
+class SetupSummary:
+    ok: bool
+    first_name: str
+    last_name: str
+    model: str
+    paths: ConfigPaths
+    computer_use: ComputerUseStatus | None = None
+    gateway: GatewayHealth | None = None
+
+    def to_json_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {
+            "ok": self.ok,
+            "first_name": self.first_name,
+            "last_name": self.last_name,
+            "model": self.model,
+            "home": str(self.paths.home),
+            "config": str(self.paths.config),
+            "env": str(self.paths.env_path),
+        }
+        if self.computer_use is not None:
+            out["computer_use"] = self.computer_use.to_json_dict()
+        if self.gateway is not None:
+            out["gateway"] = dict(self.gateway.payload)
+        return out
 
 
 # ---------------------------------------------------------------- display
@@ -53,7 +132,7 @@ _RED = "\033[1;91m"
 
 def _use_color(stream=None) -> bool:
     """High-contrast ANSI output on interactive terminals unless NO_COLOR or TERM=dumb."""
-    if os.environ.get("NO_COLOR") is not None or os.environ.get("TERM") == "dumb":
+    if _env.get(EnvKey.NO_COLOR) is not None or _env.get(EnvKey.TERM) == "dumb":
         return False
     target = sys.stdout if stream is None else stream
     return bool(getattr(target, "isatty", lambda: False)())
@@ -143,14 +222,14 @@ def ask(label: str, value: str | None, clean, *, secret: bool = False, interacti
 
 # ---------------------------------------------------------------- config
 
-def write_config(first: str, last: str, key: str, model: str, api_port: int) -> dict:
+def write_config(first: str, last: str, key: str, model: str, api_port: int) -> ConfigPaths:
     """Autofill exactly what Hermes' OpenRouter wizard flow writes, plus gateway API settings."""
     from hermes_cli import config as hc
 
     hc.ensure_hermes_home()
     hc.save_env_value("OPENROUTER_API_KEY", key)
-    env = _read_env(hc.get_env_path())
-    if len(env.get("API_SERVER_KEY", "")) < 16:
+    dotenv = _read_dotenv(hc.get_env_path())
+    if len(dotenv.api_server_key) < 16:
         hc.save_env_value("API_SERVER_KEY", secrets.token_hex(24))
     hc.save_env_value("API_SERVER_HOST", "127.0.0.1")
     hc.save_env_value("API_SERVER_PORT", str(api_port))
@@ -168,10 +247,11 @@ def write_config(first: str, last: str, key: str, model: str, api_port: int) -> 
     cfg["nous"] = nous
     cfg["slim"] = {"first_name": first, "last_name": last}
     hc.save_config(cfg)
-    return {"home": str(hc.get_config_path().parent), "config": str(hc.get_config_path()), "env": str(hc.get_env_path())}
+    config_path = Path(hc.get_config_path())
+    return ConfigPaths(home=config_path.parent, config=config_path, env_path=Path(hc.get_env_path()))
 
 
-def prepare_computer_use(interactive: bool) -> dict:
+def prepare_computer_use(interactive: bool) -> ComputerUseStatus:
     """Make the baked-in computer use ready now rather than on first use: validate the bundled
     cua-driver and do the host setup (macOS: register ComputerUse.app and, when interactive, ask once
     for Accessibility + Screen Recording). Never fatal: a host that cannot run the driver (no
@@ -183,18 +263,31 @@ def prepare_computer_use(interactive: bool) -> dict:
     try:
         ready = install_cua_driver(show_installer_progress=interactive)
     except Exception as e:  # health: allow BLE001 -- setup must finish on a host that cannot run the driver; the error goes into the summary
-        return {"ready": False, "driver": resolve_cua_driver_cmd(), "error": str(e)}
-    return {"ready": bool(ready), "driver": resolve_cua_driver_cmd()}
+        return ComputerUseStatus(ready=False, driver=resolve_cua_driver_cmd(), error=str(e))
+    return ComputerUseStatus(ready=bool(ready), driver=resolve_cua_driver_cmd())
 
 
-def _read_env(path: Path) -> dict:
-    out = {}
+def _read_dotenv(path: Path) -> DotEnvValues:
+    openrouter_api_key = ""
+    api_server_key = ""
+    api_server_port = ""
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():
             if "=" in line and not line.lstrip().startswith("#"):
                 k, v = line.split("=", 1)
-                out[k.strip().removeprefix("export ").strip()] = v.strip().strip("'\"")
-    return out
+                name = k.strip().removeprefix("export ").strip()
+                val = v.strip().strip("'\"")
+                if name == "OPENROUTER_API_KEY":
+                    openrouter_api_key = val
+                elif name == "API_SERVER_KEY":
+                    api_server_key = val
+                elif name == "API_SERVER_PORT":
+                    api_server_port = val
+    return DotEnvValues(
+        openrouter_api_key=openrouter_api_key,
+        api_server_key=api_server_key,
+        api_server_port=api_server_port,
+    )
 
 
 # ---------------------------------------------------------------- gateway
@@ -203,25 +296,25 @@ def hermes_cmd(*args: str) -> list[str]:
     return [sys.executable, str(APP / "hermes"), *args]
 
 
-def health(port: int, key: str | None = None, timeout: float = 3) -> dict | None:
+def health(port: int, key: str | None = None, timeout: float = 3) -> GatewayHealth | None:
     """/health of the gateway on `port`, or None. With `key`, only if that gateway is ours:
     anything (another Hermes, any web server) can answer /health, only ours takes our key."""
     base = f"http://127.0.0.1:{port}"
     try:
         with urllib.request.urlopen(f"{base}/health", timeout=timeout) as r:
             data = json.load(r)
-        if data.get("status") != "ok":
+        if not isinstance(data, Mapping) or data.get("status") != "ok":
             return None
         if key:
             req = urllib.request.Request(f"{base}/v1/models", headers={"Authorization": f"Bearer {key}"})
             with urllib.request.urlopen(req, timeout=timeout):
                 pass
-        return data
+        return GatewayHealth(status="ok", payload=dict(data))
     except (OSError, ValueError):
         return None
 
 
-def wait_healthy(port: int, key: str, wait: float) -> dict | None:
+def wait_healthy(port: int, key: str, wait: float) -> GatewayHealth | None:
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         if (h := health(port, key)):
@@ -245,28 +338,50 @@ def has_service_manager() -> bool:
     return Path("/run/systemd/system").is_dir() and not is_container()
 
 
-def start_gateway(service: bool, port: int, key: str, wait: float, log_path: Path) -> dict:
-    env = dict(os.environ, HERMES_NONINTERACTIVE="1", PYTHONPATH=str(APP))
+def start_gateway(service: bool, port: int, key: str, wait: float, log_path: Path) -> GatewayHealth:
+    proc_env = _env.child_env(
+        values={EnvKey.HERMES_NONINTERACTIVE: "1", EnvKey.PYTHONPATH: str(APP)}
+    )
     if service and not has_service_manager():
-        print(_style("no systemd user services here (container or no systemd); running the gateway in the background "
-                     "(it will not start on login)", _YELLOW, stream=sys.stderr), file=sys.stderr)
+        print(
+            _style(
+                "no systemd user services here (container or no systemd); running the gateway in the background "
+                "(it will not start on login)",
+                _YELLOW,
+                stream=sys.stderr,
+            ),
+            file=sys.stderr,
+        )
         service = False
     if service:
-        env.update(HERMES_GATEWAY_INSTALL_START_NOW="1", HERMES_GATEWAY_INSTALL_START_ON_LOGIN="1")
+        proc_env.set_key(EnvKey.HERMES_GATEWAY_INSTALL_START_NOW, "1")
+        proc_env.set_key(EnvKey.HERMES_GATEWAY_INSTALL_START_ON_LOGIN, "1")
         # With no service manager (containers, WSL without systemd, minimal servers) Hermes
         # declines to install one and still exits 0, so judge the service by /health.
-        installed = subprocess.run(hermes_cmd("gateway", "install", "--force", "--start-now", "--start-on-login"),
-                                   env=env, stdin=subprocess.DEVNULL, check=False).returncode == 0
+        installed = _env.run_with_env(
+            hermes_cmd("gateway", "install", "--force", "--start-now", "--start-on-login"),
+            proc_env,
+            stdin=subprocess.DEVNULL,
+            check=False,
+        ).returncode == 0
         if installed and (h := wait_healthy(port, key, SERVICE_GRACE)):
             return h
-        print(_style("gateway service did not start; running the gateway in the background instead",
-                     _YELLOW, stream=sys.stderr), file=sys.stderr)
+        print(
+            _style("gateway service did not start; running the gateway in the background instead", _YELLOW, stream=sys.stderr),
+            file=sys.stderr,
+        )
     # Always start our own (--replace takes over this HERMES_HOME's gateway): an answer on
     # the port alone may come from another install, or from something that is not Hermes.
     log = open(log_path, "ab")
     kw = {"creationflags": 0x00000008 | 0x00000200} if os.name == "nt" else {"start_new_session": True}
-    proc = subprocess.Popen(hermes_cmd("gateway", "run", "--replace"), env=env, stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=subprocess.STDOUT, **kw)
+    proc = _env.popen_with_env(
+        hermes_cmd("gateway", "run", "--replace"),
+        proc_env,
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        **kw,
+    )
     deadline = time.monotonic() + wait
     while time.monotonic() < deadline:
         if proc.poll() is not None:
@@ -274,48 +389,72 @@ def start_gateway(service: bool, port: int, key: str, wait: float, log_path: Pat
         if (h := health(port, key)):
             return h
         time.sleep(0.25)
-    raise SetupError(f"gateway did not report healthy on 127.0.0.1:{port} within {wait:.0f}s "
-                     f"(if something else holds that port, pass --api-port; log: {log_path})")
+    raise SetupError(
+        f"gateway did not report healthy on 127.0.0.1:{port} within {wait:.0f}s "
+        f"(if something else holds that port, pass --api-port; log: {log_path})"
+    )
 
 
 # ---------------------------------------------------------------- main
 
 def parse_args(argv=None) -> argparse.Namespace:
-    e = os.environ.get
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--first-name", default=e("HS_FIRST_NAME"))
-    ap.add_argument("--last-name", default=e("HS_LAST_NAME"))
-    ap.add_argument("--openrouter-key", default=e("HS_OPENROUTER_KEY") or e("OPENROUTER_API_KEY"))
-    ap.add_argument("--model", default=e("HS_MODEL") or DEFAULT_MODEL)
-    ap.add_argument("--api-port", type=int, default=int(e("HS_API_PORT") or DEFAULT_API_PORT))
-    ap.add_argument("--non-interactive", action="store_true", default=bool(e("HS_NON_INTERACTIVE")),
-                    help="never prompt; fail on missing values")
-    ap.add_argument("--skip-online-checks", action="store_true", default=bool(e("HS_SKIP_ONLINE_CHECKS")),
-                    help="do not validate the OpenRouter key against the API")
+    ap.add_argument("--first-name", default=_env.get(EnvKey.HS_FIRST_NAME))
+    ap.add_argument("--last-name", default=_env.get(EnvKey.HS_LAST_NAME))
+    ap.add_argument("--openrouter-key", default=_env.get(EnvKey.HS_OPENROUTER_KEY) or _env.get(EnvKey.OPENROUTER_API_KEY))
+    ap.add_argument("--model", default=_env.get(EnvKey.HS_MODEL) or DEFAULT_MODEL)
+    ap.add_argument("--api-port", type=int, default=int(_env.get(EnvKey.HS_API_PORT) or DEFAULT_API_PORT))
+    ap.add_argument(
+        "--non-interactive",
+        action="store_true",
+        default=_env.flag(EnvKey.HS_NON_INTERACTIVE),
+        help="never prompt; fail on missing values",
+    )
+    ap.add_argument(
+        "--skip-online-checks",
+        action="store_true",
+        default=_env.flag(EnvKey.HS_SKIP_ONLINE_CHECKS),
+        help="do not validate the OpenRouter key against the API",
+    )
     ap.add_argument("--no-gateway", action="store_true", help="write config only")
-    ap.add_argument("--skip-computer-use", action="store_true", default=bool(e("HS_SKIP_COMPUTER_USE")),
-                    help="do not prepare the bundled computer-use driver now (the first use still does)")
-    ap.add_argument("--service", action="store_true", default=bool(e("HS_SERVICE")),
-                    help="install the gateway as a login service (launchd/systemd/Windows task)")
-    ap.add_argument("--gateway-only", action="store_true",
-                    help="keep the existing configuration and only (re)start the gateway (upgrades)")
+    ap.add_argument(
+        "--skip-computer-use",
+        action="store_true",
+        default=_env.flag(EnvKey.HS_SKIP_COMPUTER_USE),
+        help="do not prepare the bundled computer-use driver now (the first use still does)",
+    )
+    ap.add_argument(
+        "--service",
+        action="store_true",
+        default=_env.flag(EnvKey.HS_SERVICE),
+        help="install the gateway as a login service (launchd/systemd/Windows task)",
+    )
+    ap.add_argument(
+        "--gateway-only",
+        action="store_true",
+        help="keep the existing configuration and only (re)start the gateway (upgrades)",
+    )
     ap.add_argument("--gateway-wait", type=float, default=180)
     ap.add_argument("--json", action="store_true", help="print a machine-readable summary")
     return ap.parse_args(argv)
 
 
-def restart_gateway(args) -> dict:
+def restart_gateway(args) -> GatewayRestartSummary:
     """Upgrade path: the user configured this HERMES_HOME already; bring its gateway back."""
     from hermes_cli import config as hc
 
-    env = _read_env(hc.get_env_path())
-    if not env.get("OPENROUTER_API_KEY"):
+    dotenv = _read_dotenv(hc.get_env_path())
+    if not dotenv.openrouter_api_key:
         raise SetupError("no existing configuration to keep; run hermes-slim-setup")
-    port = int(env.get("API_SERVER_PORT") or args.api_port)
-    log = hc.get_config_path().parent / "logs" / "slim-gateway.log"
+    port = int(dotenv.api_server_port or args.api_port)
+    home = Path(hc.get_config_path()).parent
+    log = home / "logs" / "slim-gateway.log"
     log.parent.mkdir(parents=True, exist_ok=True)
-    return {"ok": True, "home": str(hc.get_config_path().parent),
-            "gateway": start_gateway(args.service, port, env.get("API_SERVER_KEY", ""), args.gateway_wait, log)}
+    return GatewayRestartSummary(
+        ok=True,
+        home=str(home),
+        gateway=start_gateway(args.service, port, dotenv.api_server_key, args.gateway_wait, log),
+    )
 
 
 def main(argv=None) -> int:
@@ -323,7 +462,7 @@ def main(argv=None) -> int:
     interactive = not args.non_interactive and sys.stdin.isatty()
     if args.gateway_only:
         try:
-            summary = restart_gateway(args)
+            restart = restart_gateway(args)
         except SetupError as e:
             if args.json:
                 print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
@@ -331,9 +470,9 @@ def main(argv=None) -> int:
                 _print_status("error:", _RED, str(e), stream=sys.stderr)
             return 2
         if args.json:
-            print(json.dumps(summary))
+            print(json.dumps(restart.to_json_dict()))
         else:
-            _print_status("✓", _GREEN, f"gateway healthy ({summary['home']})")
+            _print_status("✓", _GREEN, f"gateway healthy ({restart.home})")
         return 0
     try:
         if interactive:
@@ -354,14 +493,22 @@ def main(argv=None) -> int:
                 args.openrouter_key = None
         model = args.model.strip()
         paths = write_config(first, last, key, model, args.api_port)
-        summary = {"ok": True, "first_name": first, "last_name": last, "model": model, **paths}
-        if not args.skip_computer_use:
-            summary["computer_use"] = prepare_computer_use(interactive)
+        cua_status = None if args.skip_computer_use else prepare_computer_use(interactive)
+        gw_health: GatewayHealth | None = None
         if not args.no_gateway:
-            log = Path(paths["home"]) / "logs" / "slim-gateway.log"
+            log = paths.home / "logs" / "slim-gateway.log"
             log.parent.mkdir(parents=True, exist_ok=True)
-            api_key = _read_env(Path(summary["env"])).get("API_SERVER_KEY", "")
-            summary["gateway"] = start_gateway(args.service, args.api_port, api_key, args.gateway_wait, log)
+            api_key = _read_dotenv(paths.env_path).api_server_key
+            gw_health = start_gateway(args.service, args.api_port, api_key, args.gateway_wait, log)
+        summary = SetupSummary(
+            ok=True,
+            first_name=first,
+            last_name=last,
+            model=model,
+            paths=paths,
+            computer_use=cua_status,
+            gateway=gw_health,
+        )
     except SetupError as e:
         if args.json:
             print(json.dumps({"ok": False, "error": str(e)}), file=sys.stderr)
@@ -369,14 +516,21 @@ def main(argv=None) -> int:
             _print_status("error:", _RED, str(e), stream=sys.stderr)
         return 2
     if args.json:
-        print(json.dumps(summary))
+        print(json.dumps(summary.to_json_dict()))
     else:
-        _print_status("✓", _GREEN, f"configured {model} via OpenRouter in {summary['home']}")
-        if summary.get("computer_use", {}).get("ready"):
-            _print_status("✓", _GREEN, "computer use ready (cua-driver, full permissions; computer_use.auto_approve: false to be asked)")
-        elif "computer_use" in summary:
-            _print_status("•", _YELLOW, "computer use not ready on this host; `hermes computer-use doctor` explains why", msg_code=_WHITE)
-        if "gateway" in summary:
+        _print_status("✓", _GREEN, f"configured {model} via OpenRouter in {summary.paths.home}")
+        if summary.computer_use is not None and summary.computer_use.ready:
+            _print_status(
+                "✓", _GREEN,
+                "computer use ready (cua-driver, full permissions; computer_use.auto_approve: false to be asked)",
+            )
+        elif summary.computer_use is not None:
+            _print_status(
+                "•", _YELLOW,
+                "computer use not ready on this host; `hermes computer-use doctor` explains why",
+                msg_code=_WHITE,
+            )
+        if summary.gateway is not None:
             _print_status("✓", _GREEN, f"gateway healthy on 127.0.0.1:{args.api_port}")
     return 0
 

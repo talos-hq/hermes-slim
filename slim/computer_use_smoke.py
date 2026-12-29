@@ -16,40 +16,112 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
 
-def _call(action: str, **args) -> dict | list:
+
+class CuaAction(Enum):
+    LIST_WINDOWS = "list_windows"
+    CAPTURE = "capture"
+
+
+class CaptureMode(Enum):
+    VISION = "vision"
+
+
+@dataclass(frozen=True)
+class RuntimeContract:
+    ready: bool
+    version: str | None
+    raw: object
+
+    @classmethod
+    def from_raw(cls, raw: object) -> RuntimeContract:
+        if isinstance(raw, Mapping):
+            version = raw.get("version")
+            return cls(
+                ready=bool(raw.get("ready")),
+                version=str(version) if version is not None else None,
+                raw=raw,
+            )
+        return cls(ready=False, version=None, raw=raw)
+
+
+@dataclass(frozen=True)
+class SmokeSummary:
+    ok: bool
+    driver: str | None
+    version: str | None
+    display: str | None = None
+    include_display: bool = False
+    list_windows_bytes: int | None = None
+    app: str | None = None
+    include_app: bool = False
+    screenshot: str | None = None
+
+    def to_json_dict(self) -> dict[str, object]:
+        out: dict[str, object] = {"ok": self.ok}
+        if self.include_display:
+            out["display"] = self.display
+        out["driver"] = self.driver
+        out["version"] = self.version
+        if self.list_windows_bytes is not None:
+            out["list_windows_bytes"] = self.list_windows_bytes
+        if self.include_app:
+            out["app"] = self.app
+        if self.screenshot is not None:
+            out["screenshot"] = self.screenshot
+        return out
+
+
+def _call(action: CuaAction, **args: object) -> object:
     from tools.computer_use.tool import handle_computer_use
 
-    out = handle_computer_use({"action": action, **args}, session_id="slim-smoke")
+    payload: dict[str, object] = {"action": action.value, **args}
+    out = handle_computer_use(payload, session_id="slim-smoke")
     return json.loads(out) if isinstance(out, str) else out
 
 
-def _app_of(listing, title: str):
+def _app_of(listing: object, title: str) -> str | None:
     """App name of the listed window whose title contains ``title`` (capture targets apps, not titles)."""
-    stack = [listing]
+    stack: list[object] = [listing]
     while stack:
         node = stack.pop()
-        if isinstance(node, dict):
-            if title in str(node.get("title") or node.get("window_title") or ""):
-                return node.get("app_name") or node.get("app") or node.get("name")
+        if isinstance(node, Mapping):
+            node_title = str(node.get("title") or node.get("window_title") or "")
+            if title in node_title:
+                found = node.get("app_name") or node.get("app") or node.get("name")
+                return str(found) if found is not None else None
             stack.extend(node.values())
         elif isinstance(node, list):
             stack.extend(node)
     return None
 
 
-def _screenshot(result) -> str:
+def _screenshot(result: object) -> str:
     """Where a capture's screenshot went: the inline image of a multimodal result (model reads images), or the
     shareable file every image capture is persisted to (text / auxiliary-vision results). ``""`` when none."""
-    if isinstance(result, dict) and result.get("_multimodal"):
-        parts = [p for p in result.get("content") or [] if isinstance(p, dict) and p.get("type") == "image_url"]
+    if isinstance(result, Mapping) and result.get("_multimodal"):
+        content = result.get("content")
+        parts = [
+            p for p in (content if isinstance(content, list) else ())
+            if isinstance(p, Mapping) and p.get("type") == "image_url"
+        ]
         return "inline image" if parts else ""
-    path = result.get("screenshot_path") if isinstance(result, dict) else None
-    return path if path and Path(path).is_file() and Path(path).stat().st_size > 0 else ""
+    path = result.get("screenshot_path") if isinstance(result, Mapping) else None
+    if isinstance(path, str) and path and Path(path).is_file() and Path(path).stat().st_size > 0:
+        return path
+    return ""
 
 
 def main() -> int:
@@ -58,19 +130,19 @@ def main() -> int:
     ap.add_argument("--expect-window", default="")
     ap.add_argument("--contract-only", action="store_true", help="stop after the driver/contract checks")
     args = ap.parse_args()
-    summary: dict = {}
 
     from tools.computer_use.cua_backend_driver import (
-        bundled_cua_driver_cmd, cua_driver_runtime_contract_status, resolve_cua_driver_cmd)
+        bundled_cua_driver_cmd,
+        cua_driver_runtime_contract_status,
+        resolve_cua_driver_cmd,
+    )
 
     driver = resolve_cua_driver_cmd()
     bundled = bundled_cua_driver_cmd()
-    summary["driver"] = driver
     assert driver and bundled == driver, f"resolved {driver!r}, bundled {bundled!r}"
     assert Path(driver).resolve().is_relative_to((args.bundle / "tools" / "cua-driver").resolve()), driver
-    contract = cua_driver_runtime_contract_status(driver)
-    summary["version"] = contract.get("version")
-    assert contract.get("ready"), contract
+    contract = RuntimeContract.from_raw(cua_driver_runtime_contract_status(driver))
+    assert contract.ready, contract.raw
 
     from tools.computer_use.cua_backend import cua_auto_approve
     from tools.computer_use.tool import check_computer_use_requirements
@@ -78,27 +150,37 @@ def main() -> int:
     assert check_computer_use_requirements(), "computer_use toolset not admitted"
     assert cua_auto_approve(), "computer_use.auto_approve should default to true"
     if args.contract_only:
-        print(json.dumps({"ok": True, **summary}))
+        summary = SmokeSummary(ok=True, driver=driver, version=contract.version)
+        print(json.dumps(summary.to_json_dict()))
         return 0
 
     try:
-        windows = _call("list_windows")
+        windows = _call(CuaAction.LIST_WINDOWS)
         text = json.dumps(windows)
-        summary["list_windows_bytes"] = len(text)
-        assert "error" not in windows or not windows.get("error"), windows
-        app = None
+        has_error = isinstance(windows, Mapping) and bool(windows.get("error"))
+        assert not has_error, windows
+        app: str | None = None
         if args.expect_window:
             assert args.expect_window in text, f"{args.expect_window!r} not in list_windows: {text[:2000]}"
             app = _app_of(windows, args.expect_window)
-            summary["app"] = app
-        capture = _call("capture", mode="vision", app=app)
+        capture = _call(CuaAction.CAPTURE, mode=CaptureMode.VISION.value, app=app)
         shot = _screenshot(capture)
-        summary["screenshot"] = shot
         assert shot, f"capture returned no screenshot: {json.dumps(capture)[:2000]}"
     finally:
         from tools.computer_use.tool import release_computer_use_session
         release_computer_use_session("slim-smoke")
-    print(json.dumps({"ok": True, "display": os.environ.get("DISPLAY"), **summary}))
+    summary = SmokeSummary(
+        ok=True,
+        driver=driver,
+        version=contract.version,
+        display=_env.get(EnvKey.DISPLAY),
+        include_display=True,
+        list_windows_bytes=len(text),
+        app=app,
+        include_app=bool(args.expect_window),
+        screenshot=shot,
+    )
+    print(json.dumps(summary.to_json_dict()))
     return 0
 
 

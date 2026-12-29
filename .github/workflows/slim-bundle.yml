@@ -55,30 +55,62 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  win7-validate-dispatch:
-    if: >-
-      github.event_name == 'workflow_dispatch' &&
-      (inputs.win7_python_only || inputs.win7_python_sign || inputs.win7_pydantic ||
-       inputs.win7_candidate_sign || inputs.win7_runtime_run || inputs.win7_wheel_run)
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","forge-quick"]' || '"ubuntu-latest"') }}
-    timeout-minutes: 2
-    permissions: {}
+  # Single entry planner (slim/ci_legs.py plan): validates Windows 7 dispatch inputs,
+  # computes every job gate and runner label, and emits the bundle matrix so workflow YAML
+  # carries no duplicated `runs-on:` expressions or compound `if:` guards.
+  legs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      include: ${{ steps.gen.outputs.include }}
+      is_same_repo_pr: ${{ steps.gen.outputs.is_same_repo_pr }}
+      run_bundle: ${{ steps.gen.outputs.run_bundle }}
+      run_win7_python: ${{ steps.gen.outputs.run_win7_python }}
+      run_win7_python_sign: ${{ steps.gen.outputs.run_win7_python_sign }}
+      run_win7_pydantic: ${{ steps.gen.outputs.run_win7_pydantic }}
+      run_win7_candidate: ${{ steps.gen.outputs.run_win7_candidate }}
+      run_win7_candidate_sign: ${{ steps.gen.outputs.run_win7_candidate_sign }}
+      run_parity_gate: ${{ steps.gen.outputs.run_parity_gate }}
+      run_sign_windows_linux: ${{ steps.gen.outputs.run_sign_windows_linux }}
+      run_release: ${{ steps.gen.outputs.run_release }}
+      runner_quick: ${{ steps.gen.outputs.runner_quick }}
+      runner_pool: ${{ steps.gen.outputs.runner_pool }}
+      runner_pool_trusted: ${{ steps.gen.outputs.runner_pool_trusted }}
+      win7_runtime_run_id: ${{ steps.gen.outputs.win7_runtime_run_id }}
+      win7_wheel_run_id: ${{ steps.gen.outputs.win7_wheel_run_id }}
     steps:
-      - name: Reject inconsistent Windows 7 inputs
-        if: >-
-          (inputs.win7_runtime_run && !inputs.win7_wheel_run) ||
-          (inputs.win7_wheel_run && !inputs.win7_runtime_run) ||
-          ((inputs.win7_pydantic || inputs.win7_python_sign) && !inputs.win7_python_only && !inputs.win7_candidate_sign) ||
-          ((inputs.win7_python_sign || inputs.win7_candidate_sign) &&
-           github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
-          (inputs.win7_candidate_sign && (inputs.win7_runtime_run || inputs.win7_wheel_run))
-        run: |
-          echo "::error::Supply both source run IDs for an unsigned candidate, use win7_python_only for runtime and wheel builds, or dispatch signing on the default branch using same-run inputs."
-          exit 1
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            slim/ci_legs.py
+            slim/_env.py
+          sparse-checkout-cone-mode: false
+      - id: gen
+        env:
+          EVENT: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          ARM_IMAGE: ${{ inputs.arm_image }}
+          SLIM_RUNNER_MODE: ${{ vars.SLIM_RUNNER_MODE }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          WIN7_PYTHON_ONLY: ${{ inputs.win7_python_only }}
+          WIN7_PYTHON_SIGN: ${{ inputs.win7_python_sign }}
+          WIN7_PYDANTIC: ${{ inputs.win7_pydantic }}
+          WIN7_CANDIDATE_SIGN: ${{ inputs.win7_candidate_sign }}
+          WIN7_RUNTIME_RUN: ${{ inputs.win7_runtime_run }}
+          WIN7_WHEEL_RUN: ${{ inputs.win7_wheel_run }}
+          SIGN_WINDOWS_LINUX: ${{ inputs.sign_windows_linux }}
+          SLIM_SIGN_WINDOWS_LINUX: ${{ vars.SLIM_SIGN_WINDOWS_LINUX }}
+        run: python3 slim/ci_legs.py plan
 
   win7-python:
-    needs: win7-validate-dispatch
-    if: inputs.win7_python_only || (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    needs: legs
+    if: needs.legs.outputs.run_win7_python == 'true'
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     permissions:
@@ -109,8 +141,8 @@ jobs:
           if-no-files-found: error
 
   win7-python-sign:
-    needs: win7-python
-    if: (inputs.win7_python_sign || inputs.win7_candidate_sign) && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [legs, win7-python]
+    if: needs.legs.outputs.run_win7_python_sign == 'true'
     runs-on: windows-2025-vs2026
     timeout-minutes: 25
     permissions:
@@ -193,8 +225,8 @@ jobs:
           if-no-files-found: error
 
   win7-pydantic:
-    needs: win7-python
-    if: inputs.win7_pydantic || (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    needs: [legs, win7-python]
+    if: needs.legs.outputs.run_win7_pydantic == 'true'
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     strategy:
@@ -272,12 +304,8 @@ jobs:
           if-no-files-found: error
 
   win7-candidate:
-    needs: [win7-validate-dispatch, win7-python-sign, win7-pydantic]
-    if: >-
-      !cancelled() && needs.win7-validate-dispatch.result == 'success' &&
-      ((!inputs.win7_candidate_sign && inputs.win7_runtime_run && inputs.win7_wheel_run) ||
-       (inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-        needs.win7-python-sign.result == 'success' && needs.win7-pydantic.result == 'success'))
+    needs: [legs, win7-python, win7-python-sign, win7-pydantic]
+    if: ${{ !failure() && !cancelled() && needs.legs.outputs.run_win7_candidate == 'true' }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 55
     permissions:
@@ -295,14 +323,14 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: python-3.14.9-win7-x64-signed
-          run-id: ${{ !inputs.win7_candidate_sign && inputs.win7_runtime_run || github.run_id }}
+          run-id: ${{ needs.legs.outputs.win7_runtime_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/win7-inputs/runtime
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: win7-wheel-*-x64-unsigned
           merge-multiple: true
-          run-id: ${{ !inputs.win7_candidate_sign && inputs.win7_wheel_run || github.run_id }}
+          run-id: ${{ needs.legs.outputs.win7_wheel_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/win7-inputs/wheel
       - name: Stage and smoke-test the candidate
@@ -344,8 +372,8 @@ jobs:
           if-no-files-found: error
 
   win7-candidate-sign:
-    needs: win7-candidate
-    if: inputs.win7_candidate_sign && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    needs: [legs, win7-candidate]
+    if: needs.legs.outputs.run_win7_candidate_sign == 'true'
     runs-on: windows-2025-vs2026
     timeout-minutes: 55
     permissions:
@@ -467,7 +495,8 @@ jobs:
           if-no-files-found: error
 
   attest:
-    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
+    needs: [legs]
+    if: needs.legs.outputs.run_bundle == 'true'
     # Runs on hosted ubuntu-24.04: avoids forge-quick's 256 MiB OOM on git fetch and frees
     # the Dell forge-pool build queue (~12m saved per run).
     runs-on: ubuntu-24.04
@@ -477,10 +506,11 @@ jobs:
     outputs:
       skip_unit: ${{ steps.prooft.outputs['skip_unit'] == 'true' }}
       skip_checks: ${{ steps.prooft.outputs['skip_checks'] == 'true' }}
+      unit_runner: ${{ steps.prooft.outputs['skip_unit'] == 'true' && needs.legs.outputs.runner_quick || needs.legs.outputs.runner_pool }}
     steps:
       - name: Judge prooft attestations
         id: prooft
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        if: needs.legs.outputs.is_same_repo_pr == 'true'
         continue-on-error: true
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -505,9 +535,9 @@ jobs:
           { echo '### prooft attestations'; echo; echo '```'; cat "$RUNNER_TEMP/prooft-plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
   unit:
-    needs: [attest]
-    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.attest.outputs.skip_unit == 'true' && '["self-hosted","forge-quick"]' || '["self-hosted","Linux","X64","forge-pool"]') || '"ubuntu-latest"') }}
+    needs: [legs, attest]
+    if: needs.legs.outputs.run_bundle == 'true'
+    runs-on: ${{ fromJSON(needs.attest.outputs.unit_runner) }}
     steps:
       - name: Proven by prooft attestation
         if: needs.attest.outputs.skip_unit == 'true'
@@ -543,32 +573,12 @@ jobs:
           soldr lint rust --check
           soldr cargo test --locked -- --quiet
 
-  # The leg list lives in slim/ci_legs.py: a job-level `if:` cannot read `matrix`, so the matrix
-  # is computed here. Unlabelled PRs skip darwin-arm64 with a notice (GitHub's arm64 pool cancels
-  # jobs without assigning a runner); `bundle-report` names those cancels instead of hiding them.
-  legs:
-    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","forge-quick"]' || '"ubuntu-latest"') }}
-    outputs:
-      include: ${{ steps.gen.outputs.include }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: slim/ci_legs.py
-          sparse-checkout-cone-mode: false
-      - id: gen
-        env:
-          EVENT: ${{ github.event_name }}
-          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
-          ARM_IMAGE: ${{ inputs.arm_image }}
-          USE_DELL_LINUX: ${{ vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: python3 slim/ci_legs.py matrix
-
   # One Linux job cross-builds all 5 standalone zstd helpers (linux-x64, linux-arm64,
   # darwin-arm64, darwin-x64, win32-x64) via `soldr cc` and verifies every Mach-O/ELF/PE header (#130).
   zstd-helpers:
-    if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    needs: [legs]
+    if: needs.legs.outputs.run_bundle == 'true'
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -605,7 +615,7 @@ jobs:
       PYTHONUTF8: "1"
       # Windows signing runs on every non-PR build (main pushes and v* tags, which the Azure
       # federated credential trusts) and fails closed. Pull requests get no OIDC trust and skip it.
-      SIGN_WINDOWS: ${{ startsWith(matrix.target, 'win32-') && github.event_name != 'pull_request' }}
+      SIGN_WINDOWS: ${{ matrix.sign_windows }}
     steps:
       - name: Alpine prerequisites
         if: matrix.container
@@ -683,12 +693,12 @@ jobs:
       # static musl binaries, both cross-built on linux-x64 (soldr's musl toolchain runs only
       # on x86_64 hosts); the Alpine bundle uses linux-x64's.
       - name: Set up soldr
-        if: ${{ !matrix.container && matrix.target != 'linux-arm64' }}
+        if: matrix.build_unpack
         uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
         env:
           SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - name: Build hermes-slim-unpack
-        if: ${{ !matrix.container && matrix.target != 'linux-arm64' }}
+        if: matrix.build_unpack
         run: |
           target="${{ matrix.target }}"
           case "$target" in
@@ -908,7 +918,7 @@ jobs:
           (cd dist && sha256sum "$u" > "$u.sha256")
       # Informational: the runner's real filesystem and antivirus, old unpack against new.
       - name: Unpack timing
-        if: ${{ !matrix.container && matrix.target != 'linux-arm64' }}
+        if: matrix.build_unpack
         run: |
           for archive in dist/hermes-slim-*-${{ matrix.target }}.tar.zst; do :; done
           unpacker=dist/hermes-slim-unpack-${{ matrix.target }}
@@ -934,7 +944,7 @@ jobs:
       # A private X display for the smoke test's computer-use step (list_windows + a screenshot through
       # Hermes' computer_use tool layer against the bundled cua-driver). The libs are cua-driver's own.
       - name: Computer-use test display
-        if: startsWith(matrix.target, 'linux-') && !matrix.container
+        if: matrix.install_xvfb
         run: |
           if ! command -v Xvfb >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
             sudo apt-get update -qq
@@ -976,9 +986,9 @@ jobs:
   # cross-build darwin-arm64 and win32-x64 on Linux and diff them against the native
   # bundle artifacts. Fails on any file difference outside slim/parity_diff.py's allowlist.
   parity-gate:
-    if: github.event_name != 'pull_request' && needs.bundle.result == 'success'
-    needs: [bundle]
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    if: needs.legs.outputs.run_parity_gate == 'true'
+    needs: [legs, bundle]
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1020,11 +1030,9 @@ jobs:
   # Runs on Dell forge-pool when enabled via repo var SLIM_SIGN_WINDOWS_LINUX=true or workflow_dispatch;
   # falls back cleanly to the Windows bundle leg's signing path otherwise.
   sign-windows-linux:
-    if: >-
-      github.event_name != 'pull_request' &&
-      (inputs.sign_windows_linux || vars.SLIM_SIGN_WINDOWS_LINUX == 'true')
-    needs: [unit, zstd-helpers]
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    if: needs.legs.outputs.run_sign_windows_linux == 'true'
+    needs: [legs, unit, zstd-helpers]
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
     permissions:
       contents: read
       id-token: write
@@ -1073,16 +1081,18 @@ jobs:
           python3 slim/sign_windows_linux.py verify "$RUNNER_TEMP/win-work/hermes-slim" "$RUNNER_TEMP/win-work/helper"
 
   bundle-report:
-    if: always() && needs.legs.result == 'success'
+    if: always() && needs.legs.outputs.run_bundle == 'true'
     needs: [legs, bundle]
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","forge-quick"]' || '"ubuntu-latest"') }}
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_quick) }}
     permissions:
       actions: read
       checks: read
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: slim/ci_legs.py
+          sparse-checkout: |
+            slim/ci_legs.py
+            slim/_env.py
           sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}
@@ -1091,9 +1101,9 @@ jobs:
         run: python3 slim/ci_legs.py report
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: bundle
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    if: needs.legs.outputs.run_release == 'true'
+    needs: [legs, bundle]
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
     permissions:
       contents: write
       actions: read

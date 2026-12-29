@@ -20,10 +20,17 @@ Run with the bundle's interpreter and PYTHONPATH=BUNDLE/app; it needs a native b
 
 from __future__ import annotations
 
-import os
 import shutil
 import sys
+from enum import Enum
 from pathlib import Path
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
 
 # git on POSIX is the system's by PM's design (pm/packages.py Git: "POSIX uses system git
 # by choice"), so only Windows ships it. Chromium and ffmpeg stay on demand: 100+ MB each
@@ -31,6 +38,18 @@ from pathlib import Path
 TOOLS = ("node", "npm", "ripgrep", "py-spy")
 WINDOWS_TOOLS = ("git",)
 STORE = "pm-store"
+
+
+class PmAction(Enum):
+    STAGE = "stage"
+    RESEAL = "reseal"
+
+    @classmethod
+    def parse(cls, raw: str) -> PmAction | None:
+        for member in cls:
+            if member.value == raw:
+                return member
+        return None
 
 
 def tools(target: str) -> tuple[str, ...]:
@@ -41,7 +60,7 @@ def stage(bundle: Path, target: str) -> Path:
     store = bundle / STORE
     shutil.rmtree(store, ignore_errors=True)
     # npm's install step finds node through PM's live store: make the build store the live one.
-    os.environ["HERMES_RUNTIME_DIR"] = str(store)
+    _env.set_value(EnvKey.HERMES_RUNTIME_DIR, str(store))
     import pm
     from pm.lock import Facts
 
@@ -69,10 +88,11 @@ def reseal(bundle: Path) -> None:
 
 
 def main() -> int:
-    if len(sys.argv) < 3 or sys.argv[1] not in ("stage", "reseal"):
+    action = PmAction.parse(sys.argv[1]) if len(sys.argv) >= 3 else None
+    if action is None:
         raise SystemExit(__doc__)
     bundle = Path(sys.argv[2]).resolve()
-    if sys.argv[1] == "stage":
+    if action is PmAction.STAGE:
         if len(sys.argv) != 4:
             raise SystemExit(__doc__)
         stage(bundle, sys.argv[3])

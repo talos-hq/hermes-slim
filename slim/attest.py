@@ -21,14 +21,21 @@ and replayed via ``prooft apply`` whenever a lane's declared ``inputs`` are unch
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
-from typing import Sequence
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = ROOT / "ci-attestations.yml"
@@ -39,12 +46,78 @@ HEALTH_CHECKS = (
 )
 
 
+class LaneName(Enum):
+    PYTHON_CHECK = "python-check"
+    SLIM_UNIT = "slim-unit"
+    RUST_UNPACK = "rust-unpack"
+    DESKTOP_TYPES = "desktop-types"
+
+
+class PorcelainStatus(Enum):
+    OK = "ok"
+    PASSED = "passed"
+    OTHER = "other"
+
+    @classmethod
+    def parse(cls, raw: object) -> PorcelainStatus:
+        if isinstance(raw, str):
+            for member in (cls.OK, cls.PASSED):
+                if member.value == raw:
+                    return member
+        return cls.OTHER
+
+
 @dataclass(frozen=True)
 class Step:
     argv: tuple[str, ...]
     cwd: str = "."
-    env: tuple[tuple[str, str], ...] = ()
+    env_overrides: tuple[tuple[EnvKey, str], ...] = ()
     soldr_lint_steps: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class PorcelainStep:
+    name: str
+    ok: bool
+
+
+@dataclass(frozen=True)
+class PorcelainSummary:
+    command: str | None
+    exit_code: int | None
+    status: PorcelainStatus
+    raw_status: object
+    steps: tuple[PorcelainStep, ...] | None
+
+    @classmethod
+    def try_parse(cls, raw: Mapping[str, object]) -> PorcelainSummary | None:
+        command = raw.get("command")
+        is_summary = command == "soldr lint" or (
+            "schema_version" in raw and "status" in raw and "exit_code" in raw
+        )
+        if not is_summary:
+            return None
+        raw_steps = raw.get("steps")
+        parsed_steps: tuple[PorcelainStep, ...] | None = None
+        if isinstance(raw_steps, list):
+            parsed_steps = tuple(
+                PorcelainStep(
+                    name=str(step.get("name") or ""),
+                    ok=step.get("ok") is True,
+                )
+                for step in raw_steps
+                if isinstance(step, Mapping)
+            )
+        raw_exit = raw.get("exit_code")
+        exit_code = raw_exit if isinstance(raw_exit, int) and not isinstance(raw_exit, bool) else None
+        raw_status = raw.get("status")
+        return cls(
+            command=command if isinstance(command, str) else None,
+            exit_code=exit_code,
+            status=PorcelainStatus.parse(raw_status),
+            raw_status=raw_status,
+            steps=parsed_steps,
+        )
 
 
 def _python_bin() -> str:
@@ -85,20 +158,20 @@ def lanes(python: str | None = None, root: Path = ROOT) -> dict[str, tuple[Step,
             python_check_steps.append(Step((ruff, "check", *targets)))
 
     return {
-        "python-check": tuple(python_check_steps),
-        "slim-unit": (
+        LaneName.PYTHON_CHECK.value: tuple(python_check_steps),
+        LaneName.SLIM_UNIT.value: (
             Step((py, "-m", "unittest", "discover", "-s", "slim/tests", "-v")),
         ),
-        "rust-unpack": (
+        LaneName.RUST_UNPACK.value: (
             Step(
                 ("soldr", "lint", "rust", "--check"),
                 cwd="slim/unpack",
-                env=(("SOLDR_PORCELAIN", "1"),),
+                env_overrides=((EnvKey.SOLDR_PORCELAIN, "1"),),
                 soldr_lint_steps=("fmt", "clippy"),
             ),
             Step(("soldr", "cargo", "test", "--locked", "--", "--quiet"), cwd="slim/unpack"),
         ),
-        "desktop-types": (
+        LaneName.DESKTOP_TYPES.value: (
             Step(("npx", "--workspace", "apps/desktop", "tsc", "--noEmit")),
         ),
     }
@@ -106,7 +179,7 @@ def lanes(python: str | None = None, root: Path = ROOT) -> dict[str, tuple[Step,
 
 def parse_soldr_porcelain(output: str, required_steps: Sequence[str]) -> str | None:
     """Validate a `SOLDR_PORCELAIN=1 soldr lint` run; return error message or None."""
-    payload = None
+    payload: PorcelainSummary | None = None
     for line in reversed(output.splitlines()):
         stripped = line.strip()
         if stripped.startswith("{") and stripped.endswith("}"):
@@ -114,23 +187,17 @@ def parse_soldr_porcelain(output: str, required_steps: Sequence[str]) -> str | N
                 candidate = json.loads(stripped)
             except ValueError:
                 continue
-            if isinstance(candidate, dict) and (
-                candidate.get("command") == "soldr lint"
-                or ("schema_version" in candidate and "status" in candidate and "exit_code" in candidate)
-            ):
-                payload = candidate
-                break
+            if isinstance(candidate, Mapping):
+                parsed = PorcelainSummary.try_parse(candidate)
+                if parsed is not None:
+                    payload = parsed
+                    break
     if payload is None:
         return "soldr lint emitted no porcelain JSON summary"
-    if payload.get("exit_code") != 0 or payload.get("status") not in ("ok", "passed"):
-        return f"soldr lint reported status={payload.get('status')!r} exit_code={payload.get('exit_code')!r}"
-    steps = payload.get("steps")
-    if isinstance(steps, list):
-        passed = {
-            step.get("name")
-            for step in steps
-            if isinstance(step, dict) and step.get("ok") is True
-        }
+    if payload.exit_code != 0 or payload.status not in (PorcelainStatus.OK, PorcelainStatus.PASSED):
+        return f"soldr lint reported status={payload.raw_status!r} exit_code={payload.exit_code!r}"
+    if payload.steps is not None:
+        passed = {step.name for step in payload.steps if step.ok}
         missing = [name for name in required_steps if name not in passed]
         if missing:
             return f"soldr lint did not prove required step(s): {', '.join(missing)}"
@@ -139,12 +206,11 @@ def parse_soldr_porcelain(output: str, required_steps: Sequence[str]) -> str | N
 
 def exec_lane(name: str, steps: Sequence[Step], *, root: Path = ROOT) -> int:
     for step in steps:
-        env = dict(os.environ)
-        env.update(step.env)
+        proc_env = _env.child_env(values=dict(step.env_overrides))
         print(f"+ [{name}] ({step.cwd}) {' '.join(step.argv)}", flush=True)
         if step.soldr_lint_steps:
-            proc = subprocess.run(
-                list(step.argv), cwd=root / step.cwd, env=env,
+            proc = _env.run_with_env(
+                step.argv, proc_env, cwd=root / step.cwd,
                 capture_output=True, text=True, check=False, timeout=900,
             )
             combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
@@ -157,8 +223,8 @@ def exec_lane(name: str, steps: Sequence[Step], *, root: Path = ROOT) -> int:
                 print(f"attest: lane {name}: {problem}", file=sys.stderr)
                 return 1
         else:
-            proc = subprocess.run(
-                list(step.argv), cwd=root / step.cwd, env=env,
+            proc = _env.run_with_env(
+                step.argv, proc_env, cwd=root / step.cwd,
                 check=False, timeout=1200,
             )
             if proc.returncode != 0:
@@ -204,12 +270,16 @@ def _save_to_ledger(prooft: str, lane: str, bundle_path: Path, root: Path) -> No
         data = json.loads(res.stdout)
     except ValueError:
         return
-    if isinstance(data, dict) and isinstance(data.get("attestations"), list):
-        filtered = [a for a in data["attestations"] if a.get("lane") == lane]
-        if filtered:
-            data["attestations"] = filtered
-            bundle_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-            return
+    if isinstance(data, dict):
+        attestations = data.get("attestations")
+        if isinstance(attestations, list):
+            filtered = [a for a in attestations if isinstance(a, Mapping) and a.get("lane") == lane]
+            if filtered:
+                bundle_path.write_text(
+                    json.dumps({**data, "attestations": filtered}, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                return
     bundle_path.write_text(res.stdout, encoding="utf-8")
 
 

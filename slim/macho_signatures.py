@@ -19,6 +19,7 @@ import argparse
 import struct
 import sys
 from collections import Counter
+from enum import Enum
 from pathlib import Path
 
 MH_MAGIC_64 = 0xFEEDFACF  # little-endian thin 64-bit (arm64, x86_64)
@@ -29,13 +30,29 @@ LC_CODE_SIGNATURE = 0x1D
 CSMAGIC_EMBEDDED_SIGNATURE = 0xFADE0CC0
 CSMAGIC_BLOBWRAPPER = 0xFADE0B01  # the CMS signature slot
 CSSLOT_SIGNATURESLOT = 0x10000
-RANK = {"unsigned": 0, "adhoc": 1, "developer-id": 2}
 
 
-def _thin_signature(data: bytes, off: int) -> str:
+class SignatureKind(Enum):
+    UNSIGNED = "unsigned"
+    ADHOC = "adhoc"
+    DEVELOPER_ID = "developer-id"
+
+    @property
+    def rank(self) -> int:
+        return _RANK[self]
+
+
+_RANK: dict[SignatureKind, int] = {
+    SignatureKind.UNSIGNED: 0,
+    SignatureKind.ADHOC: 1,
+    SignatureKind.DEVELOPER_ID: 2,
+}
+
+
+def _thin_signature(data: bytes, off: int) -> SignatureKind:
     magic = struct.unpack_from("<I", data, off)[0]
     if magic not in (MH_MAGIC_64, MH_MAGIC):
-        return "unsigned"
+        return SignatureKind.UNSIGNED
     ncmds = struct.unpack_from("<I", data, off + 16)[0]
     cmd_off = off + (32 if magic == MH_MAGIC_64 else 28)
     for _ in range(ncmds):
@@ -44,12 +61,12 @@ def _thin_signature(data: bytes, off: int) -> str:
             sig_off, sig_size = struct.unpack_from("<II", data, cmd_off + 8)
             return _blob_kind(data, off + sig_off, sig_size)
         cmd_off += size
-    return "unsigned"
+    return SignatureKind.UNSIGNED
 
 
-def _blob_kind(data: bytes, start: int, size: int) -> str:
+def _blob_kind(data: bytes, start: int, size: int) -> SignatureKind:
     if size < 12 or struct.unpack_from(">I", data, start)[0] != CSMAGIC_EMBEDDED_SIGNATURE:
-        return "unsigned"
+        return SignatureKind.UNSIGNED
     count = struct.unpack_from(">I", data, start + 8)[0]
     for i in range(count):
         slot, blob_off = struct.unpack_from(">II", data, start + 12 + 8 * i)
@@ -58,11 +75,11 @@ def _blob_kind(data: bytes, start: int, size: int) -> str:
         magic, length = struct.unpack_from(">II", data, start + blob_off)
         # An ad-hoc signature may still carry an empty wrapper (length 8).
         if magic == CSMAGIC_BLOBWRAPPER and length > 8:
-            return "developer-id"
-    return "adhoc"
+            return SignatureKind.DEVELOPER_ID
+    return SignatureKind.ADHOC
 
 
-def classify(path: Path) -> str | None:
+def classify(path: Path) -> SignatureKind | None:
     """The signature kind of a Mach-O file, or None when it is not Mach-O."""
     with path.open("rb") as f:
         head = f.read(8)
@@ -79,18 +96,18 @@ def classify(path: Path) -> str | None:
     if not 0 < nfat < 16:
         return None
     wide = be == FAT_MAGIC_64
-    kinds = []
+    kinds: list[SignatureKind] = []
     for i in range(nfat):
         if wide:
             offset = struct.unpack_from(">Q", data, 8 + 32 * i + 8)[0]
         else:
             offset = struct.unpack_from(">I", data, 8 + 20 * i + 8)[0]
         kinds.append(_thin_signature(data, offset))
-    return min(kinds, key=RANK.__getitem__)
+    return min(kinds, key=lambda k: k.rank)
 
 
-def scan(root: Path) -> dict[Path, str]:
-    found = {}
+def scan(root: Path) -> dict[Path, SignatureKind]:
+    found: dict[Path, SignatureKind] = {}
     for path in [root] if root.is_file() else sorted(root.rglob("*")):
         if path.is_file() and not path.is_symlink():
             kind = classify(path)
@@ -107,11 +124,12 @@ def main() -> int:
     args = ap.parse_args()
     found = scan(args.root)
     counts = Counter(found.values())
-    weak = [p for p, k in found.items() if k != "developer-id"]
+    weak = [p for p, k in found.items() if k is not SignatureKind.DEVELOPER_ID]
     if args.list:
         for p in weak:
-            print(f"{found[p]:>9}  {p.relative_to(args.root)}")
-    print(", ".join(f"{counts[k]} {k}" for k in ("developer-id", "adhoc", "unsigned")))
+            print(f"{found[p].value:>9}  {p.relative_to(args.root)}")
+    order = (SignatureKind.DEVELOPER_ID, SignatureKind.ADHOC, SignatureKind.UNSIGNED)
+    print(", ".join(f"{counts[k]} {k.value}" for k in order))
     return 1 if args.fail_unsigned and weak else 0
 
 

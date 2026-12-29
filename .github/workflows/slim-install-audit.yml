@@ -92,7 +92,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          sparse-checkout: slim/ci_legs.py
+          sparse-checkout: |
+            slim/ci_legs.py
+            slim/_env.py
           sparse-checkout-cone-mode: false
       - env:
           GH_TOKEN: ${{ github.token }}

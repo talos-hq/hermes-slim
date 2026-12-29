@@ -24,16 +24,58 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import macho_signatures
+SLIM = Path(__file__).resolve().parents[1]
+if str(SLIM) not in sys.path:
+    sys.path.insert(0, str(SLIM))
+
+try:
+    from slim import _env, macho_signatures
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    import macho_signatures
+    from _env import EnvKey
+
+
+class NotaryStatus(Enum):
+    ACCEPTED = "Accepted"
+    OTHER = "Other"
+
+    @classmethod
+    def parse(cls, raw: object) -> NotaryStatus:
+        return cls.ACCEPTED if raw == cls.ACCEPTED.value else cls.OTHER
+
+
+@dataclass(frozen=True)
+class NotaryResult:
+    submission_id: str | None
+    status: NotaryStatus
+    raw_status: object
+    raw: object
+
+    @classmethod
+    def parse_json(cls, text: str) -> NotaryResult:
+        data = json.loads(text or "{}")
+        if isinstance(data, Mapping):
+            sub_id = data.get("id")
+            raw_status = data.get("status")
+            return cls(
+                submission_id=str(sub_id) if sub_id else None,
+                status=NotaryStatus.parse(raw_status),
+                raw_status=raw_status,
+                raw=data,
+            )
+        return cls(submission_id=None, status=NotaryStatus.OTHER, raw_status=None, raw=data)
 
 
 def inside_app(path: Path) -> bool:
@@ -58,7 +100,7 @@ def machos(paths: list[Path]) -> tuple[list[Path], list[Path]]:
             for macho, kind in macho_signatures.scan(path).items():
                 if inside_app(macho):
                     kept.add(next(p for p in macho.parents if p.suffix == ".app"))
-                elif kind == "developer-id":
+                elif kind is macho_signatures.SignatureKind.DEVELOPER_ID:
                     kept.add(macho)
                 else:
                     found.append(macho)
@@ -71,10 +113,14 @@ def machos(paths: list[Path]) -> tuple[list[Path], list[Path]]:
 
 def verify_kept(kept: list[Path]) -> None:
     for path in kept:
-        check = subprocess.run(["codesign", "--verify", "--deep", "--strict", str(path)],
-                               capture_output=True, text=True, timeout=300, check=False)
-        info = subprocess.run(["codesign", "-dv", "--verbose=2", str(path)],
-                              capture_output=True, text=True, timeout=60, check=False).stderr
+        check = subprocess.run(
+            ["codesign", "--verify", "--deep", "--strict", str(path)],
+            capture_output=True, text=True, timeout=300, check=False,
+        )
+        info = subprocess.run(
+            ["codesign", "-dv", "--verbose=2", str(path)],
+            capture_output=True, text=True, timeout=60, check=False,
+        ).stderr
         if check.returncode or "Authority=Developer ID Application" not in info:
             raise SystemExit(f"{path} is not intact and Developer ID signed: {check.stderr.strip()}")
         print(f"kept vendor signature: {path.name}", flush=True)
@@ -82,11 +128,17 @@ def verify_kept(kept: list[Path]) -> None:
 
 def sign(files: list[Path], identity: str, entitlements: Path) -> None:
     for path in files:
-        subprocess.run(["codesign", "--force", "--timestamp", "--options", "runtime",
-                        "--entitlements", str(entitlements), "--sign", identity, str(path)],
-                       check=True, timeout=300)
-    bad = [p for p in files if subprocess.run(["codesign", "--verify", "--strict", str(p)],
-                                              capture_output=True, timeout=60, check=False).returncode]
+        subprocess.run(
+            [
+                "codesign", "--force", "--timestamp", "--options", "runtime",
+                "--entitlements", str(entitlements), "--sign", identity, str(path),
+            ],
+            check=True, timeout=300,
+        )
+    bad = [
+        p for p in files
+        if subprocess.run(["codesign", "--verify", "--strict", str(p)], capture_output=True, timeout=60, check=False).returncode
+    ]
     if bad:
         raise SystemExit("codesign --verify failed:\n" + "\n".join(map(str, bad)))
     print(f"signed {len(files)} Mach-O binaries as {identity}", flush=True)
@@ -102,17 +154,23 @@ def notarize(files: list[Path], auth: list[str]) -> None:
             shutil.copy2(path, dest)
         archive = Path(tmp) / "binaries.zip"
         subprocess.run(["ditto", "-c", "-k", "--keepParent", str(payload), str(archive)], check=True, timeout=600)
-        out = subprocess.run(["xcrun", "notarytool", "submit", str(archive), *auth, "--wait",
-                              "--timeout", "30m", "--output-format", "json"],
-                             capture_output=True, text=True, timeout=2400, check=False)
-        result = json.loads(out.stdout or "{}")
-        print(f"notarization {result.get('id')}: {result.get('status')}", flush=True)
-        if result.get("status") != "Accepted":
-            if result.get("id"):
-                log = subprocess.run(["xcrun", "notarytool", "log", result["id"], *auth],
-                                     capture_output=True, text=True, timeout=300, check=False)
+        out = subprocess.run(
+            [
+                "xcrun", "notarytool", "submit", str(archive), *auth, "--wait",
+                "--timeout", "30m", "--output-format", "json",
+            ],
+            capture_output=True, text=True, timeout=2400, check=False,
+        )
+        result = NotaryResult.parse_json(out.stdout)
+        print(f"notarization {result.submission_id}: {result.raw_status}", flush=True)
+        if result.status is not NotaryStatus.ACCEPTED:
+            if result.submission_id:
+                log = subprocess.run(
+                    ["xcrun", "notarytool", "log", result.submission_id, *auth],
+                    capture_output=True, text=True, timeout=300, check=False,
+                )
                 print(log.stdout, log.stderr, sep="\n")
-            raise SystemExit(f"notarization failed: {out.stderr.strip() or result}")
+            raise SystemExit(f"notarization failed: {out.stderr.strip() or result.raw}")
 
 
 def main() -> int:
@@ -120,13 +178,14 @@ def main() -> int:
     ap.add_argument("--entitlements", type=Path, required=True)
     ap.add_argument("paths", type=Path, nargs="+")
     args = ap.parse_args()
-    identity = os.environ.get("APPLE_SIGNING_IDENTITY", "")
+    identity = _env.get_str(EnvKey.APPLE_SIGNING_IDENTITY)
     if not identity.startswith("Developer ID Application"):
         raise SystemExit("APPLE_SIGNING_IDENTITY must name a Developer ID Application identity")
     files, kept = machos(args.paths)
     sign(files, identity, args.entitlements)
     verify_kept(kept)
-    user, password = os.environ.get("APPLE_NOTARY_USER", ""), os.environ.get("APPLE_NOTARY_PASSWORD", "")
+    user = _env.get_str(EnvKey.APPLE_NOTARY_USER)
+    password = _env.get_str(EnvKey.APPLE_NOTARY_PASSWORD)
     team = re.search(r"\(([A-Z0-9]{10})\)$", identity)
     if user and password and team:
         notarize(files, ["--apple-id", user, "--password", password, "--team-id", team.group(1)])

@@ -17,6 +17,7 @@ from test_macho_signatures import superblob, thin
 
 spec = importlib.util.spec_from_file_location("sign_tree", SLIM / "macos" / "sign_tree.py")
 sign_tree = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = sign_tree
 spec.loader.exec_module(sign_tree)
 
 
