@@ -1,74 +1,18 @@
 # ============================================================================
-# Windows Desktop GUI install + update E2E driver (the REAL user flow)
+# Windows script install + update E2E driver
 # ============================================================================
-# Proves, on a real Windows machine, that a user who installs Hermes the way
-# the website tells them to can then update to the commit under test through
-# a real update surface -- with every leg driven through the GUI a user
-# actually touches:
+# Proves, on a real Windows machine, that a user who installs Hermes with the
+# website's one-liner (install.ps1) can then update to the commit under test.
 #
-#   INSTALL   - downloads the production Hermes-Setup.exe from the website,
-#               launches it HEADED, and AutoHotkey clicks Install, waits,
-#               then clicks Launch. The real Electron Hermes.exe must appear.
-#               The exe runs EXACTLY as shipped against serve.git, whose
-#               `main` is parked at OLD (-InstallRef, default: the newest
-#               release tag) -- so the install lands on OLD the same way a
-#               user's install landed on whatever main served that day.
-#   UPDATE    - OLD -> HEAD through the route selected by -Route:
-#                 desktop    (implemented) launch the installed Hermes.exe
-#                            under Playwright's Electron driver and CLICK
-#                            Settings -> About -> "Update now". The
-#                            production hand-off chain runs untouched:
-#                            marker, app quit, detached updater, `hermes
-#                            update`, desktop rebuild, RELAUNCH. Asserts
-#                            target sha, marker cleanup, result JSON (when
-#                            the script path wrote one), working hermes,
-#                            and the relaunched app window.
-#                 update     run `hermes update` from the installed command
-#                            (the CLI route a GUI user might take).
-#                 installer  re-run the bootstrap installer over the
-#                            existing install (download Hermes-Setup.exe
-#                            again, AHK clicks Install; lands on HEAD).
+#   INSTALL   - OLD's own scripts/install.ps1, headless, against serve.git,
+#               whose `main` is staged at OLD.
+#   UPDATE    - serve.git's `main` advances to the target, then the selected
+#               route runs: `hermes update`, or HEAD's install.ps1 re-run over
+#               the existing install.
+#   VERIFY    - the checkout, the launcher, the user's own state and plugins,
+#               and the install stamp all tell the truth about the target.
 #
-# HOW THE STAGING WORKS (no MITM proxy, no network fakery):
-#   We bare-clone the checkout into <workroot>\serve.git and point every git
-#   process at it with url.<file-url>.insteadOf rewrites for the two
-#   canonical repo URLs, via a driver-owned gitconfig selected with
-#   GIT_CONFIG_GLOBAL. (NOT GIT_CONFIG_COUNT/KEY_n/VALUE_n env config --
-#   install.ps1 sets those itself and silently clobbers them.) The
-#   installer's `git clone` and `hermes update`'s `git fetch origin`
-#   transparently hit OUR bare repo. Its `main` serves OLD for the install
-#   phase; the update phase advances it to HEAD -- an update becomes
-#   available exactly the way it does for a real user. Installer and
-#   updater run byte-for-byte as shipped; everything else (uv, PyPI, npm,
-#   the installer's raw.githubusercontent install.ps1 download) uses the
-#   real network, same as a user install.
-#
-# PROOF: screenshots at every renderer step (Playwright), full-desktop
-# screenshots around the installer/AHK phases, a rolling desktop capture
-# (every 3s) plus a continuous ffmpeg screen recording (recording.mkv) for
-# both phases, ahk.log, and the hand-off log. All uploaded as CI artifacts.
-#
-# DEVIATIONS FROM PRODUCTION (each one deliberate and small):
-#   * the git URL redirect itself
-#   * serve.git gets uploadpack.allowAnySHA1InWant=true so the installer's
-#     baked -Commit pin can be fetched from the redirected clone the same
-#     way GitHub's upload-pack allows it.
-#   * A dummy provider key is seeded after install so the update leg sees
-#     the ready app shell instead of the onboarding overlay (a real
-#     updating user has a configured provider).
-#   * The git shim reports the official URL. Detached updaters can resolve a
-#     different git.exe, so the test home also records that upstream setup was
-#     declined. The file:// transport must not prompt to add a second remote.
-#
-# USAGE (local Windows box or CI):
-#   powershell -File tests\install\windows-e2e.ps1 -Phase all
-#   ... -Phase stage / install / update / verify-stamp
-#   Phases share state via <workroot>\shas.json, so CI can run them as
-#   separate steps for readable logs. -InstallMethod and -Route are
-#   orthogonal axes: the install phase dispatches on -InstallMethod, the
-#   update phase on -Route, and install writes what update needs (paths,
-#   how OLD landed) into the shared state - so any implemented update can
-#   follow any implemented install.
+# The native desktop app (apps/desktop-native) has no leg here yet.
 # ============================================================================
 
 param(
@@ -77,21 +21,15 @@ param(
 
     # How OLD gets installed, named by the same ids the combination
     # generator (scripts/sandbox/generate-e2e-matrix.mjs) declares.
-    [ValidateSet("desktop-installer@latest", "installer-script", "installer-script+desktop")]
-    [string]$InstallMethod = "desktop-installer@latest",
+    [ValidateSet("installer-script")]
+    [string]$InstallMethod = "installer-script",
 
     # Update method to exercise in the update phase, same id namespace.
-    # open-app-update (from a desktop-installer install) and hermes-update /
-    # installer-script / installer-script+desktop (from script installs) are
-    # implemented; the rest are declared arms so the surface is stable when
-    # they land.
-    [ValidateSet("open-app-update", "hermes-desktop-app-update", "hermes-update", "desktop-installer@latest", "installer-script", "installer-script+desktop")]
-    [string]$Route = "open-app-update",
+    [ValidateSet("hermes-update", "installer-script")]
+    [string]$Route = "hermes-update",
 
     # The OLD version: the ref served as `main` while the installer runs,
-    # i.e. what the user starts on. The published Hermes-Setup.exe carries
-    # no commit pin (Pin { commit: None, branch: "main" }) -- it installs
-    # whatever `main` points at, so staging OLD means serving it there.
+    # i.e. what the user starts on.
     # Empty or "auto" = newest release tag in the checkout (the "user on
     # the current release" starting point, same philosophy as the linux
     # axis's tag matrix). "auto" exists because `powershell -File` silently
@@ -109,8 +47,6 @@ param(
 
     [string]$WorkRoot = $(if ($env:HERMES_E2E_WORKROOT) { $env:HERMES_E2E_WORKROOT } else { Join-Path $env:TEMP "hermes-desktop-gui-e2e" }),
 
-    [string]$SetupExeUrl = "https://hermes-assets.nousresearch.com/Hermes-Setup.exe",
-
     # Driver dependencies come from the current checkout lockfile.
     [string]$DriverNode = $env:HERMES_E2E_NODE
 )
@@ -125,12 +61,11 @@ $OutputEncoding = [Console]::OutputEncoding
 
 # One PM tool store per leg. setup-pm exports HERMES_RUNTIME_DIR (its own
 # store) and HERMES_PYTHON for this job's tooling. A user's machine has one
-# store, <HERMES_HOME>\tools, and the desktop smoke already launches the app
-# that way (smoke-env.mjs drops every HERMES_* override). When install.ps1
-# and `hermes update` saw the job's store while the smoke did not, a leg
-# settled onto two stores and the update rewrote its own running launcher
-# ("source launcher publication failed"). No product step (installer, app,
-# update, chat) sees the job's variables; the driver keeps setup-pm only
+# store, <HERMES_HOME>\tools. When install.ps1 and `hermes update` saw the
+# job's store while a later product launch did not, a leg settled onto two
+# stores and the update rewrote its own running launcher ("source launcher
+# publication failed"). No product step (installer, update) sees the job's
+# variables; the driver keeps setup-pm only
 # through $DriverPython. PATH keeps setup-pm's tools, as older installers
 # expect uv/ripgrep there.
 $DriverPython = if ($env:HERMES_PYTHON) { $env:HERMES_PYTHON } else { (Get-Command python.exe -ErrorAction Stop).Source }
@@ -153,43 +88,12 @@ $HermesHome  = Join-Path $WorkRoot "hermes-home"
 $InstallDir  = Join-Path $HermesHome "hermes-agent"
 $StatePath   = Join-Path $WorkRoot "shas.json"
 $ProofRoot   = Join-Path $WorkRoot "proof"
-$AhkDir      = Join-Path $WorkRoot "ahk"
 $AssetsDir   = Join-Path $PSScriptRoot "e2e-assets"
 if (-not $DriverNode) { $DriverNode = (Get-Command node.exe -ErrorAction Stop).Source }
 $env:HERMES_E2E_NODE = $DriverNode
-$env:HERMES_DESKTOP_USER_DATA_DIR = Join-Path $WorkRoot 'electron-user-data'
 $script:ChatMock = $null
 $script:ChatFailure = $false
-. (Join-Path $AssetsDir 'desktop-smoke-windows.ps1')
-
-function Start-JourneyChat {
-    if (-not $script:ChatMock) {
-        $script:ChatFailure = $true
-        $script:ChatMock = Start-DesktopJourneyMock $DriverNode $AssetsDir $WorkRoot $HermesHome $ProofRoot
-        $script:ChatFailure = $false
-    }
-}
-
-function Invoke-DesktopCheckpoint([string]$ChatPhase, [string]$Commit, [string]$Method) {
-    # Every checkpoint chats through the journey mock. Without it the smoke starts a private mock,
-    # and the detached gateway that checkpoint leaves running keeps that dead URL into later steps;
-    # the journey mock's URL file lets a later step's mock rebind the same port.
-    Start-JourneyChat
-    $script:ChatFailure = $true
-    # The app must be able to detach its gateway, as from a user's launch (see Invoke-OutsideRunnerJob).
-    $chatExit = Invoke-OutsideRunnerJob "desktop-$ChatPhase" $WorkRoot $DriverNode @(
-        (Join-Path $AssetsDir 'source-desktop-smoke.mjs'),
-        '--root', $InstallDir, '--home', $HermesHome, '--user-data', $env:HERMES_DESKTOP_USER_DATA_DIR,
-        '--out', $ProofRoot, '--phase', $ChatPhase, '--expect-commit', $Commit, '--desktop', $script:ExpectedDesktop, '--method', $Method)
-    if ($chatExit -ne 0) { throw "Mandatory desktop chat $ChatPhase failed (exit $chatExit)" }
-    $script:ChatFailure = $false
-}
-
-function Confirm-OldChat([string]$Out) {
-    $receipt = Get-Content -LiteralPath (Join-Path $Out 'desktop-chat-old.json') -Raw | ConvertFrom-Json
-    if ($receipt.status -ne 'passed') { throw 'Mandatory OLD update-window chat failed' }
-    $script:ChatFailure = $false
-}
+. (Join-Path $AssetsDir 'journey-mock.ps1')
 
 $RepoUrlHttps = "https://github.com/NousResearch/hermes-agent.git"
 $RepoUrlSsh   = "git@github.com:NousResearch/hermes-agent.git"
@@ -359,16 +263,6 @@ function Get-InstalledHead {
     return Invoke-Git @("-C", $InstallDir, "rev-parse", "HEAD")
 }
 
-function Get-DesktopExe {
-    foreach ($c in @(
-        (Join-Path $InstallDir "apps\desktop\release\win-unpacked\Hermes.exe"),
-        (Join-Path $InstallDir "apps\desktop\release\win-arm64-unpacked\Hermes.exe")
-    )) {
-        if (Test-Path -LiteralPath $c) { return $c }
-    }
-    return $null
-}
-
 # Install-side state snapshot, taken BEFORE Test-HermesRuns can throw: on
 # app-update legs the updater runs detached and its transcript lands in the
 # product logs and hand-off files, not in this driver. Copy those plus the
@@ -431,7 +325,7 @@ function Test-HermesRuns([string]$Label) {
         Write-Host "  first startup after the update ran (exit $startupExit); the checks below assert the launcher it must have published"
         $hermesExe = Get-SourceHermes $InstallDir
     }
-    & $DriverPython -B (Join-Path $AssetsDir 'source_driver.py') --root $InstallDir --launcher $hermesExe --desktop $script:ExpectedDesktop
+    & $DriverPython -B (Join-Path $AssetsDir 'source_driver.py') --root $InstallDir --launcher $hermesExe
     $verifyExit = $LASTEXITCODE
     # Stale desktop output is the symptom; an owed build's cause is in the update's own logs.
     # Diagnostics only: their own error must not replace the verification's.
@@ -529,7 +423,7 @@ function Show-OwedUpdateBuild([datetime]$SinceUtc) {
 }
 
 function Invoke-RefInstaller {
-    param([string]$Ref, [string]$Label, [switch]$IncludeDesktop)
+    param([string]$Ref, [string]$Label)
     $script = Join-Path $WorkRoot "install-$Label.ps1"
     (Invoke-Git @("-C", $RepoRoot, "show", "$Ref`:scripts/install.ps1")) -join "`n" |
         Set-Content -LiteralPath $script -Encoding UTF8
@@ -537,14 +431,6 @@ function Invoke-RefInstaller {
     $text = Get-Content -LiteralPath $script -Raw
     if ($text -match '\$NonInteractive') { $flags += "-NonInteractive" }
     else { $flags += "-SkipSetup" }
-    if ($IncludeDesktop) {
-        # The desktop stage is the point of this leg: a ref without the
-        # parameter is a hard failure, not a silent plain install.
-        if ($text -notmatch '\$IncludeDesktop') {
-            throw "E2E ASSERTION FAILED: ref $Ref does not support -IncludeDesktop; this leg cannot mean what it claims"
-        }
-        $flags += "-IncludeDesktop"
-    }
     New-Item -ItemType Directory -Path (Join-Path $WorkRoot "logs") -Force | Out-Null
     $log = Join-Path $WorkRoot "logs\install-$Label.log"
     # uv reads the CURRENT DIRECTORY's project metadata. Run from inside this
@@ -572,10 +458,6 @@ function Invoke-RefInstaller {
         throw "E2E ASSERTION FAILED: install.ps1 ($Label) was still running after $InstallDeadlineMinutes minutes; the process table and stacks above show where"
     }
     Assert-True ($installExit -eq 0) "install.ps1 ($Label) exited 0"
-}
-
-function Assert-DesktopArtifact([string]$Label) {
-    Assert-True ($null -ne (Get-DesktopExe)) "$Label -- desktop app built by installer under apps\desktop\release"
 }
 
 function Invoke-HermesUpdate {
@@ -672,225 +554,6 @@ function Stop-HangWatchdog($Job) {
     }
 }
 
-function Invoke-ManualCardUpdate([string]$ReceiptPath, [string]$TargetSha) {
-    Assert-True (Test-Path -LiteralPath $ReceiptPath) "manual update card produced a receipt"
-    $manual = Get-Content -LiteralPath $ReceiptPath -Raw | ConvertFrom-Json
-    Assert-True ($manual.command -match '^hermes update(?:\s|$)') "manual update card instructed hermes update"
-    Invoke-HermesUpdate
-    Assert-True ((Get-InstalledHead) -eq $TargetSha) "manual update landed on target commit"
-    Test-HermesRuns "post-manual-update"
-    Assert-True ($null -ne (Get-DesktopExe)) "Hermes.exe still present after manual update"
-}
-
-function Clear-HistoricalInstallerChurn {
-    # Installers before 679e9cd2943d ("stage hermes launchers in the managed
-    # binary dir, not the git checkout") copied the hermes/hermes-acp
-    # launchers into the checkout's bin\, untracked and unignored. That
-    # commit gitignores /bin/ and deliberately keeps the legacy copies (its
-    # update-tail migration only strips their PATH entry), so after the
-    # update they are ignored; only the OLD Desktop's pre-update check sees
-    # them. Exclude exactly those two paths, and only from such an OLD.
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    & $script:RealGitExe -C $RepoRoot merge-base --is-ancestor 679e9cd2943dddf59f50486c265a7ab110ad0f19 (Read-State).old 2>&1 | Out-Null
-    $ancestorExit = $LASTEXITCODE
-    $ErrorActionPreference = $prevEap
-    Assert-True ($ancestorExit -in 0, 1) "git merge-base --is-ancestor answered for the launcher-layout commit (exit $ancestorExit)"
-    $legacyLaunchers = if ($ancestorExit -eq 1) { @("? bin/hermes.exe", "? bin/hermes-acp.exe") } else { @() }
-    Clear-SourceInstallerChurn `
-        -InstallDir $InstallDir -WorkRoot $WorkRoot `
-        -RealGitExe $script:RealGitExe -DriverNode $DriverNode -AssetsDir $AssetsDir `
-        -LegacyLaunchers $legacyLaunchers
-}
-
-function Invoke-HermesDesktopAppUpdate([string]$TargetSha) {
-    # The hermes-desktop launch surface: `hermes desktop` runs its whole
-    # real pipeline; the driver intercepts the product's final spawn
-    # (argv/cwd/env captured by e2e-assets/launch-capture/sitecustomize.py)
-    # and re-executes it under Playwright, which clicks Update now.
-    $hermesExe = Get-SourceHermes $InstallDir
-    $spec = Join-Path $WorkRoot "launch-spec.json"
-    New-Item -ItemType Directory -Path (Join-Path $WorkRoot "logs") -Force | Out-Null
-    $log = Join-Path $WorkRoot "logs\desktop-launch-capture.log"
-
-    $capDir = Join-Path $AssetsDir "launch-capture"
-    $prevPy = $env:PYTHONPATH
-    $prevCap = $env:HERMES_E2E_CAPTURE_LAUNCH
-    $env:PYTHONPATH = if ($prevPy) { "$capDir;$prevPy" } else { $capDir }
-    $env:HERMES_E2E_CAPTURE_LAUNCH = $spec
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    Push-Location $InstallDir
-    try {
-        if ($hermesExe.StartsWith((Join-Path $InstallDir '.hermes'), [StringComparison]::OrdinalIgnoreCase)) {
-            # The PM launcher runs its interpreter with -I, so PYTHONPATH never
-            # imports sitecustomize. Same as installer-script-e2e.sh: ask the
-            # launcher for its own isolated command and inject the hook into it.
-            & $DriverPython -I (Join-Path $capDir 'pm-launch.py') $hermesExe $spec 2>&1 | Add-TsPrefix | Out-File -Encoding UTF8 $log
-        } else {
-            # Pre-PM venv console scripts load sitecustomize from PYTHONPATH.
-            & $hermesExe desktop 2>&1 | Add-TsPrefix | Out-File -Encoding UTF8 $log
-        }
-        $capExit = $LASTEXITCODE
-    } finally {
-        Pop-Location
-        $ErrorActionPreference = $prevEap
-        $env:PYTHONPATH = $prevPy
-        $env:HERMES_E2E_CAPTURE_LAUNCH = $prevCap
-    }
-    Write-LogGroup "hermes desktop (launch capture) transcript" $log
-    Assert-True ($capExit -eq 0) "hermes desktop exited 0 during launch capture"
-    Assert-True (Test-Path -LiteralPath "$spec.captured") "a launch was actually captured (exit 0 without a launch must not pass)"
-    Clear-HistoricalInstallerChurn
-
-    $node = $DriverNode
-    $chatOut = Join-Path $ProofRoot 'update-window'
-    Remove-Item -LiteralPath (Join-Path $chatOut 'desktop-chat-old.json') -Force -ErrorAction SilentlyContinue
-    $script:ChatFailure = $true
-    $prevEap = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    Push-Location $WorkRoot
-    try {
-        # 30 min, not the 10 min default: from v2026.9.24 the app's update
-        # runs the historical venv->PM takeover plus a full Desktop rebuild
-        # (9m43s measured), like the 35 min open-app-update wait below.
-        & $node (Join-Path $AssetsDir "launch-from-spec.mjs") --spec $spec `
-            --old-sha (Read-State).old --chat-out $chatOut --mock-url $env:HERMES_E2E_MOCK_URL `
-            --result (Join-Path $HermesHome ".hermes-update-result.json") `
-            --expect-sha $TargetSha --repo-dir $InstallDir --timeout-ms 1800000 2>&1 |
-            ForEach-Object { Write-Host "  pw| $_" }
-        $driveExit = $LASTEXITCODE
-    } finally {
-        Pop-Location
-        $ErrorActionPreference = $prevEap
-    }
-    Confirm-OldChat $chatOut
-    $manualReceipt = Join-Path $chatOut 'manual-update.json'
-    if ($driveExit -eq 42) {
-        Invoke-ManualCardUpdate $manualReceipt $TargetSha
-        return
-    }
-    Assert-True ($driveExit -eq 0) "app driven via captured hermes desktop spec; update completed"
-
-    # The production updater relaunches Hermes. Close that verified window
-    # normally so the test-owned checkpoint starts and owns its own backend.
-    $desktopExe = Get-DesktopExe
-    $deadline = (Get-Date).AddMinutes(5)
-    $windows = @()
-    while ((Get-Date) -lt $deadline) {
-        $windows = @(Get-VerifiedDesktopWindows $desktopExe)
-        if ($windows.Count -eq 1) { break }
-        Start-Sleep -Seconds 2
-    }
-    Assert-True ($windows.Count -eq 1) "updated desktop relaunched exactly one verified window"
-    $script:ChatFailure = $true
-    Close-VerifiedDesktop $desktopExe $windows[0].Id
-}
-
-# Evidence for a GUI-driver failure, taken while the installer is still alive: which Hermes
-# processes exist (was Hermes.exe ever started, and by whom), the installer's thread states,
-# and a full memory dump of the installer. The installer's tracing log is buffered and never
-# reaches disk when the job kills it; the dump still holds it. A Launch that left the
-# installer on LAUNCHING had no other trace (tests/install/e2e-assets/install-and-launch.ahk).
-function Save-GuiDriverFailureEvidence([System.Diagnostics.Process]$Installer, [string]$OutDir) {
-    New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-    Get-CimInstance Win32_Process |
-        Where-Object { $_.Name -match '^(hermes|msedgewebview2|python|uv|git|node)' -or $_.ParentProcessId -eq $Installer.Id } |
-        Sort-Object CreationDate |
-        Select-Object ProcessId, ParentProcessId, CreationDate, Name, CommandLine |
-        Format-Table -AutoSize -Wrap | Out-String -Width 400 |
-        Tee-Object -FilePath (Join-Path $OutDir "processes.txt") | Write-Host
-    if ($Installer.HasExited) {
-        Write-Host "  Hermes-Setup.exe already exited (code $($Installer.ExitCode) at $($Installer.ExitTime))"
-        return
-    }
-    $Installer.Refresh()
-    $Installer.Threads |
-        Select-Object Id, ThreadState, WaitReason, StartTime, TotalProcessorTime |
-        Format-Table -AutoSize | Out-String -Width 200 |
-        Tee-Object -FilePath (Join-Path $OutDir "installer-threads.txt") | Write-Host
-    if (-not ('HdE2E.Dump' -as [type])) {
-        Add-Type -Namespace HdE2E -Name Dump -MemberDefinition @'
-[DllImport("dbghelp.dll", SetLastError = true)]
-public static extern bool MiniDumpWriteDump(IntPtr hProcess, uint processId, Microsoft.Win32.SafeHandles.SafeFileHandle hFile, uint dumpType, IntPtr exceptionParam, IntPtr userStreamParam, IntPtr callbackParam);
-'@
-    }
-    $dumpPath = Join-Path $OutDir "Hermes-Setup.dmp"
-    $file = [System.IO.File]::Create($dumpPath)
-    try {
-        # MiniDumpWithFullMemory | MiniDumpWithHandleData | MiniDumpWithThreadInfo
-        $ok = [HdE2E.Dump]::MiniDumpWriteDump($Installer.Handle, [uint32]$Installer.Id, $file.SafeFileHandle, 0x1006, [IntPtr]::Zero, [IntPtr]::Zero, [IntPtr]::Zero)
-        $err = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
-    }
-    finally {
-        $file.Close()
-    }
-    if ($ok) { Write-Host "  Hermes-Setup.exe dump: $dumpPath ($([math]::Round((Get-Item $dumpPath).Length / 1MB, 1)) MB)" }
-    else { Write-Host "  Hermes-Setup.exe dump failed (Win32 error $err)" }
-}
-
-function Save-DesktopScreenshot([string]$OutFile) {
-    # Single full-desktop screenshot (primary screen).
-    try {
-        Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
-        $gfx = [System.Drawing.Graphics]::FromImage($bmp)
-        $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-        $bmp.Save($OutFile, [System.Drawing.Imaging.ImageFormat]::Png)
-        $gfx.Dispose(); $bmp.Dispose()
-        Write-Host "  desktop screenshot: $OutFile"
-    } catch {
-        Write-Host "  WARNING: desktop screenshot failed: $($_.Exception.Message)"
-    }
-}
-
-function Start-DesktopRecorder([string]$OutDir) {
-    # Rolling desktop capture: one PNG every 3s from a detached PowerShell,
-    # capped at 800 frames (~40 min). Proof that survives any step failure.
-    New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
-    $script = Join-Path $WorkRoot "recorder.ps1"
-    @'
-param([string]$OutDir)
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-for ($i = 0; $i -lt 800; $i++) {
-    if (Test-Path (Join-Path $OutDir "STOP")) { break }
-    try {
-        $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $bmp = New-Object System.Drawing.Bitmap($bounds.Width, $bounds.Height)
-        $gfx = [System.Drawing.Graphics]::FromImage($bmp)
-        $gfx.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
-        $bmp.Save((Join-Path $OutDir ("frame-{0:D4}.png" -f $i)), [System.Drawing.Imaging.ImageFormat]::Png)
-        $gfx.Dispose(); $bmp.Dispose()
-    } catch {}
-    Start-Sleep -Seconds 3
-}
-'@ | Set-Content -LiteralPath $script -Encoding UTF8
-    $proc = Start-Process -FilePath "powershell.exe" `
-        -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $script, "-OutDir", $OutDir `
-        -WindowStyle Hidden -PassThru
-    Write-Host "  desktop recorder started (pid $($proc.Id)) -> $OutDir"
-    return $proc
-}
-
-function Stop-DesktopRecorder($proc, [string]$OutDir) {
-    try { Set-Content -LiteralPath (Join-Path $OutDir "STOP") -Value "stop" } catch {}
-    if ($proc) {
-        try { $proc.WaitForExit(8000) | Out-Null } catch {}
-        try { if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force } } catch {}
-    }
-}
-
-function Stop-HermesAppProcesses([string]$Label) {
-    # Close the desktop app the blunt way between phases (a user quitting).
-    # Only Hermes.exe (Electron) -- never hermes.exe (the venv CLI shim).
-    $procs = @(Get-Process -Name "Hermes" -ErrorAction SilentlyContinue)
-    foreach ($p in $procs) {
-        try { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } catch {}
-    }
-    if ($procs.Count -gt 0) {
-        Write-Host "  [$Label] stopped $($procs.Count) Hermes.exe process(es)"
-        Start-Sleep -Seconds 3
-    }
-}
-
 # ----------------------------------------------------------------------------
 # Phase: stage -- serve.git with `main` at OLD (advanced to HEAD by update-gui)
 # ----------------------------------------------------------------------------
@@ -978,355 +641,6 @@ function Invoke-PhaseStage {
     New-Item -ItemType Directory -Path $ProofRoot -Force | Out-Null
 }
 
-# ----------------------------------------------------------------------------
-# Phase: install-gui -- website Hermes-Setup.exe, headed, AHK-driven
-# ----------------------------------------------------------------------------
-function Invoke-PhaseInstallGui {
-    param(
-        # "install" (first run, must land on OLD) or "update" (re-run over an
-        # existing install after serve.git advanced, must land on the target).
-        [string]$Mode = "install",
-        [string]$ExpectedSha = "",
-        [string]$ExpectedLabel = ""
-    )
-    $state = Read-State
-    if ($Mode -eq "install") {
-        $ExpectedSha = $state.old
-        $ExpectedLabel = "OLD ($($state.old_ref))"
-    }
-    Write-Step "$($Mode.ToUpper()) (GUI): Hermes-Setup.exe from the website, headed, AHK clicks"
-    $proof = Join-Path $ProofRoot $(if ($Mode -eq "install") { "install-gui" } else { "update-gui-installer" })
-    New-Item -ItemType Directory -Path $proof -Force | Out-Null
-
-    # The production installer binary comes from the website. Pair its script
-    # input with the source revision it will materialize. A branch-following
-    # installer can otherwise run today's install.ps1 against OLD, whose tree
-    # legitimately lacks helpers added later (for example
-    # apps/desktop/scripts/ensure-rolldown-binding.mjs). The bootstrap's public
-    # dev-source seam changes only script resolution. The GUI binary and cloned
-    # source remain the real artifacts under test.
-    $bootstrapRoot = Join-Path $WorkRoot "bootstrap-source-$Mode"
-    $bootstrapScripts = Join-Path $bootstrapRoot "scripts"
-    New-Item -ItemType Directory -Path $bootstrapScripts -Force | Out-Null
-    $installScript = Join-Path $bootstrapScripts "install.ps1"
-    (Invoke-Git @("-C", $RepoRoot, "show", "$ExpectedSha`:scripts/install.ps1")) -join "`n" |
-        Set-Content -LiteralPath $installScript -Encoding UTF8
-    Copy-Item $installScript (Join-Path $proof "bootstrap-install-script.ps1") -Force
-    $scriptBlob = Invoke-Git @("-C", $RepoRoot, "rev-parse", "$ExpectedSha`:scripts/install.ps1")
-    @(
-        "source_commit=$ExpectedSha"
-        "script_blob=$scriptBlob"
-    ) | Set-Content -LiteralPath (Join-Path $proof "bootstrap-install-script.txt") -Encoding ASCII
-    Write-Host "  bootstrap script is scripts/install.ps1 from $ExpectedLabel ($ExpectedSha)"
-
-    $setupExe = Join-Path $WorkRoot "Hermes-Setup.exe"
-    if (-not (Test-Path -LiteralPath $setupExe)) {
-        Write-Host "  downloading $SetupExeUrl"
-        Invoke-DownloadWithRetry $SetupExeUrl $setupExe
-    }
-    Assert-True ((Get-Item $setupExe).Length -gt 1MB) "Hermes-Setup.exe downloaded ($([math]::Round((Get-Item $setupExe).Length / 1MB, 1)) MB)"
-
-    # AutoHotkey v2, portable zip (no installer, no winget flakes).
-    $ahkExe = Join-Path $AhkDir "AutoHotkey64.exe"
-    if (-not (Test-Path -LiteralPath $ahkExe)) {
-        $zip = Join-Path $WorkRoot "ahk.zip"
-        Invoke-DownloadWithRetry "https://github.com/AutoHotkey/AutoHotkey/releases/download/v2.0.19/AutoHotkey_2.0.19.zip" $zip
-        Expand-Archive -Path $zip -DestinationPath $AhkDir -Force
-    }
-    Assert-True (Test-Path -LiteralPath $ahkExe) "AutoHotkey64.exe available"
-
-    # AHK script + button templates side by side (ImageSearch resolves
-    # relative to the script dir).
-    Copy-Item -Path (Join-Path $AssetsDir "install-and-launch.ahk"), (Join-Path $AssetsDir "install-button.png"), (Join-Path $AssetsDir "launch-button.png") -Destination $AhkDir -Force
-
-    $env:HERMES_HOME = $HermesHome
-    New-Item -ItemType Directory -Path $HermesHome -Force | Out-Null
-    # The installer launches the app, and a fresh desktop install opens the first-run
-    # onboarding chat with a live model turn that can hold the window open past the
-    # close below. This journey tests install and update: record onboarding as done.
-    $rootConfig = Join-Path $HermesHome 'config.yaml'
-    if (-not (Test-Path -LiteralPath $rootConfig)) {
-        Set-Content -LiteralPath $rootConfig -Value "onboarding:`n  run: false" -Encoding ascii
-    }
-
-    $recorder = Start-DesktopRecorder (Join-Path $proof "desktop-frames")
-    $ahkLog = Join-Path $proof "ahk.log"
-    try {
-        Save-DesktopScreenshot (Join-Path $proof "00-before-installer.png")
-
-        # Launch the real headed installer. Scope the paired script source to
-        # this process only so later product launches cannot inherit it.
-        $previousSetupSource = $env:HERMES_SETUP_DEV_REPO_ROOT
-        $env:HERMES_SETUP_DEV_REPO_ROOT = $bootstrapRoot
-        try {
-            $installer = Start-Process -FilePath $setupExe -PassThru
-        }
-        finally {
-            if ($null -eq $previousSetupSource) {
-                Remove-Item Env:HERMES_SETUP_DEV_REPO_ROOT -ErrorAction SilentlyContinue
-            }
-            else {
-                $env:HERMES_SETUP_DEV_REPO_ROOT = $previousSetupSource
-            }
-        }
-        Write-Host "  Hermes-Setup.exe launched (pid $($installer.Id))"
-
-        # Drive it: Install click -> wait -> Launch click -> Hermes.exe window.
-        # Arg 3 lets the AHK script use the installer's own log as the
-        # install-finished fallback signal.
-        $ahk = Start-Process -FilePath $ahkExe `
-            -ArgumentList (Join-Path $AhkDir "install-and-launch.ahk"), $ahkLog, "Hermes-Setup.exe", (Join-Path $HermesHome "logs\bootstrap-installer.log") `
-            -PassThru
-        # Install on a cold runner takes a while; the AHK script's own inner
-        # timeout (45 min on the Launch wait) is the effective budget.
-        if (-not $ahk.WaitForExit(50 * 60 * 1000)) {
-            Stop-Process -Id $ahk.Id -Force -ErrorAction SilentlyContinue
-            throw "AutoHotkey driver did not finish within 50 minutes"
-        }
-        if (Test-Path -LiteralPath $ahkLog) {
-            Get-Content -LiteralPath $ahkLog | ForEach-Object { Write-Host "  ahk| $_" }
-        }
-        if ($ahk.ExitCode -ne 0) {
-            # Evidence must not replace the driver's own failure below.
-            try { Save-GuiDriverFailureEvidence $installer (Join-Path $proof "driver-failure") }
-            catch { Write-Host "  evidence capture failed: $_" }
-        }
-        Assert-True ($ahk.ExitCode -eq 0) "AutoHotkey driver exited 0 (Install clicked, Launch clicked, app window seen)"
-
-        Save-DesktopScreenshot (Join-Path $proof "01-app-launched.png")
-
-        # The Launch hand-off under test: the app the installer spawned must
-        # actually be running.
-        Assert-True ($null -ne (Get-Process -Name "Hermes" -ErrorAction SilentlyContinue)) "Hermes.exe process is running (installer Launch hand-off worked)"
-
-        # Installer should have exited after Launch.
-        if (-not $installer.HasExited) {
-            Start-Sleep -Seconds 10
-        }
-        Assert-True $installer.HasExited "Hermes-Setup.exe exited after Launch"
-    }
-    finally {
-        Stop-DesktopRecorder $recorder (Join-Path $proof "desktop-frames")
-        # Surface the installer's own log win or lose, full and folded.
-        $bootLog = Join-Path $HermesHome "logs\bootstrap-installer.log"
-        if (Test-Path -LiteralPath $bootLog) {
-            Write-Host "::group::bootstrap-installer.log"
-            Get-Content -LiteralPath $bootLog | Write-Host
-            Write-Host "::endgroup::"
-            Copy-Item $bootLog $proof -Force -ErrorAction SilentlyContinue
-        }
-    }
-
-    # The installer cloned/updated from serve.git's `main`; the phase's
-    # expected sha says where that must land (install: OLD; update: HEAD).
-    $installedSha = Get-InstalledHead
-    Write-Host "  installer landed on: $installedSha (expected $ExpectedLabel = $ExpectedSha)"
-    Assert-True ($installedSha -eq $ExpectedSha) "installed checkout is at $ExpectedLabel"
-    if ($Mode -eq "install") {
-        Assert-True ($installedSha -ne $state.current) "installed checkout differs from HEAD (an update is genuinely available)"
-    }
-    Test-HermesRuns "post-$Mode-gui"
-    Assert-True ($null -ne (Get-DesktopExe)) "packaged Desktop Hermes.exe exists"
-
-    # The installer Launch proof above must pass before a test-owned launch.
-    $script:ChatFailure = $true
-    Close-VerifiedDesktop (Get-DesktopExe)
-    # The installer-launched renderer boots before the journey seeds its local
-    # mock provider. Its disposable userData can therefore persist the release's
-    # default OpenRouter choice and override the mock on the checkpoint relaunch.
-    # Reset only this driver-owned pre-checkpoint state; OLD -> HEAD keeps the
-    # state created by the checkpoint itself.
-    if (Test-Path -LiteralPath $env:HERMES_DESKTOP_USER_DATA_DIR) {
-        Remove-Item -LiteralPath $env:HERMES_DESKTOP_USER_DATA_DIR -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $env:HERMES_DESKTOP_USER_DATA_DIR -Force | Out-Null
-    $chatPhase = if ($Mode -eq 'install') { 'old' } else { 'new' }
-    @{ phase=$chatPhase; launch='post-installer-launch'; handoffProof=$proof } | ConvertTo-Json |
-        Set-Content (Join-Path $ProofRoot "desktop-chat-$chatPhase-launch.json")
-    Invoke-DesktopCheckpoint $chatPhase $ExpectedSha 'desktop-installer@latest'
-}
-
-# ----------------------------------------------------------------------------
-# Phase: update-gui -- OLD -> HEAD through the selected route
-# ----------------------------------------------------------------------------
-function Invoke-GuiUpdateDesktopRoute([string]$TargetSha) {
-    Write-Step "UPDATE (GUI, route=desktop): advance served main -> $TargetSha, click Update now"
-    $proof = Join-Path $ProofRoot "update-gui"
-    New-Item -ItemType Directory -Path $proof -Force | Out-Null
-
-    $env:HERMES_HOME = $HermesHome
-
-    # The update becomes available the way it does for a real user: the
-    # remote's main moves forward. (Install ran against main = OLD.)
-    Invoke-Git @("-C", $ServeRepo, "update-ref", "refs/heads/main", $TargetSha) | Out-Null
-    Write-Host "  serve.git main advanced to $TargetSha"
-
-    $desktopExe = Get-DesktopExe
-    Assert-True ($null -ne $desktopExe) "packaged Hermes.exe present before update"
-
-    $resultPath = Join-Path $HermesHome ".hermes-update-result.json"
-    $markerPath = Join-Path $HermesHome ".hermes-update-in-progress"
-    Remove-Item -LiteralPath $resultPath -Force -ErrorAction SilentlyContinue
-
-    $node = $DriverNode
-
-    $recorder = Start-DesktopRecorder (Join-Path $proof "desktop-frames")
-    try {
-        # Launch the installed app and click through Settings -> About ->
-        # Update now. Exit 0 = the app quit for the updater hand-off.
-        $driver = Join-Path $AssetsDir 'drive-update.cjs'
-        Remove-Item -LiteralPath (Join-Path $proof 'desktop-chat-old.json') -Force -ErrorAction SilentlyContinue
-        $script:ChatFailure = $true
-        Push-Location $WorkRoot
-        $prevEap = $ErrorActionPreference
-        $ErrorActionPreference = "Continue"
-        try {
-            & $node $driver $desktopExe $proof (Read-State).old $TargetSha 2>&1 |
-                ForEach-Object { Write-Host "  $_" }
-            $driveExit = $LASTEXITCODE
-        } finally {
-            Pop-Location
-            $ErrorActionPreference = $prevEap
-        }
-        Confirm-OldChat $proof
-        $manualReceipt = Join-Path $proof 'manual-update.json'
-        if ($driveExit -eq 42) {
-            Invoke-ManualCardUpdate $manualReceipt $TargetSha
-            Invoke-DesktopCheckpoint 'new' $TargetSha 'open-app-update-manual'
-            return
-        }
-        Assert-True ($driveExit -eq 0) "GUI driver clicked Update now and the app quit for hand-off"
-
-        # The detached updater (spawned by the app, NOT by us) now runs
-        # `hermes update` + desktop rebuild + relaunch. Which updater depends
-        # on the installed checkout, and BOTH are production paths:
-        #   * checkouts shipping scripts/desktop-update.ps1 -> that script,
-        #     which writes .hermes-update-result.json on every exit;
-        #   * older checkouts -> the staged hermes-setup.exe --update flow,
-        #     which does NOT write the result JSON.
-        # So: poll for COMPLETION = (result JSON) OR (checkout reached the
-        # target sha AND the marker is gone). The sha/marker/hermes/relaunch
-        # asserts below are the hard gate either way; the JSON is asserted
-        # only when the script path produced it.
-        #
-        # The update pulls a large diff AND does a full Electron desktop
-        # rebuild (vite + electron-builder) plus a uv sync; a WORKING updater
-        # finishes well under 35 minutes on these runners (slowest observed
-        # leg anywhere in the matrix: 29m end to end). A wedged updater never
-        # finishes at any bound, so a longer wait only delays the report.
-        # The desktop-build output goes to logs/update.log (not the streamed
-        # handoff log), so we tail update.log here to show progress.
-        Write-Host "  waiting for the detached updater to finish (up to 35 min) ..."
-        $updateLog = Join-Path $HermesHome "logs\update.log"
-        $updateLogPos = 0
-        $deadline = (Get-Date).AddMinutes(35)
-        $waitStartUtc = (Get-Date).ToUniversalTime()
-        $owedBuild = $null
-        # Tail any new update.log lines so the desktop-rebuild phase is visible in the CI step
-        # output. Dot-sourced, so it advances this scope's position.
-        $tailUpdateLog = {
-            if (Test-Path -LiteralPath $updateLog) {
-                try {
-                    $lines = @(Get-Content -LiteralPath $updateLog -ErrorAction SilentlyContinue)
-                    if ($lines.Count -gt $updateLogPos) {
-                        $lines[$updateLogPos..($lines.Count - 1)] | ForEach-Object { Write-Host "    update.log| $_" }
-                        $updateLogPos = $lines.Count
-                    }
-                } catch {}
-            }
-        }
-        while ((Get-Date) -lt $deadline) {
-            if (Test-Path -LiteralPath $resultPath) { break }
-            # A receipt that owes the desktop build caps the wait at 10 more minutes instead of
-            # the 35-min bound: where the relaunched app retries the build while holding the
-            # marker (~4 min on a healthy runner), that is room to heal. The script path writes
-            # its result before it relaunches, so it still goes straight to verification.
-            if (-not $owedBuild) {
-                $owedBuild = Get-OwedUpdateBuild $waitStartUtc
-                if ($owedBuild) {
-                    Write-Host "  update receipt owes the desktop build ($owedBuild); waiting 10 more minutes for the relaunch to retry it"
-                    $deadline = @($deadline, (Get-Date).AddMinutes(10)) | Sort-Object | Select-Object -First 1
-                }
-            }
-            $head = ""
-            try { $head = Get-InstalledHead } catch {}
-            if ($head -eq $TargetSha -and -not (Test-Path -LiteralPath $markerPath)) { break }
-            . $tailUpdateLog
-            Start-Sleep -Seconds 20
-        }
-        # The update can finish between polls: its last lines (a failed fetch's error, which
-        # leg_retry judges) are printed before the result is asserted.
-        . $tailUpdateLog
-        if (Test-Path -LiteralPath $resultPath) {
-            $result = Get-Content -LiteralPath $resultPath -Raw | ConvertFrom-Json
-            Write-Host "  updater result: ok=$($result.ok) code=$($result.exit_code) msg=$($result.message)"
-            Assert-True ([bool]$result.ok) "updater result ok=true"
-        } else {
-            Write-Host "  (no result JSON -- staged-binary updater path; relying on sha/marker/relaunch asserts)"
-        }
-
-        # Marker may briefly outlive the result write; allow it a moment.
-        $mDeadline = (Get-Date).AddMinutes(2)
-        while ((Get-Date) -lt $mDeadline -and (Test-Path -LiteralPath $markerPath)) { Start-Sleep -Seconds 5 }
-        $markerLabel = if ($owedBuild) { "update marker cleaned up (the update owes the desktop build: $owedBuild)" } else { "update marker cleaned up" }
-        Assert-True (-not (Test-Path -LiteralPath $markerPath)) $markerLabel
-
-        Assert-True ((Get-InstalledHead) -eq $TargetSha) "checkout landed on target commit"
-        Test-HermesRuns "post-update"
-        Assert-True ($null -ne (Get-DesktopExe)) "Hermes.exe still present after update"
-
-        # The production hand-off relaunches the desktop (RelaunchExe).
-        # A relaunched window is the user-visible proof the update loop closed.
-        Write-Host "  waiting for the relaunched Hermes.exe ..."
-        $rDeadline = (Get-Date).AddMinutes(5)
-        $relaunched = $null
-        while ((Get-Date) -lt $rDeadline) {
-            $relaunched = Get-Process -Name "Hermes" -ErrorAction SilentlyContinue
-            if ($relaunched) { break }
-            Start-Sleep -Seconds 5
-        }
-        Assert-True ($null -ne $relaunched) "updater relaunched the desktop app"
-        Start-Sleep -Seconds 12   # let the window paint for the screenshot
-        # Foreground the relaunched Hermes window so the proof screenshot
-        # captures IT, not whatever else is on top (the full-desktop grab is
-        # otherwise at the mercy of z-order -- an earlier run caught VS Code).
-        $mainProc = $null
-        try {
-            $mainProc = Get-Process -Name "Hermes" -ErrorAction SilentlyContinue |
-                Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
-            if ($mainProc) {
-                Add-Type -Namespace HdE2E -Name Win -MemberDefinition @'
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
-[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int n);
-'@ -ErrorAction SilentlyContinue
-                [HdE2E.Win]::ShowWindow($mainProc.MainWindowHandle, 9) | Out-Null   # SW_RESTORE
-                [HdE2E.Win]::SetForegroundWindow($mainProc.MainWindowHandle) | Out-Null
-                Start-Sleep -Seconds 2
-            }
-        } catch {}
-        Assert-True ($null -ne $mainProc) "relaunch has a foregroundable desktop window"
-        Save-DesktopScreenshot (Join-Path $proof "99-relaunched-desktop.png")
-        # Native relaunch and read-only product verification already passed.
-        $script:ChatFailure = $true
-        Close-VerifiedDesktop (Get-DesktopExe) $mainProc.Id
-        @{ phase='new'; launch='post-update-launch'; automaticRelaunch=$true } | ConvertTo-Json |
-            Set-Content (Join-Path $ProofRoot 'desktop-chat-new-launch.json')
-        Invoke-DesktopCheckpoint 'new' $TargetSha $Route
-    }
-    finally {
-        Stop-DesktopRecorder $recorder (Join-Path $proof "desktop-frames")
-        $handoffLog = Join-Path $HermesHome "logs\desktop-update-handoff.log"
-        if (Test-Path -LiteralPath $handoffLog) {
-            Copy-Item $handoffLog (Join-Path $proof "desktop-update-handoff.log") -Force -ErrorAction SilentlyContinue
-        }
-        # The whole log keeps faults of attempts that recovered: print it only for a build still owed.
-        try { Show-OwedUpdateBuild ([datetime]::MinValue) } catch { Write-Host "  (could not read the update's logs: $($_.Exception.Message))" }
-
-        # Quit the relaunched app so job teardown is clean.
-        Stop-HermesAppProcesses "post-update"
-    }
-}
-
 # --- plugin upgrade-preservation hooks -------------------------------------
 # A tagged upgrade must not delete or modify anything under the active
 # home's plugins/** or any profile's plugins/** tree: wrapper markers
@@ -1394,7 +708,7 @@ function Invoke-UserStateActions {
     if (-not $script:ChatMock) {
         # Same mock + config writer the desktop chat checkpoints use, so the
         # leg has a genuinely configured provider rather than a dummy key.
-        $script:ChatMock = Start-DesktopJourneyMock $DriverNode $AssetsDir $WorkRoot $HermesHome $ProofRoot
+        $script:ChatMock = Start-JourneyMock $DriverNode $AssetsDir $WorkRoot $HermesHome $ProofRoot
     }
     $prevLazy = $env:HERMES_DISABLE_LAZY_INSTALLS
     $prevEap = $ErrorActionPreference
@@ -1582,57 +896,29 @@ function Invoke-PhaseInstall {
     # checkout at OLD, hermes runs, and state carries how OLD landed so any
     # update arm can follow any install arm.
     $state = Read-State
-    $script:ExpectedDesktop = if ($InstallMethod -eq 'installer-script') { 'absent' } else { 'present' }
     # Isolated install target for every arm; serve.git's file:// origin
     # looks like a fork to the updater, whose "add the official repo as
     # upstream?" prompt would hang a headless run - the marker is the
     # product's own suppression mechanism.
     $env:HERMES_HOME = $HermesHome
     New-Item -ItemType Directory -Path $HermesHome -Force | Out-Null
-    switch ($InstallMethod) {
-        "desktop-installer@latest" {
-            Invoke-PhaseInstallGui
-        }
-        "installer-script" {
-            Write-Step "INSTALL (script): OLD's own install.ps1, headless"
-            Invoke-RefInstaller $state.old "old"
-            Assert-True ((Get-InstalledHead) -eq $state.old) "installed checkout is at OLD"
-            Test-HermesRuns "post-install-script"
-        }
-        "installer-script+desktop" {
-            Write-Step "INSTALL (script+desktop): OLD's own install.ps1 -IncludeDesktop, headless"
-            Invoke-RefInstaller $state.old "old" -IncludeDesktop
-            Assert-True ((Get-InstalledHead) -eq $state.old) "installed checkout is at OLD"
-            Test-HermesRuns "post-install-script-desktop"
-            Assert-DesktopArtifact "OLD"
-        }
-    }
-    if ($InstallMethod -ne 'desktop-installer@latest') {
-        Invoke-DesktopCheckpoint 'old' $state.old $InstallMethod
-    }
+    Write-Step "INSTALL (script): OLD's own install.ps1, headless"
+    Invoke-RefInstaller $state.old "old"
+    Assert-True ((Get-InstalledHead) -eq $state.old) "installed checkout is at OLD"
+    Test-HermesRuns "post-install-script"
     Assert-RedirectIsTransportOnly
     Invoke-UserStateActions
 }
 
 function Invoke-PhaseUpdate {
     $state = Read-State
-    $script:ExpectedDesktop = if ($InstallMethod -ne 'installer-script' -or $Route -in @(
-        'installer-script+desktop', 'desktop-installer@latest', 'open-app-update', 'hermes-desktop-app-update'
-    )) { 'present' } else { 'absent' }
     $env:HERMES_HOME = $HermesHome
     # Match the POSIX driver's explicit opt-out when a detached updater bypasses
     # the PATH shim and sees our local transport as a fork.
     New-Item -ItemType File -Path (Join-Path $HermesHome ".skip_upstream_prompt") -Force | Out-Null
 
     # The update becomes available the way it does for a real user: the
-    # remote's main moves forward. The GUI route re-advances harmlessly
-    # (same sha); script routes need it here because only the GUI arm's
-    # helper used to own this step.
-    # The mock provider is journey setup, not an upgrade mutation. Configure it
-    # before preservation snapshots so its stable endpoint is part of baseline state.
-    if ($Route -in @('open-app-update', 'hermes-desktop-app-update', 'desktop-installer@latest')) {
-        Start-JourneyChat
-    }
+    # remote's main moves forward.
     Set-SourceMainChannel $InstallDir
     # Snapshot every plugin tree BEFORE the upgrade moves anything.
     Invoke-PreserveSnapshot
@@ -1643,42 +929,12 @@ function Invoke-PhaseUpdate {
     Write-Host "  serve.git main advanced to $($state.current)"
 
     switch ($Route) {
-        "open-app-update" {
-            # Meaningful only where an OS entry point exists - install.ps1
-            # -IncludeDesktop registers shortcuts too, so both desktop-
-            # bearing installs qualify; the workflow gate enforces which
-            # pairs are dispatched.
-            Invoke-GuiUpdateDesktopRoute $state.current
-        }
-        "hermes-desktop-app-update" {
-            Invoke-HermesDesktopAppUpdate $state.current
-        }
         "hermes-update" {
             Invoke-HermesUpdate
         }
         "installer-script" {
             # A user re-running the one-liner today gets the CURRENT script.
             Invoke-RefInstaller $state.current "head"
-        }
-        "installer-script+desktop" {
-            Invoke-RefInstaller $state.current "head" -IncludeDesktop
-            Assert-DesktopArtifact "HEAD"
-        }
-        "desktop-installer@latest" {
-            # A user re-downloading Hermes-Setup.exe and clicking Install over
-            # the existing install (the GUI twin of re-running the one-liner).
-            # Windows has no already-installed fast path, so the full installer
-            # UI shows and the same AHK drive applies; install.ps1's repository
-            # stage fetches into the existing checkout, now aimed at HEAD.
-            # Rotate the bootstrap log first: it appends across runs, and the
-            # AHK's "bootstrap complete" fallback must not match the install
-            # phase's completion line.
-            $bootLog = Join-Path $HermesHome "logs\bootstrap-installer.log"
-            if (Test-Path -LiteralPath $bootLog) {
-                Move-Item -LiteralPath $bootLog -Destination "$bootLog.install-phase" -Force
-            }
-            Invoke-PhaseInstallGui -Mode "update" -ExpectedSha $state.current -ExpectedLabel $state.target_label
-            Assert-DesktopArtifact "HEAD"
         }
     }
 
@@ -1687,9 +943,6 @@ function Invoke-PhaseUpdate {
     Assert-UserShims
     Invoke-PreserveVerify
     Invoke-UserStateVerify
-    if ($Route -notin @('open-app-update', 'desktop-installer@latest')) {
-        Invoke-DesktopCheckpoint 'new' $state.current $Route
-    }
 }
 
 function Invoke-CheckedPhaseUpdate {

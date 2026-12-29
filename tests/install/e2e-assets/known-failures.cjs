@@ -20,24 +20,12 @@ function readOptional(file) {
   }
 }
 
-// Each harness keeps its own work-root layout: shas.json + hermes-home on
-// windows-e2e.ps1, shas.env + home/.hermes on macos-desktop-e2e.sh.
+// The work-root layout windows-e2e.ps1 keeps: shas.json + hermes-home.
 const WORK_ROOTS = {
   windows: root => ({
     state: JSON.parse(fs.readFileSync(path.join(root, 'shas.json'), 'utf8').replace(/^\uFEFF/, '')),
-    logs: {
-      update: readOptional(path.join(root, 'logs', 'update.log')),
-      desktop: readOptional(path.join(root, 'hermes-home', 'logs', 'desktop.log')),
-    },
+    logs: { update: readOptional(path.join(root, 'logs', 'update.log')) },
   }),
-  macos: root => {
-    const env = Object.fromEntries(fs.readFileSync(path.join(root, 'shas.env'), 'utf8')
-      .split(/\r?\n/).filter(line => line.includes('=')).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
-    return {
-      state: { old: env.OLD_SHA, current: env.TARGET_SHA, old_ref: env.OLD_REF },
-      logs: { bootstrap: readOptional(path.join(root, 'home', '.hermes', 'logs', 'bootstrap-installer.log')) },
-    }
-  },
 }
 
 function classifyWorkRoot(root, installMethod, updateMethod, error, platform = 'windows') {

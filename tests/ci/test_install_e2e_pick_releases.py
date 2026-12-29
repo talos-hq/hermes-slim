@@ -44,13 +44,10 @@ def _pick_step() -> dict:
 
 
 @pytest.mark.platforms("linux")
-@pytest.mark.parametrize(("install_ref", "has_desktop"), [
-    ("v2026.3.12", False),
-    ("v0.23.2", True),
-])
-def test_explicit_install_ref_fetches_missing_tag_from_origin(tmp_path, install_ref, has_desktop):
+@pytest.mark.parametrize("install_ref", ["v2026.3.12", "v0.23.2"])
+def test_explicit_install_ref_fetches_missing_tag_from_origin(tmp_path, install_ref):
     clone = _tagless_clone(tmp_path)
     ctx = {"inputs": {"tag-count": "3", "install-ref": install_ref, "exclude-ref": "", "release": False}}
     out = workflow_steps.outputs(_pick_step(), ctx, cwd=clone)
-    assert json.loads(out["tags"]) == [{"ref": install_ref, "desktop": has_desktop}]
+    assert json.loads(out["tags"]) == [install_ref]
     assert _git(clone, "tag", "--list").stdout.split() == [install_ref]

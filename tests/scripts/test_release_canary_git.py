@@ -1,6 +1,5 @@
 """Canary policy on real Git refs; GitHub publication stays an inert boundary."""
 from datetime import datetime, timezone, UTC
-import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 import subprocess
@@ -8,12 +7,6 @@ import subprocess
 import pytest
 
 from tests.scripts.test_release_tags import release, release_repo
-
-_SPEC = importlib.util.spec_from_file_location(
-    "render_builds_table", Path(__file__).resolve().parents[2] / "scripts/render-builds-table.py")
-assert _SPEC and _SPEC.loader
-builds_table = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(builds_table)
 
 real_generate_changelog = release.generate_changelog
 GITHUB_BODY_LIMIT = 125_000
@@ -69,13 +62,7 @@ def canary_repo(tmp_path, monkeypatch, release_repo):
     monkeypatch.setattr(release, "generate_changelog", lambda *args, **kwargs: "fixture notes")
     from scripts.releases import versioning
     monkeypatch.setattr(versioning, "published_stable_identity", lambda repository: ("1.2.3", None))
-    monkeypatch.setattr(
-        versioning, "published_channel_identity",
-        lambda _repository, _channel: (
-            (release.release_version(release.get_last_canary_tag()), git("rev-parse", "HEAD"))
-            if release.get_last_canary_tag() in published else None
-        ),
-    )
+    monkeypatch.setattr(versioning, "published_canary_tags", lambda _repository, run=None: sorted(published))
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     return git, remote, calls
 
@@ -138,7 +125,7 @@ def test_incomplete_canary_redispatches_the_existing_receipt(canary_repo, monkey
     calls.clear()
 
     from scripts.releases import versioning
-    monkeypatch.setattr(versioning, "published_channel_identity", lambda *_args: None)
+    monkeypatch.setattr(versioning, "published_canary_tags", lambda *_args, **_kwargs: [])
     release.cmd_canary(args)
 
     assert [call[1:3] for call in calls].count(["workflow", "run"]) == 1
@@ -194,23 +181,8 @@ def _most_commits_github_accepts(tag):
     return low
 
 
-def _every_download(tag):
-    version = release.release_version(tag)
-    names = [
-        f"releases/tag/{tag}/{app}-{version}-{os_name}-{arch}.{extension}"
-        for app in ("HermesBundled", "HermesLight")
-        for os_name, arch, extension in (("mac", "arm64", "dmg"), ("win", "x64", "msix"), ("win", "arm64", "msix"),
-                                         ("linux", "x64", "AppImage"), ("linux", "arm64", "AppImage"))
-    ]
-    return builds_table.render_tables(
-        builds_table.parse_assets(names), "https://hermes-assets.example.invalid",
-        ["termux-deb (failure)", "smoke-windows (failure)"],
-        "https://github.com/fixture/release/actions/runs/1",
-    )
-
-
 @pytest.mark.parametrize("day", ["busy", "just under GitHub's limit"])
-def test_canary_draft_keeps_room_for_its_builds_table(canary_repo, github_bodies, monkeypatch, day):
+def test_canary_draft_fits_githubs_body_limit(canary_repo, github_bodies, monkeypatch, day):
     git, _remote, calls = canary_repo
     git("commit", "--allow-empty", "-qm", "stable")
     git("tag", "v1.2.3")
@@ -222,7 +194,7 @@ def test_canary_draft_keeps_room_for_its_builds_table(canary_repo, github_bodies
     release.cmd_canary(canary_args(no_changelog=False))
 
     body = github_bodies[tag]
-    assert len(builds_table.splice(body, _every_download(tag))) <= GITHUB_BODY_LIMIT
+    assert len(body) <= GITHUB_BODY_LIMIT
     assert f"**Full Changelog**: [{tag}]" in body
     assert [call[1:3] for call in calls].count(["workflow", "run"]) == 1
 
@@ -246,10 +218,9 @@ def test_canary_tag_pushed_without_a_draft_is_recovered_on_a_busy_repository(can
     release.cmd_canary(canary_args("20260819T103000Z", no_changelog=False))
 
     body = github_bodies[tag]
-    assert builds_table.MARKER in body
     assert f"(https://github.com/fixture/release/commits/{tag})" in body
     assert f"# Hermes Agent v{release.release_version(tag)} ({tag})" in body
-    assert len(builds_table.splice(body, _every_download(tag))) <= GITHUB_BODY_LIMIT
+    assert len(body) <= GITHUB_BODY_LIMIT
     assert [call[1:3] for call in calls].count(["workflow", "run"]) == 1
 
 
@@ -262,7 +233,7 @@ def test_resuming_an_unpublished_canary_refuses_policy_or_lane_mismatch(canary_r
 
     # Scheduled canary tags HEAD with requireGreen=False and fails before publishing.
     release.cmd_canary(canary_args("20260818T064100Z", require_green=False))
-    monkeypatch.setattr(versioning, "published_channel_identity", lambda *_args: None)
+    monkeypatch.setattr(versioning, "published_canary_tags", lambda *_args, **_kwargs: [])
     calls.clear()
 
     # Manual dispatch with require_green=True must refuse instead of silently re-dispatching
@@ -278,7 +249,7 @@ def test_resuming_an_unpublished_canary_refuses_policy_or_lane_mismatch(canary_r
 
     # Resuming with different lanes is refused without dispatching.
     with pytest.raises(ValueError, match="lanes"):
-        release.cmd_canary(canary_args("20260818T120000Z", require_green=False, with_lanes=["termux"]))
+        release.cmd_canary(canary_args("20260818T120000Z", require_green=False, without_lanes=["pm-bundle"]))
     assert calls == []
     with pytest.raises(ValueError, match="lanes"):
         release.cmd_canary(canary_args("20260818T120000Z", require_green=False, without_lanes=["nix"]))
@@ -289,12 +260,8 @@ def test_resuming_an_unpublished_canary_refuses_policy_or_lane_mismatch(canary_r
     assert [call[1:3] for call in calls].count(["workflow", "run"]) == 1
 
     # Once published, a quiet-day scheduled run with a different flag stays a clean no-op.
-    head = git("rev-parse", "HEAD")
-    monkeypatch.setattr(
-        versioning,
-        "published_channel_identity",
-        lambda *_args: ("1.2.3+canary.20260818T064100Z", head),
-    )
+    monkeypatch.setattr(versioning, "published_canary_tags",
+                        lambda *_args, **_kwargs: ["canary.20260818T064100Z-v1.2.3"])
     calls.clear()
     release.cmd_canary(canary_args("20260819T064100Z", require_green=True))
     assert not any(call[1:3] in (["release", "create"], ["workflow", "run"]) for call in calls)
@@ -307,15 +274,15 @@ def test_the_claim_records_the_chosen_lanes_and_green_policy(canary_repo):
     git("commit", "--allow-empty", "-qm", "feat: next")
     from scripts.releases import lanes as lane_set, stable
 
-    # A canary can never run the signed-package upgrade arms; asking for them cuts nothing.
-    with pytest.raises(SystemExit, match="cannot run upgrade"):
+    # A lane that does not exist cuts nothing.
+    with pytest.raises(SystemExit, match="unknown lane upgrade"):
         release.cmd_canary(canary_args(with_lanes=["upgrade"]))
     assert not git("tag", "--list", "canary.*") and calls == []
     tag = "canary.20260818T103000Z-v1.2.3"
-    release.cmd_canary(canary_args(without_lanes=["nix,linux"], require_green=False))
+    release.cmd_canary(canary_args(without_lanes=["nix,pm-bundle"], require_green=False))
     message = git("--git-dir", str(remote), "tag", "-l", tag, "--format=%(contents)")
     claim = stable.canary_claim(message, tag=tag, commit=git("rev-parse", "HEAD"))
-    assert claim["lanes"] == lane_set.CANARY - {"nix", "linux"}
+    assert claim["lanes"] == lane_set.CANARY - {"nix", "pm-bundle"}
     assert claim["requireGreen"] is False
 
 
@@ -366,21 +333,21 @@ def test_stable_dispatch_and_failure(monkeypatch, tmp_path):
         or subprocess.CompletedProcess(command, 0, "", ""),
     )
     monkeypatch.setattr(release, "_default_branch", lambda _repo: "main")
-    assert release.dispatch_desktop_build("v1.2.3", "owner/repo")
+    assert release.dispatch_release_pipeline("v1.2.3", "owner/repo")
     # Stable dispatches the default-branch workflow, like canary; the tag is an input.
     assert calls == [[
         "gh", "workflow", "run", "stable-release.yml", "--ref", "main",
         "-f", "tag=v1.2.3", "--repo", "owner/repo",
     ]]
     with pytest.raises(ValueError):
-        release.dispatch_desktop_build("v1.2.3/other", "owner/repo")
+        release.dispatch_release_pipeline("v1.2.3/other", "owner/repo")
     monkeypatch.setattr(
         release.subprocess,
         "run",
         lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "refused"),
     )
-    assert release.dispatch_desktop_build("v1.2.3", "owner/repo") is False
+    assert release.dispatch_release_pipeline("v1.2.3", "owner/repo") is False
     monkeypatch.setattr(release.shutil, "which", lambda _: None)
-    assert release.dispatch_desktop_build(
+    assert release.dispatch_release_pipeline(
         "canary.20260818T103000Z-v1.2.3", "owner/repo"
     ) is False

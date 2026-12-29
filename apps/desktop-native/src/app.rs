@@ -1,0 +1,379 @@
+//! The `gfx::App`: owns `AppState`, drains the gateway worker's actions each frame,
+//! renders the view, and applies what the view emitted.
+
+use crate::gateway::Link;
+use crate::model::{update, Action, AppState, Command, ThemeChoice};
+use crate::view::{shell, ViewCtx};
+use crate::{shot, theme};
+use kernal_api::gfx::{self, Event, Frame};
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+/// Debug / test hooks for a live window.
+#[derive(Clone, Debug, Default)]
+pub struct Hooks {
+    pub exit_after_ms: Option<u64>,
+    pub screenshot_after: Option<(u64, PathBuf)>,
+    /// `--dump-state`: mirror the model (and widget rects) to this file.
+    pub dump_state: Option<PathBuf>,
+    /// `--control`: apply actions appended to this file.
+    pub control: Option<PathBuf>,
+    /// Logical window size asked for (reported in the dump).
+    pub size: (f32, f32),
+}
+
+pub struct App {
+    pub state: AppState,
+    ctx: ViewCtx,
+    link: Option<Link>,
+    hooks: Hooks,
+    started: Instant,
+    applied_theme: ThemeChoice,
+    screenshot_requested: bool,
+    screenshot_done: bool,
+    frames: u64,
+    dump_seq: u64,
+    dump_last: String,
+    dump_at: Option<Instant>,
+    control_offset: u64,
+    /// The hit map of the frame before, to notice widgets that are still moving.
+    last_hits: std::collections::BTreeMap<String, [f32; 4]>,
+    press: Press,
+}
+
+/// The last primary-button press, for `--dump-state`: a test reads it to tell a click
+/// that reached its widget from one that landed beside it.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
+struct Press {
+    /// How many presses this window has seen.
+    count: u64,
+    /// The frame that received it.
+    frame: u64,
+    x: f32,
+    y: f32,
+    /// The clickable widgets under it in the frame that was on screen (a row and the
+    /// button in it both count).
+    widgets: Vec<String>,
+}
+
+impl App {
+    /// An app that only renders `state` (fixtures, snapshots): no worker, no clock.
+    pub fn offline(state: AppState, live: bool) -> Self {
+        Self::build(state, None, Hooks::default(), live)
+    }
+
+    pub fn live(state: AppState, link: Link, hooks: Hooks) -> Self {
+        Self::build(state, Some(link), hooks, true)
+    }
+
+    fn build(state: AppState, link: Option<Link>, hooks: Hooks, live: bool) -> Self {
+        Self {
+            applied_theme: state.theme,
+            state,
+            ctx: ViewCtx::new(live),
+            link,
+            hooks,
+            started: Instant::now(),
+            screenshot_requested: false,
+            screenshot_done: false,
+            frames: 0,
+            dump_seq: 0,
+            dump_last: String::new(),
+            dump_at: None,
+            control_offset: 0,
+            last_hits: std::collections::BTreeMap::new(),
+            press: Press::default(),
+        }
+    }
+
+    pub fn with_hooks(mut self, hooks: Hooks) -> Self {
+        self.hooks = hooks;
+        self
+    }
+
+    pub fn dispatch(&mut self, action: Action) {
+        for command in update(&mut self.state, action) {
+            self.run(command);
+        }
+    }
+
+    fn run(&mut self, command: Command) {
+        match &self.link {
+            Some(link) => link.send(command),
+            // Without a backend only "connect" has a visible answer.
+            None if command == Command::Connect => {
+                let message =
+                    "This window was opened from a fixture; there is no gateway to connect to."
+                        .to_string();
+                self.dispatch(Action::ConnectFailed {
+                    message,
+                    detail: String::new(),
+                });
+            }
+            None => {}
+        }
+    }
+
+    fn drain_worker(&mut self) {
+        let mut inbox = Vec::new();
+        if let Some(link) = &self.link {
+            while let Ok(action) = link.actions.try_recv() {
+                inbox.push(action);
+            }
+        }
+        for action in inbox {
+            self.dispatch(action);
+        }
+    }
+
+    /// Wheel-up over the transcript releases the follow-the-tail latch (the scroll
+    /// regions do their own scrolling; the sidebar's is not the transcript's).
+    fn route_scroll(&mut self, f: &Frame<'_>) {
+        let mut scrolled_up = false;
+        for event in f.events() {
+            match event {
+                Event::PointerMoved { x, y, .. } => self.ctx.pointer = (*x, *y),
+                Event::PointerLeft => self.ctx.pointer = (f32::MAX, f32::MAX),
+                Event::Scroll { dy, .. } if *dy > 0.0 => {
+                    let (x, y) = self.ctx.pointer;
+                    scrolled_up |= !self.ctx.sidebar.contains(x, y);
+                }
+                _ => {}
+            }
+        }
+        if scrolled_up && self.state.follow_tail {
+            self.dispatch(Action::ScrolledUp);
+        }
+    }
+
+    /// Note each primary press against the hit map of the frame that was on screen
+    /// (call before that map is cleared for the next render).
+    fn note_presses(&mut self, f: &Frame<'_>) {
+        for event in f.events() {
+            let Event::PointerButton {
+                button: gfx::PointerButton::Primary,
+                pressed: true,
+                x,
+                y,
+                ..
+            } = event
+            else {
+                continue;
+            };
+            let under = |rect: &&[f32; 4]| {
+                *x >= rect[0] && *x < rect[0] + rect[2] && *y >= rect[1] && *y < rect[1] + rect[3]
+            };
+            let widgets = self
+                .ctx
+                .hits
+                .iter()
+                .filter(|(_, rect)| under(rect))
+                .map(|(id, _)| id.clone())
+                .collect();
+            self.press = Press {
+                count: self.press.count + 1,
+                frame: self.frames + 1,
+                x: *x,
+                y: *y,
+                widgets,
+            };
+        }
+    }
+
+    /// `--control`: apply the complete JSON lines appended since the last frame.
+    fn drain_control(&mut self) {
+        let Some(path) = self.hooks.control.clone() else {
+            return;
+        };
+        let Ok(bytes) = std::fs::read(&path) else {
+            return;
+        };
+        let start = usize::try_from(self.control_offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let Some(end) = bytes[start..]
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map(|i| start + i + 1)
+        else {
+            return;
+        };
+        self.control_offset = end as u64;
+        for line in String::from_utf8_lossy(&bytes[start..end])
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+        {
+            match serde_json::from_str::<Action>(line) {
+                Ok(action) => self.dispatch(action),
+                Err(error) => eprintln!("hermes-desktop: --control line ignored ({error}): {line}"),
+            }
+        }
+    }
+
+    /// Write the dump once, for an offscreen render (`--fixture --screenshot --dump-state`).
+    pub fn write_dump(&mut self, hooks: &Hooks) {
+        self.hooks.dump_state.clone_from(&hooks.dump_state);
+        self.hooks.size = hooks.size;
+        self.dump_at = None;
+        self.dump_state();
+    }
+
+    /// `--dump-state`: rewrite the file when the model or the hit map changed.
+    fn dump_state(&mut self) {
+        let Some(path) = self.hooks.dump_state.clone() else {
+            return;
+        };
+        if self
+            .dump_at
+            .is_some_and(|at| at.elapsed() < Duration::from_millis(50))
+        {
+            return;
+        }
+        let body =
+            serde_json::json!({ "state": self.state, "hit": self.ctx.hits, "press": self.press })
+                .to_string();
+        if body == self.dump_last {
+            return;
+        }
+        self.dump_seq += 1;
+        let (width, height) = self.hooks.size;
+        let document = serde_json::json!({
+            "seq": self.dump_seq,
+            "frame": self.frames,
+            "window": { "width": width, "height": height, "scale": 1.0 },
+            "state": self.state,
+            "hit": self.ctx.hits,
+            "hit_source": "tracked",
+            "press": self.press,
+        });
+        let tmp = path.with_extension("tmp");
+        let written =
+            std::fs::write(&tmp, document.to_string()).and_then(|()| std::fs::rename(&tmp, &path));
+        match written {
+            Ok(()) => {
+                self.dump_last = body;
+                self.dump_at = Some(Instant::now());
+            }
+            Err(error) => eprintln!(
+                "hermes-desktop: --dump-state {} failed: {error}",
+                path.display()
+            ),
+        }
+    }
+
+    fn hooks(&mut self, f: &mut Frame<'_>) {
+        let elapsed = self.ctx.elapsed_ms;
+        let mut captured = None;
+        for event in f.events() {
+            if let Event::Screenshot {
+                width,
+                height,
+                rgba,
+            } = event
+            {
+                captured = Some((*width, *height, rgba.clone()));
+            }
+        }
+        if let (Some((width, height, rgba)), Some((_, path))) =
+            (captured, &self.hooks.screenshot_after)
+        {
+            match shot::write_png(path, width, height, &rgba) {
+                Ok(()) => println!("screenshot {} {width}x{height}", path.display()),
+                Err(error) => eprintln!(
+                    "hermes-desktop: screenshot {} failed: {error}",
+                    path.display()
+                ),
+            }
+            self.screenshot_done = true;
+        }
+        if let Some((after, _)) = &self.hooks.screenshot_after {
+            if elapsed >= *after && !self.screenshot_requested {
+                self.screenshot_requested = true;
+                f.request_screenshot();
+            }
+        }
+        if crate::gateway::QUIT.load(std::sync::atomic::Ordering::SeqCst) {
+            f.close();
+        }
+        if let Some(after) = self.hooks.exit_after_ms {
+            let waiting_for_shot =
+                self.screenshot_requested && !self.screenshot_done && elapsed < after + 3000;
+            let shot_due = self
+                .hooks
+                .screenshot_after
+                .as_ref()
+                .is_some_and(|(at, _)| *at <= after)
+                && !self.screenshot_requested;
+            if elapsed >= after && !waiting_for_shot && !shot_due {
+                f.close();
+            }
+        }
+    }
+}
+
+impl gfx::App for App {
+    fn frame(&mut self, f: &mut Frame<'_>) {
+        let live = self.ctx.live;
+        if live {
+            self.ctx.elapsed_ms =
+                u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            self.drain_worker();
+            self.drain_control();
+            // Minute resolution is all the sidebar ages need; fixtures keep their own `now`.
+            if self.link.is_some() {
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64());
+                if (now - self.state.now).abs() >= 30.0 {
+                    self.dispatch(Action::Tick { now });
+                }
+            }
+            self.route_scroll(f);
+        }
+        if let Some(link) = &self.link {
+            link.set_waker(|| f.waker());
+        }
+        if self.hooks.dump_state.is_some() {
+            self.note_presses(f);
+        }
+        self.frames += 1;
+        self.ctx.begin_frame(self.state.theme);
+        shell::render(f, &self.state, &mut self.ctx);
+        for action in std::mem::take(&mut self.ctx.actions) {
+            self.dispatch(action);
+        }
+        if self.state.theme != self.applied_theme {
+            self.applied_theme = self.state.theme;
+            f.set_theme(theme::theme(self.state.theme));
+        }
+        if live {
+            self.dump_state();
+            self.hooks(f);
+            // Gateway actions wake the window themselves; the timer only serves the
+            // file-based test hooks and the sidebar's clock.
+            // The dump is written at most every 50 ms, so a frame inside that window
+            // needs a later one to get its state out.
+            let polled = self.hooks.control.is_some()
+                || self.hooks.dump_state.is_some()
+                || self.hooks.exit_after_ms.is_some()
+                || self.hooks.screenshot_after.is_some();
+            // A grid sizes its columns and a fit pane its height from the frame before, so
+            // the first frame after a change can place widgets where the next one will
+            // not. While clickable
+            // widgets are still moving, draw again at once: otherwise the stale layout
+            // stays up until the next event, and a click on it lands on nothing.
+            let moving = self.ctx.hits != self.last_hits;
+            if moving {
+                self.last_hits.clone_from(&self.ctx.hits);
+            }
+            let wait = if moving {
+                0
+            } else if polled {
+                50
+            } else {
+                1000
+            };
+            f.request_repaint_after(Duration::from_millis(wait));
+        }
+    }
+}

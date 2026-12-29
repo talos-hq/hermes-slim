@@ -1,0 +1,13 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/memory/reset",
+  "body": {
+   "target": "nope"
+  }
+ },
+ "status": 400,
+ "body": {
+  "detail": "target must be all, memory, or user"
+ }
+}

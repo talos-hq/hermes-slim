@@ -1,21 +1,17 @@
 """Discover and reconcile stable releases in version order.
 
 The planner is pure. Production discovery reads only remote annotated tags,
-GitHub releases/runs, and the protected R2 head; execution flips exact release
-IDs before advancing each eligible head oldest-first.
+GitHub releases/runs, and the Docker ``stable`` alias; execution flips exact
+release IDs before advancing the aliases to each eligible release oldest-first.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import time
-import traceback
-from datetime import datetime, timedelta, timezone, UTC
-from pathlib import Path
+from datetime import datetime, timedelta, UTC
 
 from scripts.releases import lanes as lane_set, waiver
 from scripts.releases.progress import error as log_error, group, log, logged_run, notice, warning
@@ -34,12 +30,8 @@ def _key(version: str) -> tuple[int, int, int]:
 
 
 def plan(claims: list[dict], *, head: str | None,
-         requested_version: str | None = None, unfinished: dict | None = None) -> list[dict]:
-    """Return each eligible draft flip immediately followed by its head advance.
-
-    ``unfinished`` is the step that finishes the desktop head whose advance stopped after the head
-    moved (_unfinished_desktop_head); it runs before anything newer.
-    """
+         requested_version: str | None = None) -> list[dict]:
+    """Return each eligible draft flip immediately followed by its head advance."""
     ordered = sorted(claims, key=lambda claim: _key(claim["version"]))
     head_key = _key(head) if head is not None else None
     steps: list[dict] = []
@@ -51,11 +43,6 @@ def plan(claims: list[dict], *, head: str | None,
         state = claim["state"]
 
         if head_key is not None and version_key <= head_key:
-            if state == "published" and unfinished is not None and version in unfinished.values():
-                kind, = unfinished
-                log(f"  plan {version}: its advance did not finish after the head moved — {kind} again")
-                steps.append(unfinished)
-                continue
             if state in {"published", "burned"}:
                 log(f"  plan {version}: {state}, at or below head {head} — nothing to do")
                 continue
@@ -402,165 +389,29 @@ def discover(repository: str, run=output) -> list[dict]:
     return sorted(records, key=lambda record: (_key(record["version"]), record["attempt"]))
 
 
-def channel_head(desktop_head: str | None, records: list[dict],
-                 stable_alias_digest: str | None) -> str | None:
+def channel_head(records: list[dict], stable_alias_digest: str | None) -> str | None:
     """The newest version whose publication pass finished.
 
-    A release that advances the desktop channel finishes when the protected R2
-    head names it. One that does not finishes when the Docker ``stable`` alias
-    carries the digest its final receipt binds, or, when it moves no channel at
-    all, as soon as it is public.
+    A release that publishes a Docker image finishes when the ``stable`` alias
+    carries the digest its final receipt binds; one that moves no channel at
+    all finishes as soon as it is public.
     """
-    versions = [desktop_head] if desktop_head is not None else []
-    versions += [record["version"] for record in records
-                 if record["state"] == "published"
-                 and (not lane_set.moves_channels(record["lanes"])
-                      or (stable_alias_digest is not None
-                          and record["docker_manifest_digest"] == stable_alias_digest))]
+    versions = [record["version"] for record in records
+                if record["state"] == "published"
+                and (not lane_set.moves_channels(record["lanes"])
+                     or (stable_alias_digest is not None
+                         and record["docker_manifest_digest"] == stable_alias_digest))]
     return max(versions, key=_key, default=None)
 
 
-STABLE_POINTER = "releases/stable/release-candidates.json"
-
-
-def _alias_state(record: dict, records: list[dict]) -> str:
-    """Who holds the Docker aliases relative to ``record``: "newer", "unknown", "behind" or "current".
-
-    A digest a newer published release carries means that release owns the aliases (the
-    channel head read can have missed it on a registry error). An alias that cannot be read
-    leaves the owner unknown. Recovery moves the aliases in neither case, so a registry error
-    can never roll them back.
-    """
-    from scripts.releases import docker
-
-    alias = docker.stable_alias_digest()
-    if alias is None:
-        return "unknown"
-    if alias in {row["docker_manifest_digest"] for row in records if row["state"] == "published"
-                 and _key(row["version"]) > _key(record["version"])}:
-        return "newer"
-    if alias != record["docker_manifest_digest"] or docker.stable_desktop_alias_behind(record["claim_tag"]):
-        return "behind"
-    return "current"
-
-
-def _unfinished_desktop_head(env: dict, records: list[dict], read_archive, head: str | None) -> dict | None:
-    """The step that finishes the protected desktop head's advance, or None when it finished.
-
-    publish_release writes the candidate pointer last, after the head moves, and the Docker
-    aliases move after that, slim before desktop, so a failure there leaves the head on a
-    release that plan() would otherwise count as done. The pointer is the source channel's
-    update target and the next release's upgrade baseline. A full ``advance`` repeats the
-    Docker promotion too; while a newer release owns the aliases, or their owner cannot be
-    read, only the desktop advance repeats (``finish``).
-    """
-    from hermes_cli.release_channels import ChannelError
-    from scripts.releases import channel_releases
-
-    desktop = channel_releases.stable_head_version(env)
-    record = next((row for row in records if row["version"] == desktop and row["state"] == "published"
-                   and lane_set.advances_desktop(row["lanes"])), None)
-    if record is None:
-        return None
-    candidate = json.loads(read_archive(f"releases/tag/{record['claim_tag']}/release-candidates.json"))
-    try:
-        pointer = json.loads(read_archive(STABLE_POINTER))
-    except ChannelError:
-        pointer = None  # the head's own pointer write never landed
-    if desktop != head:
-        aliases = "newer"  # a newer release holds the channel head, and with it the aliases
-    elif "docker" in record["lanes"]:
-        aliases = _alias_state(record, records)
-    else:
-        aliases = "current"
-    if aliases in {"newer", "unknown"}:
-        return {"finish": desktop} if pointer != candidate else None
-    return {"advance": desktop} if pointer != candidate or aliases == "behind" else None
-
-
-RECONCILE_R2_BUDGET_SECONDS = 300.0
-RECONCILE_R2_REQUEST_TIMEOUT = 60.0
-
-
-def _reconcile_store(env: dict, records: list[dict], read_archive) -> None:
-    import http.client
-    from scripts.releases import r2, store
-
-    # Channels are already durable; Store recovery must not depend on advancing them again.
-    with (
-        r2.time_budget(RECONCILE_R2_BUDGET_SECONDS, per_request_timeout=RECONCILE_R2_REQUEST_TIMEOUT),
-        store.reconcile_session() as session,
-    ):
-        unpublished_claims = {
-            row["claim_tag"] for row in records
-            if row["state"] != "published" and row.get("claim_tag")
-        }
-        for record in sorted(records, key=lambda row: _key(row["version"]), reverse=True):
-            if record["state"] != "published" or "windows-store" not in record["lanes"]:
-                continue
-            log(f"Reconciling the Microsoft Store submission for {record['tag']}")
-            try:
-                raw = read_archive(f"releases/tag/{record['claim_tag']}/release-candidates.json")
-                if hashlib.sha256(raw).hexdigest() != record["candidate_manifest_sha256"]:
-                    raise store.StoreError("the archived candidate manifest differs from the receipt")
-                result = store.release_from_env(env, json.loads(raw))
-            except (store.StoreError, ValueError, OSError, http.client.HTTPException, r2.R2RequestError) as error:
-                warning(f"{error}. The release is published; check its Store submission in Partner Center.",
-                        title="Microsoft Store")
-                return
-            # A newer public release may have failed its advisory upload, leaving an older one held.
-            if result != "superseded":
-                return
-            owner_claim = session.pending_claim_tag()
-            if owner_claim and owner_claim in unpublished_claims:
-                return
-
-
-def _reconcile_linux(records: list[dict]) -> None:
-    """Promote diagnostic Linux AppImage stable feeds for the newest published opt-in release.
-
-    Strictly non-blocking and one-way: channels are already durable when this runs,
-    so a missing smoke receipt or any failure warns without failing or rolling back
-    the release. Held rehearsals and abandoned claims are never ``published`` and
-    produce zero R2 requests.
-    """
-    candidates = [
-        record for record in sorted(records, key=lambda row: _key(row["version"]), reverse=True)
-        if record["state"] == "published" and "linux" in record["lanes"]
-    ]
-    if not candidates:
-        return
-    from scripts.releases import linux, r2
-
-    record = candidates[0]
-    log(f"Reconciling the Linux AppImage updater feeds for {record['tag']}")
-    try:
-        with r2.time_budget(RECONCILE_R2_BUDGET_SECONDS, per_request_timeout=RECONCILE_R2_REQUEST_TIMEOUT):
-            result = linux.publish_stable_record(record)
-    except Exception as error:  # health: allow BLE001 -- the release is already durable, so nothing in this advisory lane may fail publication; the traceback is logged
-        log(traceback.format_exc().rstrip())
-        result = {"published": False, "reasons": [f"{type(error).__name__}: {error}"]}
-    if result["published"]:
-        log(f"Linux AppImage stable feeds reconciled for {record['tag']}: "
-            f"written={result['written']} skipped={result['skipped']}")
-        return
-    # A refusal (no smoke receipt) leaves the feeds as stale as an R2 error does, so both warn.
-    warning("; ".join(result["reasons"]) + ". The release is published; Linux AppImage feeds remain diagnostic.",
-            title="Linux AppImage feeds")
-
-
-def reconcile(env: dict, *, run=output, read_head=None, advance_head=None,
-              read_archive=None) -> list[dict]:
-    """Converge GitHub publication and protected heads oldest-first."""
-    from scripts.releases import channel_releases, docker, stable
+def reconcile(env: dict, *, run=output, read_head=None, advance_head=None) -> list[dict]:
+    """Converge GitHub publication and the Docker aliases oldest-first."""
+    from scripts.releases import docker, stable
 
     repository = env["GITHUB_REPOSITORY"]
     run = logged_run(run)
     requested = env.get("REQUESTED_VERSION") or None
     log(f"Stable sequencer: repository={repository} requested={requested or '(none)'}")
-    # The archive copy is the only authority for the candidate manifest digest;
-    # nothing records it before the publication pass hashes it.
-    read_archive = read_archive or channel_releases.read_archive_bytes
     with group("Discover stable claims"):
         records = discover(repository, run)
     retries = retry_due(records)
@@ -603,38 +454,24 @@ def reconcile(env: dict, *, run=output, read_head=None, advance_head=None,
         with group("Rediscover after repair"):
             records = discover(repository, run)
 
-    read_head = read_head or (lambda: channel_head(
-        channel_releases.stable_head_version(env), discover(repository, run),
-        docker.stable_alias_digest()))
+    read_head = read_head or (lambda: channel_head(discover(repository, run), docker.stable_alias_digest()))
     with group("Read the stable channel head"):
         head = read_head()
         log(f"Channel head: {head or '(none)'}")
-        unfinished = _unfinished_desktop_head(env, records, read_archive, head) if advance_head is None else None
     with group("Plan"):
-        steps = plan(records, head=head, requested_version=requested, unfinished=unfinished)
+        steps = plan(records, head=head, requested_version=requested)
         log("Steps: " + (", ".join(f"{kind} {version}" for step in steps
                                    for kind, version in step.items()) or "(none)"))
     by_version = {record["version"]: record for record in records}
 
-    production = advance_head is None
-    if production:
+    if advance_head is None:
         def production_advance(record: dict) -> None:
-            if lane_set.advances_desktop(record["lanes"]):
-                log(f"Advancing the protected desktop channel to {record['version']} from "
-                    f"releases/tag/{record['claim_tag']}/ "
-                    f"(receipt manifest {record['candidate_manifest_sha256']})")
-                with tempfile.TemporaryDirectory() as directory:
-                    channel_releases.advance_stable(env, record, Path(directory))
-                log(f"Desktop channel head is now {record['version']}")
-            else:
-                log(f"{record['version']} did not build every desktop package the channel serves "
-                    "(windows, macos-arm64): the desktop channel stays on the previous release")
             if "docker" in record["lanes"]:
                 log(f"Tagging Docker {record['tag']}/stable/latest onto {record['claim_tag']} "
                     f"({record['docker_manifest_digest']})")
-                # The final vX.Y.Z and the stable/latest aliases move onto the attempt's image here, in
-                # the publication pass with the feed pointer, never in the green
-                # build that pushed the image under the attempt ref.
+                # The final vX.Y.Z and the stable/latest aliases move onto the attempt's image here,
+                # in the publication pass, never in the green build that pushed the image under
+                # the attempt ref.
                 docker.promote_stable(record["claim_tag"], record["docker_manifest_digest"], record["tag"])
                 log("Docker aliases moved")
         advance_head = production_advance
@@ -646,16 +483,9 @@ def reconcile(env: dict, *, run=output, read_head=None, advance_head=None,
                        f"retarget release {record['release_id']} from {record['claim_tag']}, make it public"):
                 # discover() ran before the receipt tag existed, so the record has no
                 # receipt digests yet; the advance below must check the ones just written.
-                record.update(stable.publish_attempt(
-                    record, repository=repository, run=run, read_archive=read_archive))
-                log(f"Receipt {record['tag']}: manifest {record['candidate_manifest_sha256']}, "
-                    f"docker {record['docker_manifest_digest']}")
+                record.update(stable.publish_attempt(record, repository=repository, run=run))
+                log(f"Receipt {record['tag']}: docker {record['docker_manifest_digest']}")
             notice(f"{record['tag']} is public", title="Stable sequencer")
-        elif "finish" in step:
-            record = by_version[step["finish"]]
-            with group(f"[{number}/{len(steps)}] Finish {record['version']}'s desktop advance (a newer "
-                       "release owns the Docker aliases)"), tempfile.TemporaryDirectory() as directory:
-                channel_releases.advance_stable(env, record, Path(directory))
         else:
             record = by_version[step["advance"]]
             with group(f"[{number}/{len(steps)}] Advance channels to {record['version']}"):
@@ -675,11 +505,7 @@ def reconcile(env: dict, *, run=output, read_head=None, advance_head=None,
         reached = read_head()
         log(f"Channel head after the pass: {reached} (planned {expected})")
         if reached != expected:
-            raise ValueError("Stable protected head did not reach the planned version")
-    if production:
-        # Every attempt, not one per version: a draft an abandoned attempt uploaded still has an owner.
-        _reconcile_store(env, attempts, read_archive)
-        _reconcile_linux(list(final.values()))
+            raise ValueError("Stable channel head did not reach the planned version")
     log("Stable sequencer finished: " + (", ".join(
         f"{kind} {version}" for step in steps for kind, version in step.items()) or "nothing to do"))
     return steps

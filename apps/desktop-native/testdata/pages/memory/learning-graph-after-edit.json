@@ -1,0 +1,130 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/learning/graph",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "nodes": [
+   {
+    "id": "memory:memory:0:c973e0584e5a",
+    "label": "Project uses soldr for every Rust command (edited).",
+    "kind": "memory",
+    "memorySource": "memory",
+    "timestamp": 1798163733,
+    "category": "memory",
+    "useCount": 0,
+    "state": "active",
+    "createdBy": "memory",
+    "pinned": false
+   },
+   {
+    "id": "memory:memory:1:b29a85dfb8d8",
+    "label": "Deploy notes",
+    "kind": "memory",
+    "memorySource": "memory",
+    "timestamp": 1798163734,
+    "category": "memory",
+    "useCount": 0,
+    "state": "active",
+    "createdBy": "memory",
+    "pinned": false
+   },
+   {
+    "id": "memory:memory:2:37db4a42708f",
+    "label": "Tests always go through scripts/run_tests.sh.",
+    "kind": "memory",
+    "memorySource": "memory",
+    "timestamp": 1798163735,
+    "category": "memory",
+    "useCount": 0,
+    "state": "active",
+    "createdBy": "memory",
+    "pinned": false
+   },
+   {
+    "id": "memory:profile:3:7ff995aca3bd",
+    "label": "Prefers concise answers with file paths.",
+    "kind": "memory",
+    "memorySource": "profile",
+    "timestamp": 1798163727,
+    "category": "memory",
+    "useCount": 0,
+    "state": "active",
+    "createdBy": "memory",
+    "pinned": false
+   },
+   {
+    "id": "memory:profile:4:d3c7cf0e6c5c",
+    "label": "Timezone: America/Los_Angeles.",
+    "kind": "memory",
+    "memorySource": "profile",
+    "timestamp": 1798163728,
+    "category": "memory",
+    "useCount": 0,
+    "state": "active",
+    "createdBy": "memory",
+    "pinned": false
+   }
+  ],
+  "edges": [],
+  "clusters": [
+   {
+    "category": "memory",
+    "count": 5
+   }
+  ],
+  "memory": [
+   {
+    "source": "memory",
+    "timestamp": 1798163733,
+    "title": "Project uses soldr for every Rust command (edited).",
+    "body": "Project uses soldr for every Rust command (edited).",
+    "fingerprint": "c973e0584e5a"
+   },
+   {
+    "source": "memory",
+    "timestamp": 1798163734,
+    "title": "Deploy notes",
+    "body": "# Deploy notes\nThe staging gateway runs on port 8642 behind the loopback proxy.\nRestart it with `hermes gateway restart`.",
+    "fingerprint": "b29a85dfb8d8"
+   },
+   {
+    "source": "memory",
+    "timestamp": 1798163735,
+    "title": "Tests always go through scripts/run_tests.sh.",
+    "body": "Tests always go through scripts/run_tests.sh.",
+    "fingerprint": "37db4a42708f"
+   },
+   {
+    "source": "profile",
+    "timestamp": 1798163727,
+    "title": "Prefers concise answers with file paths.",
+    "body": "Prefers concise answers with file paths.",
+    "fingerprint": "7ff995aca3bd"
+   },
+   {
+    "source": "profile",
+    "timestamp": 1798163728,
+    "title": "Timezone: America/Los_Angeles.",
+    "body": "Timezone: America/Los_Angeles.",
+    "fingerprint": "d3c7cf0e6c5c"
+   }
+  ],
+  "stats": {
+   "nodes": 0,
+   "related_edges": 0,
+   "edges_per_node": 0.0,
+   "linked_nodes": 0,
+   "isolated_pct": 100.0,
+   "categories": 0,
+   "agent_created": 0,
+   "used": 0,
+   "top_categories": [],
+   "memory_nodes": 5,
+   "memory_skill_edges": 0,
+   "learned_skills": 0
+  }
+ }
+}

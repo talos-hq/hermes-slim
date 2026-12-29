@@ -7,7 +7,7 @@ license: MIT
 platforms: [linux, macos, windows]
 metadata:
   hermes:
-    tags: [hermes, setup, configuration, multi-agent, spawning, cli, gateway, bots, bot-mode, features, themes, skins, desktop-plugins, tui-widgets, petdex, development]
+    tags: [hermes, setup, configuration, multi-agent, spawning, cli, gateway, bots, bot-mode, features, themes, skins, tui-widgets, petdex, development]
     homepage: https://github.com/NousResearch/hermes-agent
     related_skills: [claude-code, codex, opencode]
 ---
@@ -21,7 +21,7 @@ What makes Hermes different:
 - **Self-improving through skills** — Hermes learns from experience by saving reusable procedures as skills that load into future sessions.
 - **Persistent memory across sessions** — remembers who you are, your preferences, environment details, and lessons learned. Pluggable memory backends.
 - **Multi-platform gateway** — the same agent runs on Telegram, Discord, Slack, WhatsApp, iMessage, Signal, Matrix, Teams, Email, and a dozen more platforms with full tool access, not just chat.
-- **Many surfaces** — the same agent core drives the CLI, the Ink TUI, a native Electron desktop app, a browser Webapp, a web dashboard, and an ACP server for IDEs (VS Code / Zed / JetBrains).
+- **Many surfaces** — the same agent core drives the CLI, the Ink TUI, a native Rust desktop app, a web dashboard, and an ACP server for IDEs (VS Code / Zed / JetBrains).
 - **Provider-agnostic** — swap models and providers mid-workflow; credential pools rotate across multiple API keys automatically.
 - **Profiles** — run multiple independent Hermes instances with isolated configs, sessions, skills, and memory.
 - **Extensible & themeable** — plugins, MCP servers, custom tools, webhook triggers, cron scheduling, skins that theme every surface, desktop UI plugins, TUI widgets, and pet mascots.
@@ -73,7 +73,6 @@ hermes proxy                   # OpenAI-compatible local proxy backed by your OA
 ~/.hermes/.env              API keys and secrets ONLY (under $HERMES_HOME if set)
 $HERMES_HOME/skills/        Installed skills
 ~/.hermes/skins/            Custom themes (see references/themes.md)
-~/.hermes/desktop-plugins/  Desktop app UI plugins (see references/desktop-plugins.md)
 ~/.hermes/tui-widgets/      TUI widget apps (see references/tui-widgets.md)
 ~/.hermes/pets/             Installed pet mascots (see references/petdex.md)
 ~/.hermes/state.db          Canonical session store (SQLite + FTS5)
@@ -102,7 +101,6 @@ Profiles use `~/.hermes/profiles/<name>/` with the same layout. When a profile i
 | MCP servers (add, catalog, `hermes mcp`) | `references/native-mcp.md` |
 | Webhook routes and event-driven runs | `references/webhooks.md` |
 | A custom theme/skin ("synthwave theme", "change the gold ●") | `references/themes.md` + `templates/skin.yaml` |
-| A desktop app UI element (pane, widget, ⌘K command, page) | `references/desktop-plugins.md` + `templates/plugin.js` |
 | A live TUI panel or modal widget (ticker, clock, dashboard) | `references/tui-widgets.md` + `templates/clock.mjs` |
 | Pet mascots — install, select, scale, diagnose | `references/petdex.md` |
 | Windows-specific issues (keybinds, WinError 10106, BOM) | `references/windows-quirks.md` |
@@ -215,8 +213,8 @@ terminal(command="tmux new-session -d -s resumed 'hermes --resume 20260225_14305
 
 ## Surfaces (quick orientation)
 
-- **Desktop app** (`hermes desktop` / `hermes gui`) — native Electron app for macOS/Linux/Windows: streaming chat, session list, Cmd+K palette, drag-and-drop files, native notifications, and a machine-level gateway registry (Settings → Gateways → Saved connections). Adding a remote backend is **Add connection → Remote gateway** there (or **Primary gateway → Connection mode → Remote gateway** to replace the app's own backend: Remote URL, auto-probed Sign in or token field, **Save and reconnect**). The Add-connection editor offers only **Session token** (default) or **Sign in** (the OAuth path; its label becomes **Sign in with `<provider>`** after the provider probe, or stays the generic **Sign in** for a password-only backend, which opens the dashboard's `/login` page in an app window — the editor itself has no username/password fields), and SSH entries dial one composite `user@host:port` field. Non-interactive attach needs both `HERMES_DESKTOP_REMOTE_URL` and `HERMES_DESKTOP_REMOTE_TOKEN`; on a single-gateway setup only, a profile can also be pointed at its own backend from the profile rail (**Connect to a remote host…**, hidden once more than one gateway is registered). Extend it with UI plugins — `references/desktop-plugins.md`.
-- **Webapp** (`hermes webapp`) — the same redesigned Desktop workspace served in a browser by the gateway (including Bot Mode: **Agents** and **Group chats** in the sidebar, **Routines**, **Library**, **Hermes Market**, file tree, Git review, previews, and host terminal — not the standalone Web Dashboard). Native-only features (global shortcuts, HUD/always-on-top overlays, OS-window inspection, external-terminal launch, updater) stay in Electron; Agent Screen and microphone/clipboard features need HTTPS or `127.0.0.1` (`localhost`).
+- **Desktop app** (`hermes desktop` / `hermes gui`) — native Rust app (`apps/desktop-native`, binary `hermes-desktop`) attached to the local gateway: streaming chat, session list, approvals and clarify prompts. Launches a prebuilt binary or builds one with `soldr cargo build --release --locked`; `--skip-build`, `--force-build`, `--build-only`, `--cwd`. The Electron app, its JS plugins and its machine registry were removed.
+- **Webapp** (`hermes webapp`) — the browser build of the removed Electron app. Hermes no longer builds it; the command only opens a bundle a gateway already has.
 - **Web dashboard** (`hermes dashboard`) — full admin panel: messaging channels, MCP servers, webhooks, memory, profile builder, plus an embedded `hermes --tui` chat. Secured behind an OAuth/token gate.
 - **Ink TUI** (`hermes --tui` or `display.interface: tui`) — terminal UI with docked widget apps — `references/tui-widgets.md`.
 - **OpenAI-compatible proxy** (`hermes proxy`) — a local OpenAI API backed by whichever OAuth provider you're signed into. Point Codex CLI, Aider, Cline, or any script at it — no API key.

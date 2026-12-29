@@ -65,14 +65,12 @@ jobs:
 
       # Run all blocking static guards in one single-process `just check` invocation across
       # the runner's vCPUs with a shared file/AST index. A frontend-only PR (`inputs.python`
-      # false) runs only desktop-design-tokens. Every selected guard runs to completion even
+      # false) has no guard to run. Every selected guard runs to completion even
       # if another fails, emitting grouped output, exact rule IDs and GitHub annotations.
       - name: Run static guards
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && inputs.python }}
         run: >-
-          just check --only ${{ inputs.python
-            && 'footguns,detached-spawns,install-root,backend-imports,config-writers,config-readers,profile-create-entry,tool-discovery,packaged-imports,os-marker-fakes,desktop-design-tokens,shims'
-            || 'desktop-design-tokens' }}
+          just check --only footguns,detached-spawns,install-root,backend-imports,config-writers,config-readers,profile-create-entry,tool-discovery,packaged-imports,os-marker-fakes,shims
 
       # ── Advisory footgun-family reports (pull requests, python lane) ──────────────────────
 

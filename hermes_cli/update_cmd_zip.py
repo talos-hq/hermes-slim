@@ -43,7 +43,9 @@ _ZIP_PRESERVED_TOP_LEVEL = {"venv", ".venv", "node_modules", ".git", ".env"}
 # Windows links are junctions, which the copy turns into real directories that no longer resolve their
 # own dependencies. The next build relinks them from pnpm's store.
 _ZIP_PRESERVED_NESTED = {
-    "apps": ("desktop/release", "desktop/dist", "desktop/dist-webapp", "desktop/build"),
+    # desktop/*: what the removed Electron app left in an install that updates across its removal.
+    # Dropping them would make that install's update refuse on its own ignored build outputs.
+    "apps": ("desktop-native/target", "desktop/release", "desktop/dist", "desktop/dist-webapp", "desktop/build"),
     "hermes_cli": ("web_dist",),
     "scripts": ("whatsapp-bridge/node_modules",),
     "ui-tui": ("dist", "packages/hermes-ink/dist"),
@@ -411,7 +413,7 @@ def _require_staging_space(extracted: str, entries: list[str], project_root: str
 
 
 def _link_or_copy_artifact(source: str, destination: str) -> None:
-    """Hardlink where the filesystem allows (apps/desktop/release is hundreds of MB, and a link stays
+    """Hardlink where the filesystem allows (the desktop app's target/ is hundreds of MB, and a link stays
     valid after the swap unlinks the old tree; on Windows a link also succeeds on a locked Hermes.exe
     where copy2 raises); byte copy otherwise."""
     try:

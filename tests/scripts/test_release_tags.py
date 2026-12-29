@@ -33,7 +33,9 @@ def test_every_stable_selector_rejects_legacy_calver_tags():
 
 @pytest.fixture
 def release_repo(tmp_path, monkeypatch):
-    from tests.scripts.test_release_build_commit import git
+    def git(repo, *args):
+        return subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True,
+                              text=True, encoding='utf-8', timeout=30).stdout.strip()
 
     monkeypatch.setenv('GIT_CONFIG_GLOBAL', str(tmp_path / 'absent-config'))
     monkeypatch.setenv('GIT_CONFIG_NOSYSTEM', '1')

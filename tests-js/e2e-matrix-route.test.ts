@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from 'vitest'
 
 const script: string = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/sandbox/generate-e2e-matrix.mjs')
-const TAGS: string = JSON.stringify([{ ref: 'v2026.6.19', desktop: true }])
+const TAGS: string = JSON.stringify(['v2026.6.19'])
 
 interface Leg {
   name: string
@@ -22,7 +22,7 @@ function legNames(matrices: Matrices): string[] {
 
 test('a leg name, or the job name GitHub shows for it, runs exactly that leg', () => {
   const leg: Leg | undefined = generate('all').windows.include.find(l =>
-    l.name.includes('installer-script+desktop -> desktop-installer@latest')
+    l.name.includes('installer-script -> installer-script')
   )
 
   expect(leg).toBeDefined()
@@ -32,7 +32,7 @@ test('a leg name, or the job name GitHub shows for it, runs exactly that leg', (
 
 test('an OS preset runs that OS whole and no other', () => {
   const all: Matrices = generate('all')
-  const windows: Matrices = generate('windows-desktop')
+  const windows: Matrices = generate('windows')
 
   expect(legNames(windows)).toEqual(all.windows.include.map(l => l.name))
   expect(windows.linux.include).toEqual([])

@@ -10,7 +10,7 @@ from ruamel.yaml import YAML
 
 from scripts.releases import lanes as lane_set
 
-from tests.ci.desktop_release_roles import evaluate, gate
+from tests.ci.workflow_expressions import evaluate, gate
 from tests.ci.workflow_steps import is_checkout
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -49,85 +49,18 @@ def test_release_reuses_whole_ci_and_docker_before_publication():
     assert "secrets" not in jobs["ci"]
     assert jobs["docker"]["uses"] == jobs["publish-docker"]["uses"]
     assert jobs["docker"]["with"]["release-phase"] == "test"
-    # B7: every gate and every signed candidate starts straight after admit.
-    # The acceptance join requires CI, so a slow gate cannot delay a build.
-    for parallel in ("docker", "nix", "pm-bundle", "termux-checks", "windows-live", "install-e2e"):
+    # Every lane starts straight after admit; the acceptance join requires them all.
+    required = {"ci", "docker", "nix", "pm-bundle", "windows-live", "install-e2e"}
+    for parallel in required:
         assert direct_needs(jobs, parallel) == ["admit"], parallel
-    candidate_calls = ["candidates-darwin-arm64", "candidates-win32-arm64",
-                       "candidates-win32-x64", "candidates-win32-bundle", "candidates-termux"]
-    # The Windows bundle group is the only candidate that waits on a peer.
-    for call in candidate_calls:
-        assert set(direct_needs(jobs, call)) <= {
-            "admit", "candidates-win32-arm64", "candidates-win32-x64"}, call
-    required = {"ci", "docker", "nix", "pm-bundle", "install-e2e", "windows-packaged",
-                "macos-packaged-arm64", "termux-checks", "windows-live",
-                "candidate-manifest", "transitions-darwin-arm64",
-                "transitions-win32", "bootstrap-version", *candidate_calls}
     assert required <= ancestors(jobs, "acceptance")
-    # B3: stable calls one build group at a time; the bundle group waits for
-    # both Windows arches, and the Linux groups are not called at all.
-    assert "candidates" not in jobs
-    for name, group in zip(candidate_calls, ("darwin-arm64", "win32-arm64",
-                                            "win32-x64", "win32-bundle", "termux"), strict=True):
-        call = jobs[name]
-        assert call["uses"] == "./.github/workflows/desktop-bundled-release.yml"
-        assert call["with"]["release-phase"] == "candidate"
-        assert call["with"]["jobs"] == group
-        assert {"tag", "claim-tag", "claim-object"} <= set(call["with"])
-    assert {"candidates-win32-arm64", "candidates-win32-x64"} <= set(jobs["candidates-win32-bundle"]["needs"])
-    # Diagnostic Linux AppImage builds run on canaries (off on default stable) and
-    # never gate candidate-manifest, publish-canary, acceptance, publication, or complete.
-    diagnostic_calls = ("candidates-linux-x64", "candidates-linux-arm64")
-    for name, group in zip(diagnostic_calls, ("linux-x64", "linux-arm64"), strict=True):
-        call = jobs[name]
-        assert direct_needs(jobs, name) == ["admit"]
-        assert call["uses"] == "./.github/workflows/desktop-bundled-release.yml"
-        assert call["with"]["release-phase"] == "candidate"
-        assert call["with"]["jobs"] == group
-        assert {"tag", "claim-tag", "claim-object"} <= set(call["with"])
-    for gated in ("candidate-manifest", "publish-canary", "acceptance", "publish-bundles", "publication", "complete"):
-        assert set(diagnostic_calls).isdisjoint(ancestors(jobs, gated)), gated
-    # Diagnostic Linux updater feed publication is strictly one-way downstream of
-    # publish-canary and both single-arch diagnostic Linux calls, and never gates any release job.
-    linux_pub = jobs["publish-linux-updater"]
-    assert set(direct_needs(jobs, "publish-linux-updater")) == {
-        "admit", "candidates-linux-x64", "candidates-linux-arm64", "publish-canary",
-    }
-    assert linux_pub.get("continue-on-error") == "true"
-    for gated in ("candidate-manifest", "publish-canary", "acceptance", "publish-bundles",
-                  "publication", "complete", "track-canary-red"):
-        assert "publish-linux-updater" not in ancestors(jobs, gated), gated
-    # Cross-run Linux stable smoke evidence recorder is likewise strictly one-way and non-gating.
-    linux_ev = jobs["stage-linux-evidence"]
-    assert set(direct_needs(jobs, "stage-linux-evidence")) == {
-        "admit", "candidates-linux-x64", "candidates-linux-arm64",
-    }
-    assert linux_ev.get("continue-on-error") == "true"
-    for gated in ("candidate-manifest", "publish-canary", "acceptance", "publish-bundles",
-                  "publication", "complete", "track-canary-red"):
-        assert "stage-linux-evidence" not in ancestors(jobs, gated), gated
-    # B4: each install arm starts from its own receipt, and the manifest is
-    # written after every candidate call (so after every smoke).
-    for name in ("transitions", "macos-packaged"):
-        assert name not in jobs
-    assert set(jobs["candidate-manifest"]["needs"]) == \
-        {"admit", *candidate_calls}
-    for receipt, call, packaged, matrix in (
-            ("transitions-darwin-arm64", "candidates-darwin-arm64", "macos-packaged-arm64", "macos"),
-            ("transitions-win32", "candidates-win32-bundle", "windows-packaged", "windows")):
-        assert jobs[receipt]["needs"] == ["admit", call]
-        # The packaged leg names the claim commit, so it reads admit directly.
-        assert jobs[packaged]["needs"] == ["admit", receipt]
-        assert jobs[packaged]["strategy"]["matrix"] == \
-            "${{ fromJSON(needs." + receipt + ".outputs." + matrix + ") }}"
-    # B5: publish-docker starts when the docker tests pass; it does not wait
-    # for the acceptance join. publish-bundles still does.
+    # No job builds, signs, stages or publishes a desktop bundle.
+    assert not [name for name, job in jobs.items() if "desktop-bundled-release" in str(job.get("uses", ""))]
+    # publish-docker starts when the docker tests pass; it does not wait for the acceptance join.
     assert jobs["publish-docker"]["needs"] == ["admit", "docker"]
-    assert {"admit", "docker"} <= ancestors(jobs, "publish-docker")
     assert "acceptance" not in ancestors(jobs, "publish-docker")
-    assert required <= ancestors(jobs, "publish-bundles")
-    assert {"publish-docker", "publish-bundles", "publication"} <= ancestors(jobs, "complete")
-    assert "promote-docker" not in jobs and "promote-bundles" not in jobs
+    assert {"publish-docker", "publication"} <= ancestors(jobs, "complete")
+    assert "promote-docker" not in jobs and "publish-bundles" not in jobs
     # The gates must run to judge a failed or skipped prerequisite, not skip with it.
     for name in ("acceptance", "publication", "complete"):
         failed = {need: {"result": "failure"} for need in ancestors(jobs, name)}
@@ -137,10 +70,8 @@ def test_release_reuses_whole_ci_and_docker_before_publication():
 LANE_SETS = {
     "default": lane_set.DEFAULT,
     "everything": frozenset(lane_set.NAMES),
-    "windows and docker, untested": lane_set.select(only=["windows", "docker"]),
     "docker only": lane_set.select(only=["docker"]),
-    "no mac": lane_set.select(without=["macos-arm64"]),
-    "no tests": lane_set.select(without=lane_set.NAMES[6:]),
+    "no tests": frozenset({"docker"}),
     "nothing": frozenset(),
     # Each lane alone and each lane missing, so no job's condition can borrow another lane's flag.
     **{f"only {name}": frozenset({name}) for name in lane_set.NAMES},
@@ -169,40 +100,19 @@ def test_every_lane_controlled_job_runs_exactly_when_the_lane_table_says(lanes, 
         needs = {need: result(need) for need in direct_needs(jobs, name)}
         assert gate(jobs[name].get("if", "true"), {}, needs) == wanted, (name, sorted(lanes))
     # A job that is not lane-controlled never skips with the lanes.
-    for name in set(jobs) - set(runs) - {"admit", "acceptance", "publication", "complete",
-                                         "candidate-manifest", "publish-bundles"}:
+    for name in set(jobs) - set(runs) - {"admit", "acceptance", "publication", "complete"}:
         assert "outputs.jobs" not in str(jobs[name].get("if", "")), name
 
 
 def test_a_canary_runs_every_stable_job_with_every_lane_and_differs_only_in_publication():
-    """canary-release.yml runs this same workflow: nothing to keep in sync. With the canary's lanes
-    (every lane except the signed-package upgrade arms and opt-in Termux) the canary runs the same
-    jobs a stable release with those lanes runs, except the other policy's publication job."""
+    """canary-release.yml runs this same workflow: nothing to keep in sync. A canary runs exactly
+    the jobs a stable release with every lane runs; only what `complete` publishes differs."""
     jobs = workflow("stable-release.yml")["jobs"]
-    # The canary app cannot upgrade a stable install; install-e2e tests old stable -> this commit.
-    # Termux stays opt-in via --with termux, matching DEFAULT.
-    assert lane_set.CANARY == frozenset(lane_set.NAMES) - {"upgrade", "termux"}
+    assert lane_set.CANARY == frozenset(lane_set.NAMES)
     canary = lane_set.jobs_to_run(lane_set.CANARY, "canary")
     assert set(canary) <= set(jobs)
-    upgrade = {job for job, needs in lane_set.JOB_LANES.items() if "upgrade" in needs}
-    assert upgrade == {"transitions-darwin-arm64", "transitions-win32",
-                       "macos-packaged-arm64", "windows-packaged"}
-    termux_jobs = {"candidates-termux", "termux-checks"}
-    stable_all = lane_set.jobs_to_run(lane_set.NAMES, "stable")
-    policy_diff = {job for job, policies in lane_set.POLICY_JOBS.items()
-                   if ("canary" in policies) != ("stable" in policies)}
-    assert {job for job in canary if canary[job] != stable_all[job]} == policy_diff | upgrade | termux_jobs
-    # Diagnostic Linux runs on canaries even though a default stable claim leaves it out, while
-    # Termux remains opt-in via --with termux.
-    assert {job for job, runs in canary.items() if not runs} == (
-        {"publish-bundles", "publish-commit"} | upgrade | termux_jobs
-    )
-    for linux_job in ("candidates-linux-x64", "candidates-linux-arm64"):
-        assert canary[linux_job] and not lane_set.jobs_to_run(lane_set.DEFAULT)[linux_job], linux_job
-    canary_with_termux = lane_set.jobs_to_run(lane_set.select(policy="canary", with_=["termux"]), "canary")
-    for termux_job in termux_jobs:
-        assert not canary[termux_job] and not lane_set.jobs_to_run(lane_set.DEFAULT)[termux_job], termux_job
-        assert canary_with_termux[termux_job], termux_job
+    assert canary == lane_set.jobs_to_run(lane_set.NAMES, "stable")
+    assert all(canary.values())
     with pytest.raises(ValueError, match="policy"):
         lane_set.jobs_to_run(lane_set.CANARY, "preview")
     # The run is titled by policy; stable keeps the title the sequencer matches runs by.
@@ -212,149 +122,65 @@ def test_a_canary_runs_every_stable_job_with_every_lane_and_differs_only_in_publ
     assert rest == "${{ inputs.tag }}"
     assert evaluate(prefix, {"tag": "rc.1-v1.2.3"}, {}) == "Stable"
     assert evaluate(prefix, {"tag": "canary.20261021T064100Z-v1.2.3"}, {}) == "Canary"
-    assert evaluate(prefix, {"tag": "commit.20261021T064100Z-v1.2.3"}, {}) == "Commit"
     assert claim_run_title("rc.1-v1.2.3") == "Stable release rc.1-v1.2.3"
-    assert claim_run_title("commit.20261021T064100Z-v1.2.3") == "Commit release commit.20261021T064100Z-v1.2.3"
-
-
-def test_diagnostic_linux_updater_feed_runs_only_after_canary_publication():
-    """publish-linux-updater runs only after publish-canary succeeds on a canary run; never on stable rehearsals or commit builds."""
-    jobs = workflow("stable-release.yml")["jobs"]
-    pub = jobs["publish-linux-updater"]
-    canary_needs = {
-        "admit": {"result": "success", "outputs": {"policy": "canary"}},
-        "candidates-linux-x64": {"result": "success"},
-        "candidates-linux-arm64": {"result": "success"},
-        "publish-canary": {"result": "success"},
-    }
-    assert gate(pub["if"], {}, canary_needs)
-    # Must never run on stable (including green rehearsals) or commit builds.
-    for policy in ("stable", "commit"):
-        assert not gate(pub["if"], {}, {**canary_needs, "admit": {"result": "success", "outputs": {"policy": policy}}}), policy
-    # Must never run if publish-canary did not succeed or if the run was cancelled.
-    for state in ("failure", "skipped", "cancelled"):
-        assert not gate(pub["if"], {}, {**canary_needs, "publish-canary": {"result": state}}), state
-    assert not gate(pub["if"], {}, canary_needs, cancelled=True)
-    # Must invoke scripts.releases.linux through ruamel-provisioned python_packages (bootstrap Python lacks ruamel).
-    run_steps = [step.get("run", "") for step in pub["steps"]]
-    assert any("scripts.ci.python_packages ruamel.yaml==" in cmd and "-m scripts.releases.linux publish" in cmd for cmd in run_steps)
-    for key in ("LINUX_X64_STAGED", "LINUX_X64_SMOKE_PASSED", "LINUX_ARM64_STAGED", "LINUX_ARM64_SMOKE_PASSED", "PUBLISH_CANARY_RESULT"):
-        assert key in pub["env"], key
-
-
-def test_stage_linux_evidence_runs_only_for_stable_when_both_arches_pass_smoke():
-    """stage-linux-evidence runs only on stable claims where both Linux arches staged and passed smoke; never on canary, commit, or partial/failed smokes."""
-    jobs = workflow("stable-release.yml")["jobs"]
-    ev = jobs["stage-linux-evidence"]
-    both_passed = {
-        "admit": {"result": "success", "outputs": {"policy": "stable"}},
-        "candidates-linux-x64": {"result": "success", "outputs": {"linux-x64-staged": "true", "linux-x64-smoke-passed": "true"}},
-        "candidates-linux-arm64": {"result": "success", "outputs": {"linux-arm64-staged": "true", "linux-arm64-smoke-passed": "true"}},
-    }
-    assert gate(ev["if"], {}, both_passed)
-    for policy in ("canary", "commit"):
-        assert not gate(ev["if"], {}, {**both_passed, "admit": {"result": "success", "outputs": {"policy": policy}}}), policy
-    # Default stable without --with linux (candidates skipped -> empty outputs) or either arch failing smoke must skip.
-    for broken in (
-        {"candidates-linux-x64": {"result": "skipped", "outputs": {}}},
-        {"candidates-linux-x64": {"result": "success", "outputs": {"linux-x64-staged": "true", "linux-x64-smoke-passed": "false"}}},
-        {"candidates-linux-arm64": {"result": "success", "outputs": {"linux-arm64-staged": "false", "linux-arm64-smoke-passed": "true"}}},
-    ):
-        assert not gate(ev["if"], {}, {**both_passed, **broken}), broken
-    assert not gate(ev["if"], {}, both_passed, cancelled=True)
-    run_steps = [step.get("run", "") for step in ev["steps"]]
-    assert any("scripts.ci.python_packages ruamel.yaml==" in cmd and "-m scripts.releases.linux record-evidence" in cmd for cmd in run_steps)
+    assert claim_run_title("canary.20261021T064100Z-v1.2.3") == "Canary release canary.20261021T064100Z-v1.2.3"
 
 
 def test_canary_publication_follows_its_claims_green_policy_and_never_touches_stable():
     jobs = workflow("stable-release.yml")["jobs"]
-    canary = lane_set.jobs_to_run(lane_set.CANARY, "canary")
-    publish = jobs["publish-canary"]
-    assert publish["needs"] == ["admit", "candidate-manifest", "acceptance"]
-    # Custody re-checks the same flag the job's `if` reads.
-    assert publish["env"]["REQUIRE_GREEN"] == "${{ needs.admit.outputs.require-green }}"
     assert jobs["admit"]["outputs"]["require-green"] == "${{ steps.admit.outputs.require-green }}"
-    manifest = {"result": "success"}
+    complete = jobs["complete"]
+    assert complete["permissions"]["contents"] == "write"
+    steps = complete["steps"]
+    aliases = next(step for step in steps if "promote-canary" in step.get("run", ""))
+    prerelease = next(step for step in steps if "gh release edit" in step.get("run", ""))
+    # The alias guard reads the public canary prereleases, so the publication is its record.
+    assert "--repository" in aliases["run"] and aliases["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert "--draft=false --prerelease" in prerelease["run"]
+    assert prerelease["env"]["RELEASE_TAG"] == "${{ needs.admit.outputs.tag }}"
+    assert steps.index(aliases) < steps.index(prerelease)
 
-    def admit_with(green: str) -> dict:
-        return {"result": "success", "outputs": {"jobs": json.dumps(canary), "policy": "canary",
-                                                 "require-green": green}}
+    def admit_with(green: str, lanes=lane_set.CANARY, policy="canary") -> dict:
+        return {"result": "success", "outputs": {
+            "jobs": json.dumps(lane_set.jobs_to_run(lanes, policy)), "policy": policy, "require-green": green}}
 
-    for green, red_suite_publishes in (("false", True), ("true", False)):
-        needs = {"admit": admit_with(green), "candidate-manifest": manifest}
-        # Without require-green a red suite reports in the same run and does not hold the canary
-        # back; with it, publication waits for acceptance exactly as a stable release does.
-        assert gate(publish["if"], {}, {**needs, "acceptance": {"result": "failure"}}) is red_suite_publishes
-        assert gate(publish["if"], {}, {**needs, "acceptance": {"result": "success"}})
-        # A failed or skipped candidate (a build or smoke went red) publishes nothing either way.
-        for result in ("failure", "skipped", "cancelled"):
-            assert not gate(publish["if"], {}, {**needs, "candidate-manifest": {"result": result},
-                                                "acceptance": {"result": "success"}}), result
-        assert not gate(publish["if"], {}, {**needs, "acceptance": {"result": "success"}}, cancelled=True)
-    admit = admit_with("false")
-    # A stable release never runs it, and a canary never runs stable publication (Store included).
-    stable_admit = {"result": "success", "outputs": {"jobs": json.dumps(lane_set.jobs_to_run(lane_set.NAMES))}}
-    assert not gate(publish["if"], {}, {"admit": stable_admit, "candidate-manifest": manifest,
-                                        "acceptance": {"result": "success"}})
-    bundles = jobs["publish-bundles"]
-    accepted = {"admit": admit, "acceptance": {"result": "success"}, "candidate-manifest": manifest}
-    assert not gate(bundles["if"], {}, accepted)
-    store = workflow("desktop-bundled-release.yml")["jobs"]["stable-store"]["if"]
-    publish_phase = {"release-phase": "publish", "skip-store": False}
-    assert gate(store, {**publish_phase, "tag": "rc.1-v1.2.3"}, {"validate": {"result": "success"}})
-    assert not gate(store, {**publish_phase, "tag": "canary.20261021T064100Z-v1.2.3"},
-                    {"validate": {"result": "success"}})
-    # Publication runs the canary controller under the job's own needs, with the pinned candidate.
-    steps = publish["steps"]
-    assert any("release_artifacts publish" in step.get("run", "") for step in steps)
-    advance = next(step for step in steps if "channel_releases canary" in step.get("run", ""))
-    assert publish["env"]["RELEASE_NEEDS"] == "${{ toJSON(needs) }}"
-    assert publish["env"]["CANDIDATE_MANIFEST_SHA256"] == "${{ needs.candidate-manifest.outputs.manifest-sha256 }}"
-    assert publish["env"]["RELEASE_TAG_OBJECT"] == "${{ needs.admit.outputs.claim-object }}"
-    assert advance["env"]["GH_TOKEN"] == "${{ github.token }}"
-    assert publish["permissions"] == {"contents": "write"}
-    # The stable publication pass (stable heads, stable/latest aliases, Store commit) is stable-only;
-    # the canary aliases move only for a canary whose image was pushed.
-    complete = jobs["complete"]["steps"]
-    canary_needs = {"admit": admit, "publish-docker": {"result": "success"},
-                    "publish-canary": {"result": "success"}}
-    for step in complete:
+    pushed = {"result": "success"}
+    for step in (aliases, prerelease):
+        for green, red_suite_publishes in (("false", True), ("true", False)):
+            needs = {"admit": admit_with(green), "publish-docker": pushed}
+            # Without require-green a red suite reports in the same run and does not hold the canary
+            # back; with it, publication waits for acceptance exactly as a stable release does.
+            assert gate(step["if"], {}, {**needs, "acceptance": {"result": "failure"}},
+                        job_if=False, failed=True) is red_suite_publishes
+            assert gate(step["if"], {}, {**needs, "acceptance": {"result": "success"}}, job_if=False)
+            # An image that was not pushed publishes nothing either way.
+            for result in ("failure", "skipped", "cancelled"):
+                assert not gate(step["if"], {}, {**needs, "publish-docker": {"result": result},
+                                                 "acceptance": {"result": "success"}}, job_if=False), result
+            assert not gate(step["if"], {}, {**needs, "acceptance": {"result": "success"}},
+                            job_if=False, cancelled=True)
+        # A stable release never runs the canary publication.
+        assert not gate(step["if"], {}, {"admit": admit_with("true", policy="stable"), "publish-docker": pushed,
+                                         "acceptance": {"result": "success"}}, job_if=False)
+    # A canary whose lanes build no image still becomes public, or the next run would resume it forever.
+    imageless = {"admit": admit_with("false", lanes=frozenset({"ci"})), "publish-docker": {"result": "skipped"},
+                 "acceptance": {"result": "success"}}
+    assert gate(prerelease["if"], {}, imageless, job_if=False)
+    assert not gate(aliases["if"], {}, imageless, job_if=False)
+    # The stable publication pass (stable/latest aliases) is stable-only.
+    canary_needs = {"admit": admit_with("false"), "publish-docker": pushed}
+    for step in steps:
         name = step.get("name", "")
         if name.startswith(("Reconcile ordered", "Set up Docker Buildx for ordered", "Log in to Docker Hub for ordered")):
             assert not gate(step["if"], {}, canary_needs, job_if=False), name
             assert gate(step["if"], {}, {"admit": {"result": "success", "outputs": {"policy": "stable"}}},
                         job_if=False), name
-        if "canary aliases" in name or "canary Docker aliases" in name:
-            # They follow the published canary: a red suite the canary's claim does not wait for
-            # (the gate step failing) still moves them, ...
-            assert gate(step["if"], {}, canary_needs, job_if=False, failed=True), name
-            # ... but never ahead of the canary itself. publish-canary is skipped when a
-            # require-green claim's acceptance is red, a package failed, or the lanes are narrowed.
-            for held in ("skipped", "failure", "cancelled"):
-                assert not gate(step["if"], {}, {**canary_needs, "publish-canary": {"result": held}},
-                                job_if=False, failed=True), (name, held)
-            assert not gate(step["if"], {}, {**canary_needs, "publish-docker": {"result": "failure"}},
-                            job_if=False), name
 
 
 def test_lane_inputs_reach_the_workflows_they_configure():
     jobs = workflow("stable-release.yml")["jobs"]
-    # Tests the image and the candidates run for themselves follow their own lane.
+    # The tests the image runs for itself follow their own lane.
     assert jobs["docker"]["with"]["skip-tests"] == "${{ !fromJSON(needs.admit.outputs.lanes)['docker-tests'] }}"
-    for name in ("candidates-darwin-arm64", "candidates-win32-arm64",
-                 "candidates-win32-x64", "candidates-win32-bundle", "candidates-termux"):
-        assert jobs[name]["with"]["skip-tests"] == "${{ !fromJSON(needs.admit.outputs.lanes).smoke }}", name
-    # Which Windows packages the shared builds make follows the two Windows lanes, and the Store
-    # submission follows the Store lane.
-    store_off = "${{ !fromJSON(needs.admit.outputs.lanes)['windows-store'] }}"
-    for name in ("candidates-win32-arm64", "candidates-win32-x64", "candidates-win32-bundle"):
-        assert jobs[name]["with"]["skip-signed"] == "${{ !fromJSON(needs.admit.outputs.lanes).windows }}", name
-        assert jobs[name]["with"]["skip-store"] == store_off, name
-        # The MSIX smokes run in the bundle call, so the bundle never waits for them.
-        assert jobs[name]["with"]["windows-smokes-with-bundle"] == "true", name
-    assert jobs["publish-bundles"]["with"]["skip-store"] == store_off
-    desktop = workflow("desktop-bundled-release.yml")["jobs"]
-    assert "inputs.skip-store" in desktop["stable-store"]["if"]
     assert {"lanes", "jobs"} <= set(jobs["admit"]["outputs"])
     for name in ("acceptance", "publication", "complete"):
         gate_step = next(step for step in jobs[name]["steps"]
@@ -375,18 +201,6 @@ def test_lane_inputs_reach_the_workflows_they_configure():
         assert set(gated) <= set(direct_needs(jobs, name)), name
 
 
-def test_a_store_only_build_is_handed_no_signing_variables():
-    """after-pack and electron-builder sign whenever AZURE_SIGN_* are set; the Azure login is skipped
-    with the signed lane, so the build step must see them empty."""
-    jobs = workflow("desktop-bundled-release.yml")["jobs"]
-    step = next(step for step in jobs["build-win32-x64-release"]["steps"] if step.get("name") == "Build and package")
-    azure = {key: value for key, value in step["env"].items() if key.startswith("AZURE_") and key != "AZURE_TOKEN_CREDENTIALS"}
-    assert set(azure) == {"AZURE_SIGN_ENDPOINT", "AZURE_SIGN_ACCOUNT", "AZURE_SIGN_PROFILE", "AZURE_SIGN_PUBLISHER",
-                          "AZURE_CLIENT_ID", "AZURE_TENANT_ID"}
-    for key, value in azure.items():
-        assert value == f"${{{{ inputs.skip-signed != true && vars.{key} || '' }}}}", key
-
-
 def test_admit_emits_the_same_lanes_and_jobs_the_gate_reads(tmp_path):
     from scripts.releases import stable
 
@@ -394,7 +208,7 @@ def test_admit_emits_the_same_lanes_and_jobs_the_gate_reads(tmp_path):
     summary = tmp_path / "summary"
     admitted = {"claim_tag": "rc.1-v1.2.3", "claim_object": "a" * 40, "tag": "v1.2.3", "commit": "b" * 40,
                 "version": "1.2.3", "attempt": 1, "claim_epoch": 1, "autopublish": False,
-                "lanes": lane_set.select(only=["windows", "docker"]), "require_green": True,
+                "lanes": lane_set.select(only=["ci", "docker"]), "require_green": True,
                 "policy": "stable"}
     env = {"GITHUB_OUTPUT": str(output), "GITHUB_STEP_SUMMARY": str(summary), "GITHUB_REPOSITORY": "o/r"}
     from unittest import mock
@@ -406,22 +220,7 @@ def test_admit_emits_the_same_lanes_and_jobs_the_gate_reads(tmp_path):
     assert lane_set.from_flags(json.loads(emitted["lanes"])) == admitted["lanes"]
     assert json.loads(emitted["jobs"]) == lane_set.jobs_to_run(admitted["lanes"])
     assert emitted["policy"] == "stable" and emitted["claim-tag"] == "rc.1-v1.2.3"
-    assert "on: docker, windows" in summary.read_text(encoding="utf-8")
-
-
-def test_a_skipped_upgrade_arm_never_skips_a_gated_publish_job():
-    """The signed-package upgrade arms skip when there is no published baseline (the first bundled
-    release). A gated job downstream of one without a status function inherits that skip, and the
-    publication gate then refuses it: rc.11-v0.21.7 blocked on publish-bundles=skipped."""
-    from scripts.releases.stable import PACKAGED_BY
-
-    jobs = workflow("stable-release.yml")["jobs"]
-
-    for name, job in jobs.items():
-        if set(PACKAGED_BY) & ancestors(jobs, name):
-            condition = str(job.get("if", ""))
-            assert "always()" in condition or "!cancelled()" in condition, (
-                f"{name} skips whenever an upgrade arm skips")
+    assert "on: docker, ci" in summary.read_text(encoding="utf-8")
 
 
 def test_all_applicable_ci_jobs_are_aggregated():
@@ -440,39 +239,6 @@ def test_claim_custody_and_final_payload_identity_reach_every_privileged_phase()
     assert not {"autopublish", "lanes", "skip-bundles", "skip-tests"}.intersection(inputs)
     assert {"claim-tag", "claim-object", "tag", "commit", "version", "release-id", "release-epoch"} <= \
         set(jobs["admit"]["outputs"])
-    for name in ("publish-bundles", *("candidates-darwin-arm64",
-                                      "candidates-win32-arm64", "candidates-win32-x64",
-                                      "candidates-win32-bundle", "candidates-termux")):
-        call = jobs[name]["with"]
-        assert call["tag"] == "${{ needs.admit.outputs.tag }}"
-        assert call["claim-tag"] == "${{ needs.admit.outputs.claim-tag }}"
-        assert call["claim-object"] == "${{ needs.admit.outputs.claim-object }}"
-    desktop = workflow("desktop-bundled-release.yml")
-    assert "release-epoch" in desktop["jobs"]["validate"]["outputs"]
-    for termux_job in ("termux-deb-release", "termux-deb-commit", "termux-deb"):
-        assert "HERMES_RELEASE_EPOCH" not in desktop["jobs"][termux_job]["env"]
-    # B3: each build group stages its own receipt before its smoke, and the
-    # receipt URL and digest cross the call boundary as workflow outputs.
-    assert "manifest-url" not in desktop["on"]["workflow_call"]["outputs"]
-    assert "manifest-sha256" not in desktop["on"]["workflow_call"]["outputs"]
-    receipts = {"darwin-arm64": "stage-receipt-darwin-arm64", "win32-bundle": "assemble-win32-bundle"}
-    for group, job in receipts.items():
-        producer = desktop["jobs"][job]
-        assert producer["outputs"]["receipt-url"] == "${{ steps.receipt.outputs.receipt-url }}"
-        assert producer["outputs"]["receipt-sha256"] == "${{ steps.receipt.outputs.receipt-sha256 }}"
-        for suffix, output in (("url", "receipt-url"), ("sha256", "receipt-sha256")):
-            expected = "${{ jobs." + job + ".outputs." + output + " }}"
-            assert desktop["on"]["workflow_call"]["outputs"][f"{group}-receipt-{suffix}"]["value"] == expected
-    for name in ("smoke-darwin-arm64",):
-        assert f"stage-receipt-{name.removeprefix('smoke-')}" in desktop["jobs"][name]["needs"]
-    for call, key, output in (("candidates-darwin-arm64", "RECEIPT_URL", "darwin-arm64-receipt-url"),
-                              ("candidates-darwin-arm64", "RECEIPT_SHA256", "darwin-arm64-receipt-sha256"),
-                              ("candidates-win32-bundle", "RECEIPT_URL", "win32-bundle-receipt-url"),
-                              ("candidates-win32-bundle", "RECEIPT_SHA256", "win32-bundle-receipt-sha256")):
-        receipt_job = {"candidates-darwin-arm64": "transitions-darwin-arm64",
-                       "candidates-win32-bundle": "transitions-win32"}[call]
-        expected = "${{ needs." + call + ".outputs." + output + " }}"
-        assert jobs[receipt_job]["steps"][-1]["env"][key] == expected
     for name in ("docker", "nix"):
         assert jobs[name]["with"]["version"] == "${{ needs.admit.outputs.version }}"
     assert "version" not in jobs["pm-bundle"]["with"]
@@ -481,22 +247,9 @@ def test_claim_custody_and_final_payload_identity_reach_every_privileged_phase()
     assert "release-epoch" not in jobs["pm-bundle"]["with"]
     assert "release-epoch" not in jobs["publish-docker"]["with"]
     complete = jobs["complete"]["steps"]
-    # A6: the green workflow validates the accepted candidate archive; the
-    # final tag and the retarget move to the publication pass.
-    validation = next(i for i, step in enumerate(complete)
-                      if step.get("name", "").startswith("Validate the accepted candidate archive"))
-    assert "DOCKER_MANIFEST_DIGEST" not in complete[validation]["env"]
-    assert "RELEASE_ID" not in complete[validation]["env"]
-    # B4: complete and the render read the manifest that stable-release.yml's
-    # candidate-manifest job wrote.
-    assert complete[validation]["env"]["CANDIDATE_MANIFEST_SHA256"] == \
-        "${{ needs.candidate-manifest.outputs.manifest-sha256 }}"
-    assert jobs["publish-bundles"]["with"]["manifest-sha256"] == \
-        "${{ needs.candidate-manifest.outputs.manifest-sha256 }}"
-    render = next(i for i, step in enumerate(complete) if step.get("name", "").startswith("Render the admitted"))
-    reconcile = next(i for i, step in enumerate(complete) if step.get("name", "").startswith("Reconcile ordered"))
-    assert validation < render < reconcile
+    # The final tag and the retarget belong to the publication pass.
     assert not any("Create the final tag" in step.get("name", "") for step in complete)
+    assert any(step.get("name", "").startswith("Reconcile ordered") for step in complete)
 
 
 def test_docker_dev_stamp_checkout_has_release_history():
@@ -507,15 +260,6 @@ def test_docker_dev_stamp_checkout_has_release_history():
 
 
 def test_release_gates_extract_consumer_facing_versions():
-    release_jobs = workflow("stable-release.yml")["jobs"]
-    bootstrap = next(
-        step["run"] for step in release_jobs["bootstrap-version"]["steps"]
-        if step.get("name") == "Stamp and verify the Cargo and Tauri release identity"
-    )
-    assert "cargo metadata" in bootstrap
-    assert "tauri.conf.json" in bootstrap
-    assert "uv build --wheel --sdist" not in bootstrap
-
     docker = workflow("docker.yml")["jobs"]
     image_check = next(
         step["run"] for step in docker["build"]["steps"]
@@ -672,31 +416,6 @@ def test_every_run_step_receives_the_variables_it_reads():
             assert not missing, f"{name} / {step.get('name') or step['run'][:40]}: {sorted(missing)}"
 
 
-def test_the_builds_table_render_cannot_block_the_release_and_has_its_r2_inputs():
-    """The table is presentation: it never fails 'Stable release is green', and it gets the
-    R2 credentials its listing and page writes need."""
-    step = next(step for step in workflow("stable-release.yml")["jobs"]["complete"]["steps"]
-                if step.get("name") == "Render the admitted candidate smoke results")
-    assert str(step.get("continue-on-error")).lower() == "true"  # base YAML loader: a string
-    assert {"CLOUDFLARE_R2_ACCOUNT_ID", "CLOUDFLARE_R2_ACCESS_KEY_ID", "CLOUDFLARE_R2_SECRET_ACCESS_KEY",
-            "CLOUDFLARE_R2_BUCKET", "CLOUDFLARE_R2_PUBLIC_URL", "RELEASE_CLAIM_TAG"} <= set(step["env"])
-
-
-@pytest.mark.parametrize("arch", ["arm64"])
-def test_macos_smoke_runs_without_a_receipt_outside_the_candidate_phase(arch):
-    """Only a candidate stages a receipt; a canary's skipped stage-receipt must not skip the smoke,
-    or its publish gate (which needs every job to succeed) fails on every canary."""
-    smoke = workflow("desktop-bundled-release.yml")["jobs"][f"smoke-darwin-{arch}"]["if"]
-    base = {"validate": {"result": "success", "outputs": {"sha": "a" * 40, f"darwin-{arch}": "true"}},
-            f"build-darwin-{arch}": {"result": "success"}}
-    inputs = {"release-phase": "", "upload_release": True, "skip-tests": False}
-    skipped = {**base, f"stage-receipt-darwin-{arch}": {"result": "skipped"}}
-    staged = {**base, f"stage-receipt-darwin-{arch}": {"result": "success"}}
-    assert gate(smoke, inputs, skipped)
-    assert not gate(smoke, {**inputs, "release-phase": "candidate"}, skipped)
-    assert gate(smoke, {**inputs, "release-phase": "candidate"}, staged)
-
-
 def test_docker_alias_steps_use_docker_driver_buildx_not_blacksmith_builder():
     """Docker Hub imagetools steps must use docker/setup-buildx-action with driver: docker:
     useblacksmith/setup-docker-builder breaks Docker Hub manifest list commits (and a commit SHA
@@ -720,8 +439,7 @@ def test_docker_alias_steps_use_docker_driver_buildx_not_blacksmith_builder():
         step for step in workflow("stable-release.yml")["jobs"]["complete"]["steps"]
         if step.get("name") == "Point the canary Docker aliases at this canary"
     )
-    assert "--repository" in canary_promote["run"] and "--public-base" in canary_promote["run"]
-    assert "CLOUDFLARE_R2_PUBLIC_URL" in canary_promote["env"]
+    assert "--repository" in canary_promote["run"] and "--public-base" not in canary_promote["run"]
 
 
 def test_sandbox_image_ignores_canary_completions_of_stable_release():

@@ -19,7 +19,7 @@
 #   changed   system.activationScripts -> home.activation
 #   changed   addToSystemPackages      -> programs.hermes-agent.enable and
 #                                        home.sessionVariables
-#   added     programs.hermes-agent    the CLI and the desktop application,
+#   added     programs.hermes-agent    the CLI,
 #                                      because Home Manager separates an
 #                                      installation from a daemon
 #   changed   stateDir (+ "/.hermes")  -> hermesHome, set directly
@@ -28,7 +28,6 @@
 #   imports = [ hermes-agent.homeManagerModules.default ];
 #   programs.hermes-agent = {
 #     enable = true;          # the hermes CLI on your PATH
-#     desktop.enable = true;  # the Electron application and a launcher
 #   };
 #   services.hermes-agent = {
 #     enable = true;
@@ -70,59 +69,6 @@
         managedSystem = "home-manager";
       };
       unitPath = lib.makeBinPath (common.processPath { inherit pkgs cfg; });
-
-      # ── The desktop launcher ───────────────────────────────────────────
-      # A GUI launcher reads no shell profile, so home.sessionVariables does
-      # not reach it, and the application would open ~/.hermes while the
-      # services use hermesHome. Thus the launcher carries the value itself.
-      #
-      # HERMES_MANAGED rides along only when the services are enabled. That
-      # variable makes the CLI refuse a configuration change and name the
-      # rebuild command. A person who enables `programs.` alone has no
-      # activation and no managed configuration, so the application must not
-      # claim one and refuse an edit that nothing else owns.
-      desktopEnvironment = {
-        HERMES_HOME = cfg.hermesHome;
-      }
-      // lib.optionalAttrs cfg.enable {
-        inherit (processEnvironment) HERMES_MANAGED;
-      }
-      // lib.optionalAttrs desktopUsesService {
-        HERMES_DESKTOP_REMOTE_URL = "http://${cfg.backend.host}:${toString cfg.backend.port}";
-      };
-
-      # The application reaches the backend of the service only when there is
-      # a backend to reach AND a shared token to present with. Without the
-      # token the desktop resolver throws ("HERMES_DESKTOP_REMOTE_URL is set
-      # but HERMES_DESKTOP_REMOTE_TOKEN is not"), so the two variables travel
-      # together or not at all.
-      desktopUsesService = cfg.enable && cfg.backend.mode != "none" && cfg.backend.sessionTokenFile != null;
-
-      # The token is read at start time and never with `--set`. makeWrapper
-      # writes a --set value into the Nix store, which all users can read.
-      desktopRun = lib.optional desktopUsesService ''
-        _token_file=${lib.escapeShellArg cfg.backend.sessionTokenFile}
-
-        # Secret managers leave a "$XDG_RUNTIME_DIR" placeholder in secret
-        # paths for a shell to expand (agenix's Home Manager module does).
-        # escapeShellArg froze it into a literal, so expand it here.
-        _token_file=''${_token_file//\$\{XDG_RUNTIME_DIR\}/''${XDG_RUNTIME_DIR:-}}
-
-        if [ -r "$_token_file" ]; then
-          HERMES_DESKTOP_REMOTE_TOKEN="$(tr -d '\r\n' < "$_token_file")"
-          export HERMES_DESKTOP_REMOTE_TOKEN
-        else
-          echo "hermes-desktop: cannot read the session token at $_token_file." >&2
-          echo "hermes-desktop: the application starts its own backend instead of the one of the service." >&2
-        fi
-      '';
-
-      # `override`, and not `overrideAttrs`: the values go into the wrapper
-      # that the installPhase writes, and not into a derivation attribute.
-      desktopPackage = cfgPrograms.desktop.package.override {
-        extraEnv = desktopEnvironment;
-        extraRun = desktopRun;
-      };
 
       # The systemd unit that the gateway and the backend both start from.
       mkUnit =
@@ -228,39 +174,6 @@
             shell can load.
           '';
         };
-
-        desktop = {
-          enable = lib.mkEnableOption ''
-            the Hermes Desktop application (Electron).
-
-            This adds `hermes-desktop` to home.packages, with an XDG
-            launcher entry on Linux. The launcher starts the same Hermes
-            runtime that `package` gives, and reads the HERMES_HOME of
-            `services.hermes-agent`. Thus the application, the interactive
-            shell and the services share one state directory.
-
-            The Electron application carries its own Hermes runtime with
-            the usual distribution. This module gives it the Nix package
-            instead, with HERMES_DESKTOP_HERMES. It installs no second copy
-            of Hermes, and it downloads nothing on the first start
-          '';
-
-          package = lib.mkOption {
-            type = lib.types.package;
-            default = cfgPrograms.package.hermesDesktop;
-            defaultText = lib.literalExpression "config.programs.hermes-agent.package.hermesDesktop";
-            description = ''
-              The hermes-desktop package to use.
-
-              The default follows `package`, and thus also
-              `services.hermes-agent.extraPythonPackages` and
-              `extraDependencyGroups`, because the desktop application is a
-              passthru of the agent package. A package that you set here
-              carries its own Hermes runtime, and this module cannot make
-              it agree with the services.
-            '';
-          };
-        };
       };
 
       options.services.hermes-agent =
@@ -316,16 +229,6 @@
         (lib.mkIf cfgPrograms.enable {
           home.packages = [ cfgPrograms.package ];
           home.sessionVariables.HERMES_HOME = cfg.hermesHome;
-        })
-
-        # A launcher from the desktop menu reads no shell profile, so the
-        # HERMES_HOME that `programs.enable` exports does not reach it. Home
-        # Manager writes only systemd.user.sessionVariables into
-        # environment.d, and this module does not put HERMES_HOME there,
-        # because that file applies to each user unit. Thus the launcher
-        # carries the value itself. See desktopEnvironment above.
-        (lib.mkIf cfgPrograms.desktop.enable {
-          home.packages = [ desktopPackage ];
         })
 
         {

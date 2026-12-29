@@ -142,7 +142,7 @@ def test_run_preparation_bootstraps_before_worker_in_isolated_child(tmp_path, mo
         "    return [sys.executable, '-I', '-B', str(script), *args]\n",
         encoding="utf-8",
     )
-    worker = source / "scripts/bundles/desktop_prepare.py"
+    worker = source / "scripts/bundles/native_build.py"
     worker.parent.mkdir(parents=True)
     worker.write_text(
         "import json, os, sys\n"
@@ -184,25 +184,6 @@ def test_bootstrap_real_pm_resolves_only_build_owned_state(tmp_path):
     store, partials, uv_default, state = map(Path, json.loads(result.stdout))
     assert store == cache / "tools"
     assert all(path.is_relative_to(work) for path in (partials, uv_default, state))
-
-
-@pytest.mark.parametrize("target", ["darwin-arm64", "darwin-x64", "linux-x64", "win32-arm64"])
-def test_packaging_preserves_keychain_home_without_retargeting_build_state(tmp_path, target):
-    from scripts.bundles.desktop_inputs import packaging_environment
-    from scripts.bundles.desktop_toolchain import bootstrap_environment
-
-    source, work, cache = (tmp_path / name for name in ("source", "work", "cache"))
-    login_home = str(tmp_path / "login")
-    inherited = {"HOME": login_home, "CSC_KEYCHAIN": "explicit.keychain"}
-    isolated = bootstrap_environment(source, work, cache, inherited)
-    before = isolated.copy()
-    for caller in (inherited, {**inherited, "HOME": str(work / "launcher-home"),
-                               "HERMES_REAL_HOME": login_home}, {}):
-        packaged = packaging_environment(isolated, caller, target)
-        expected_home = (caller.get("HERMES_REAL_HOME") or caller.get("HOME") or str(Path.home())
-                         if target.startswith("darwin-") else isolated["HOME"])
-        assert packaged == {**isolated, "HOME": expected_home}
-    assert isolated == before
 
 
 @pytest.mark.platforms("linux", "macos", "windows")

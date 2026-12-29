@@ -22,7 +22,7 @@ Hermes is a large repository, and most contributions touch exactly one subsystem
 | Browser stack | `tools/browser_use_cli.py` (`browser_exec`), `browser/session*.py`, `browser/launcher.py`, `browser/supervisor.py`, `tools/browser_cdp_tool.py` | [Browser Supervisor](browser-supervisor.md) |
 | Egress firewall | `agent/proxy_sources/iron_proxy.py` | [Egress Internals](egress-internals.md) |
 | ACP (IDE integration) | `acp_adapter/` | [ACP Internals](acp-internals.md) |
-| Desktop app | `apps/desktop/` | [Desktop Plugin SDK](desktop-plugin-sdk.md), [Worktree UI Development](worktree-ui-dev.md) |
+| Desktop app | `apps/desktop-native/` | `apps/desktop-native/README.md`, [Worktree UI Development](worktree-ui-dev.md) |
 | TUI | `ui-tui/`, `tui_gateway/` | [Worktree UI Development](worktree-ui-dev.md) |
 | Docs site | `website/` | [Contributing](contributing.md) |
 | Tests | `tests/`, `tests-js/` | [Contributing → Before Submitting](contributing.md#before-submitting) |

@@ -48,40 +48,13 @@ No admin rights required. The installer goes to `%LOCALAPPDATA%\hermes\` and add
 The current script does not accept `-NoVenv` or `-Tag`. `-SkipSetup` is still accepted as a deprecated alias for `-NonInteractive` so older install wrappers keep binding.
 To diagnose an unexpected short Windows path, use `-ShowResolvedPaths` first.
 
-### MSIX / App Installer and Microsoft Store
+### Hermes Desktop on Windows
 
-The bundled desktop is separate from the source script. Both the Microsoft Store
-package and the sideload `.appinstaller` MSIX bundle (x64 and ARM64) require
-**Windows 11 22H2 or later (`10.0.22621.0`)**. Windows 10 source-script support
-does not extend to MSIX packages: on Windows 10 or Windows 11 earlier than 22H2,
-use the [Windows source installer (`install.ps1`)](#quick-install) above or
-[WSL2](./windows-wsl-quickstart.md).
-
-Install from the Microsoft Store, or open the downloaded `.appinstaller` file
-with Windows App Installer. It installs a signed universal bundle and records
-the update source. The package includes Python, Node, supported dependencies,
-and prebuilt interfaces. It does not clone a checkout or build the base runtime
-on first launch.
-
-The MSIX execution aliases expose `hermes`, `hermes-agent`, and `hermes-acp`.
-If another installation shadows an alias, inspect `Get-Command hermes -All`.
-Windows Settings → Apps → Advanced app settings → App execution aliases
-controls the aliases.
-
-Sideload updates use the app's Update control and Windows App Installer.
-Hermes downloads a local descriptor before teardown and registers automatic
-relaunch. It does not require the `ms-appinstaller:` URL protocol. An unknown
-update-check result is not a claim that the package is current. See
-[Bundled desktop updates](../getting-started/updating.md#bundled-desktop-updates)
-for package sizes and update timing.
-
-The Microsoft Store variant uses its Partner Center package identity and Store
-updates. It does not use the sideload feed. `hermes update` inside either
-bundled runtime does not run Git against package files.
-
-`Hermes-Setup.exe` is a different, bootstrap installer. It provisions a source
-checkout through the scripts. Do not confuse it with the self-contained MSIX
-package. See [Updating & Uninstalling](../getting-started/updating.md).
+Standalone Electron desktop packages (Microsoft Store, sideload `.appinstaller`
+MSIX bundles, and `Hermes-Setup.exe`) are no longer built or published. To run
+the native desktop app on Windows, install Hermes with `install.ps1` above and
+run `hermes desktop` (or pass `-IncludeDesktop` to `install.ps1`). See
+[Hermes Desktop](./desktop.md) for prerequisites and flags.
 
 ### Dependency bootstrap
 
@@ -300,10 +273,10 @@ Pick the gateway line by what `hermes gateway status` prints. Whenever it shows 
 
 | Path | Contents |
 |---|---|
-| `%LOCALAPPDATA%\hermes\hermes-agent\` | Source checkout for the script installation; absent from an MSIX-only install. |
-| `%LOCALAPPDATA%\hermes\tools\` | Writable managed-tool store. MSIX base tools remain inside the package. |
+| `%LOCALAPPDATA%\hermes\hermes-agent\` | Source checkout for the script installation. |
+| `%LOCALAPPDATA%\hermes\tools\` | Writable managed-tool store. |
 | `%LOCALAPPDATA%\hermes\installs\` | Per-install runtime selection, journals, and Python generations. |
-| `%LOCALAPPDATA%\hermes\bin\` | Source-install CLI launchers. MSIX instead provides execution aliases. |
+| `%LOCALAPPDATA%\hermes\bin\` | Source-install CLI launchers. |
 | `%LOCALAPPDATA%\hermes\` | User configuration, credentials, sessions, plugins, skills, and logs. |
 
 These are default paths. `HERMES_HOME` and installer path arguments can change
@@ -313,8 +286,8 @@ Windows package removal instead of deleting that root to repair an app.
 
 ## Browser tool
 
-The browser tool (`browser_exec`) is part of Hermes's Python environment, and
-the self-contained MSIX ships its driver (`browser-harness`) in its payload.
+The browser tool (`browser_exec`) and its driver (`browser-harness`) are part of
+Hermes's Python environment.
 For local browsing, Hermes launches the pinned Chromium that PM installs on
 first browser use into `%LOCALAPPDATA%\hermes\tools` (gated by
 `security.allow_lazy_installs`, or pre-install with `hermes pm install chromium`);
@@ -368,9 +341,8 @@ hermes uninstall
 
 For source installs, the uninstaller removes owned launchers, service entries,
 and application files. Review `hermes uninstall --dry-run` before removal.
-`--full` also removes data; `--data` removes data without removing packaged code.
-For MSIX or Store installations, remove the app through Windows Settings →
-Apps → Installed apps. The CLI refuses to delete package-owned code.
+`--full` also removes data; `--data` removes data without removing code.
+To remove only the desktop build while keeping the agent, run `hermes uninstall --gui`.
 
 :::caution User-data deletion
 Before deleting data, stop every Hermes process that uses the selected `HERMES_HOME` and make a backup.

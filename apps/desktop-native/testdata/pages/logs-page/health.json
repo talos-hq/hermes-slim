@@ -1,0 +1,15 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/health",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "version": "0.22.6",
+  "displayVersion": "0.22.6+23822",
+  "commit": "31fa9fa464cbd0f1b2ae6705c18ef5f32bdc35a1",
+  "auth_required": false
+ }
+}

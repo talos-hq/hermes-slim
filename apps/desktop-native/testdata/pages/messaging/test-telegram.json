@@ -1,0 +1,13 @@
+{
+ "request": {
+  "method": "POST",
+  "path": "/api/messaging/platforms/telegram/test",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "ok": false,
+  "state": "disabled",
+  "message": "Telegram is disabled. Enable it, then restart the gateway."
+ }
+}

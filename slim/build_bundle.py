@@ -44,9 +44,10 @@ GLIBC_TARGETS = ("linux-x64", "linux-arm64")
 # Extras the slim bundle ships. Gateway + Telegram + MCP + free web search.
 # `sms` is just aiohttp, which the gateway API server (/health) needs.
 EXTRAS = ("telegram", "mcp", "ddgs", "sms")
-# Source paths excluded from app/. Desktop (apps/), dashboard (web/), TUI (ui-tui/),
-# and icons (assets/) stay in so `hermes desktop`, `hermes webapp`, `hermes dashboard`,
-# and `hermes --tui` work out of the box with the bundled Node/npm runtime.
+# Source paths excluded from app/. The desktop crate (apps/desktop-native), dashboard (web/),
+# TUI (ui-tui/) and icons (assets/) stay in so `hermes dashboard` and `hermes --tui` work out of
+# the box with the bundled Node runtime and `hermes desktop` can build the app where soldr is
+# installed. A prebuilt `hermes-desktop` staged in bin/ is launched as it is.
 APP_EXCLUDE = {
     ".git", ".github", "website", "tests", "tests-js", "evals",
     "node_modules", "dist", "build", ".venv", "docker", "nix", "contributors", ".clud",

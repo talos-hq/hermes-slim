@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/logs?file=agent&component=nope",
+  "body": null
+ },
+ "status": 400,
+ "body": {
+  "detail": "Unknown component: nope. Available: agent, cli, cron, gateway, gui, tools"
+ }
+}

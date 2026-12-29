@@ -12,11 +12,7 @@ Choose the update method for the installation that is running:
 
 | Installation | Update method |
 |---|---|
-| Managed source checkout | `hermes update`, or the source-built desktop's update handoff. |
-| Windows sideload MSIX | The desktop Update control and Windows App Installer. |
-| Microsoft Store package | Microsoft Store updates. |
-| macOS bundled app | The desktop Update control, through `electron-updater`. |
-| Linux bundled AppImage | The desktop Update control, through `electron-updater` (`AppImageUpdater`). |
+| Managed source checkout (including native `hermes desktop`) | `hermes update`. |
 | Docker image | Pull the chosen image and recreate the container with the same data mount. |
 | Nix | Update the flake/profile and rebuild. |
 | Termux APT | `pkg update`, then `pkg upgrade hermes-agent`. |
@@ -53,7 +49,7 @@ pins the checkout to the exact release commit, even when that is older; the
 Desktop names that move as a rollback to the release, and `hermes update --check`
 says the checkout is newer, instead of announcing a new update.
 
-The installers (`install.sh`, `install.ps1` and Hermes-Setup) put a new install
+The installers (`install.sh` and `install.ps1`) put a new install
 on the latest stable release too. Re-running one over an install that never
 chose a channel moves it onto that release only when the release descends from
 its checkout. Any other checkout (one that followed `main`, or one already past
@@ -65,111 +61,13 @@ To install the tip of `main` instead, pass `--channel main` (`-Channel main`
 for `install.ps1`, or set `HERMES_INSTALL_CHANNEL=main` before an
 `irm | iex` one-liner); the installer saves that choice the way
 `hermes update --set-channel main` does. An explicit `--commit` pin still applies.
-Windows Store, MSIX and bundled desktop installs are unaffected; their channel
-is baked into the package (see below).
 
-### Bundled desktop updates
+### Desktop updates
 
-Packaged desktop bundles require **macOS 13 Ventura or later on Apple Silicon
-(`arm64`)** (`Hermes Agent.app`), **Windows 11 22H2 or later (`10.0.22621.0`)**,
-x64 or ARM64 (both Microsoft Store and `.appinstaller` MSIX), or **Linux**
-AppImage on **Ubuntu 22.04 / Debian 12 (`glibc 2.35+`)** for `x86_64` (CUDA/ROCm
-local inference engines need `glibc 2.38+`) or **Ubuntu 24.04 / Debian 13
-(`glibc 2.39+`)** for `arm64`. Intel Macs, macOS 12 or earlier, and older/musl
-Linux systems use the CLI / source installer (`install.sh`); Windows 10 and
-Windows 11 earlier than 22H2 use `install.ps1` or
-[WSL2](../user-guide/windows-wsl-quickstart.md).
-
-On Windows, the sideload app checks the registered App Installer source. Apply
-downloads the `.appinstaller` descriptor and stages the MSIX package before
-stopping app-owned backends, then hands off to Windows to register and relaunch
-the updated version. A detached waiter attempts automatic relaunch after the
-package version changes. A waiter-registration failure produces a manual-reopen
-warning.
-
-#### Background update pre-staging
-
-On Linux AppImage, macOS Squirrel/Zip, and Windows `.appinstaller` MSIX
-installs, Hermes pre-downloads and pre-stages available updates in the
-background by default while the app stays interactive, never restarting on its
-own. Once staging finishes, the update button switches from **Update now** to
-**Restart to update**. Microsoft Store installs and source checkouts do not use
-background pre-staging.
-
-To opt out (deferring download and staging until you click **Update now**),
-turn off **Settings → About → Prepare updates in the background**, or set
-`"backgroundPrestage": false` in `updates.json` inside the Desktop app's
-Electron `userData` folder (the setting defaults to `true` when omitted).
-
-On macOS, apply downloads the signed ZIP update and waits for Squirrel.Mac to
-accept the signed app before stopping backends. Only that apply
-flow requests install and relaunch. An ordinary quit does not install a pending
-download. Download or verification failures leave backends running.
-
-On Linux, AppImage builds check their channel feed (`releases/linux/<channel>/<channel>-linux{,-arm64}.yml`)
-through `electron-updater` (`AppImageUpdater`). Apply first checks that the
-AppImage's folder is writable; if it is not, Apply stops and asks you to download
-the new AppImage and replace the file yourself. Otherwise it downloads the update
-(a differential download against the AppImage's embedded blockmap when the feed
-entry lists its `blockMapSize`, else, or if that fails, the full image), stops app-owned
-backends, moves the new AppImage into the same folder, and relaunches into the
-new version (which, when it runs from its FUSE mount, unpacks its `agent-payload`
-into a new `$XDG_DATA_HOME/hermes/bundles/<version>-<commit>-<build time>/`
-directory and updates CLI links). A versioned file name such as
-`HermesBundled-<version>-linux-x86_64.AppImage` gives way to the new version's
-file name, and the old file is removed once the new one is in place; a file name
-without a version number is kept.
-An ordinary quit does not install a pending download, and local builds without a
-baked feed URL are replaced externally.
-
-Store packages use the Store instead of either sideload feed. A broken or
-unavailable update check must not be interpreted as "already up to date."
-The application and its bundled base runtime update together; user data stays
-outside the package. See [Desktop installation](../user-guide/desktop.md#install).
-
-**Download sizes and update timing:** bundled updates split into network
-download time (which depends on your connection) and local verification/swap
-time. The sizes below are approximate and change between releases:
-
-- **macOS:** a fresh DMG install is ~948 MB, and choosing **Update** in the
-  app downloads the signed update ZIP (~983 MB in full). After the ZIP finishes
-  downloading, Squirrel.Mac unpack, code-signature verification, and bundle
-  swap take roughly **50 seconds** on Apple Silicon (measured on an M4 Mac)
-  before the app relaunches.
-- **Windows:** full per-architecture MSIX packages are ~1.89 GB (ARM64) to
-  ~2.86 GB (x64). Windows App Installer and the Microsoft Store download only
-  your host architecture and apply differential block updates between releases,
-  so incremental downloads are typically smaller than a fresh install, followed
-  by local package deployment.
-- **Linux (AppImage):** full AppImages are ~1.88 GiB (`x86_64`) and ~1.72 GiB
-  (`arm64`). In-app updates download only the changed blocks, using HTTP range
-  requests against the AppImage's embedded blockmap, when the feed entry lists
-  its `blockMapSize`; otherwise, or if that download fails, they fetch the full
-  image. Either is followed by the new build's payload copy under `$XDG_DATA_HOME/hermes/bundles/`
-  on its first FUSE-mounted launch.
-
-Stable and canary desktop bundles are separate applications. Installing canary
-does not replace stable, including on Windows with MSIX. Each application keeps
-its own desktop state and updates within the channel baked into its build;
-changing channels means installing the other application, not changing a setting.
-The canary icon has a yellow background (dark yellow in dark mode), and its CLI
-command is `hermes-canary`.
-
-One-off commit bundles are separate from both release channels and from other
-commit bundles. Their red icons show the short build SHA, also used in the
-`hermes-<short-sha>` CLI command. They do not check for or install updates,
-including through `hermes update` or `hermes update --check`. They explain:
-
-> This build doesn't get updates. Ask the developer who gave it to you for a new build.
-
-Separate applications still share Hermes agents, configuration, and sessions
-under the same Hermes home. Running different builds against one agent is not
-schema isolation: newer builds can change stored data that an older build cannot
-read. Back up shared data before testing. The desktop and standalone CLI warn
-when another live installation uses the same agent; this is advisory, not a
-lock. Desktop post-update notices are scoped to the application, so launching
-canary cannot consume stable's pending notice. The `hermes://` URL scheme remains
-shared; the application that most recently registered it handles links.
+The native desktop app (`apps/desktop-native`) has no separate in-app updater or
+standalone Electron bundle feed (MSIX, DMG, and AppImage packages are retired).
+Updating the agent with `hermes update` rebuilds `hermes-desktop` automatically
+when it was already built in the checkout (see [What happens during an update](#what-happens-during-an-update)).
 
 :::tip
 `hermes update` automatically detects new configuration options and prompts you to add them. If you skipped that prompt, you can manually run `hermes config check` to see missing options, then `hermes config migrate` to interactively add them.
@@ -194,7 +92,7 @@ For an admitted source checkout, `hermes update` runs these phases:
 3. **Syntax validation before and after the move + auto-rollback** — before moving the checkout, Hermes compiles the startup files the target lists in its `pyproject.toml` (`[tool.hermes] update-startup-files`: the files every `hermes` invocation imports at startup), and refuses the update if one is missing or fails to parse. After the pull it checks them again. If any fails (e.g. an orphan merge-conflict marker, an accidentally truncated file, a file a refactor dropped), Hermes rolls the install back so your shell stays bootable: it resets the checkout to the commit it ran before the pull (`git reset --hard <pre-pull-sha>`), or, when the update switched away from a detached checkout or a parked feature branch, returns there with `git checkout --detach <sha>` / `git checkout <branch>` (a branch it cannot check out again is restored detached at the same commit). Re-run `hermes update` once the upstream fix lands. Releases from before that list existed are checked against the running updater's own list, skipping files they do not have.
 4. **Dependency preparation** — PM provisions required tools and prepares a complete Python environment from the new lock, existing extras, and enabled plugin requirements. It validates that environment before publishing its selection. A plugin never fails the update. A plugin that no longer fits the new core is moved from `plugins.enabled` to `plugins.disabled` in every agent that enables it. A memory provider keeps its `memory.provider` selection; while the plugin is disabled, Hermes uses built-in memory and says so at startup, in `hermes memory status` and in `hermes doctor`. That covers a `requires-python` that excludes Hermes's Python, a `manifest_version` newer than this Hermes supports, and dependencies that the resolver proves can't resolve alongside core and earlier plugins in config order, or that fail their own build. A download or network failure gets one retry and is disabled if it fails again. The update prints `⚠ Disabled plugin '<name>' in <home>: <reason>`, records it in the receipt's warnings and under `plugins.disabled_by_update` in that agent's config, and continues. The next update retries a plugin disabled by a download failure; one the resolver or its own build rejected is retried by the first update where the plugin or Hermes's dependencies have changed. Retries run after the enabled plugins have built, and turns it back on (memory provider included) once it fits, for example after the plugin ships a compatible release or Hermes fixes what broke it. A retried plugin never displaces an enabled one. A provider-only record is retried only while `memory.provider` still names it. To turn it back on sooner, run `hermes plugins enable <name>`. To keep it off, run `hermes plugins disable <name>`, which stops the retries. Updates before this behaviour could leave a plugin listed in both `plugins.enabled` and `plugins.disabled`, where it loads nowhere; `hermes doctor` reports that state, and `hermes plugins enable <name>` or `hermes plugins disable <name>` settles it. A `requires_hermes` range, or a plugin requirement on `hermes-agent`, that the running version misses never disables a plugin, because a source checkout without release tags can read as an older release. That plugin sits out instead (`⚠ Left plugin '<name>' … out of this update`), stays enabled, and rejoins once Hermes reports a version it accepts. A secondary agent whose config cannot be read sits out the same way until the config is fixed. Only a core that cannot build on its own fails this step.
 5. **Config migration** — detects new config options added since your version and prompts you to set them
-6. **Desktop rebuild (stage-and-swap)** — if the Hermes Desktop app was built from this checkout, it is rebuilt so the GUI matches the new code. The rebuild packs into a temporary staging directory next to `apps/desktop/release/`, verifies the staged app, and only then renames it over the previous build (on Windows a real-time scanner briefly holding `release/win-unpacked` is ridden out with a few short retries). A rebuild that fails at any point — corrupt Electron download, missing dependency, disk full — leaves the previous app untouched and launchable; the update prints a `⚠` line, still finishes the remaining steps (config migration, gateway restart) and exits 0 with a `build` follow-up in its receipt, and the next launch, `hermes update` or `hermes desktop --build-only --force-build` retries the rebuild. On macOS the rebuilt bundle is then copied (with `ditto`, signature intact) over a stale `/Applications/Hermes.app` or `~/Applications/Hermes.app`, so the copy Finder and the Dock launch matches the backend; an installed copy that is currently running is left alone and the update tells you to quit it and run `hermes update` again. If a copy an earlier update installed has since been removed (including dragged to the Trash), the update rebuilds it if needed, puts it back and says so, so Finder, the Dock and Spotlight find Hermes again; `hermes uninstall` removes the app for good. On Windows, when the update finishes from inside the Desktop app it would rebuild (the app completing an interrupted update at launch), the rebuild is skipped with a notice instead: Windows locks a running app's files, and stopping the app would end the update with it. The rest of the update completes; quit Hermes Desktop and run `hermes desktop` from a terminal, or use **Update now** in **Settings → About**, to rebuild and reopen it.
+6. **Desktop rebuild**: when the desktop app was built in this checkout (`apps/desktop-native/target/release/hermes-desktop` exists), it is rebuilt with `soldr cargo build --release --locked` so the app matches the new code. Without soldr on `PATH` the previous binary is kept and the update says so.
 7. **Gateway auto-restart**: before any gateway starts, the update rewrites each agent's gateway service definition (systemd unit, stopped launchd job's plist, Windows launcher scripts) that no longer matches the updated install. On Linux and macOS, gateways paused for the update are started again as soon as the dependencies are prepared and those definitions rewritten, before the product builds; on Windows they restart after the builds. Any other running gateway is refreshed after the update completes. Service-managed gateways (systemd on Linux, launchd on macOS) restart through the service manager. Manual gateways are relaunched when Hermes can map their PID to an agent. Manually launched `hermes serve` / `hermes dashboard` backends are different: the updater leaves them running and asks their owner to restart them. See [Manual backend restart reminders](#manual-backend-restart-reminders). Backends owned by a running Desktop app remain the app's responsibility.
 8. **Multiplex migration (multi-agent installs)** — once the fleet is verified on the new code, an install with two or more agents that still run **one gateway per agent** is folded into a single multiplexed default gateway when nothing blocks it (same as `hermes gateway migrate --multiplex --yes`); if a blocker exists (a bot token shared by two agents, a secondary agent binding a port with no `/p/<profile>/` ingress) the update prints the blockers with their fixes and changes nothing. Single-agent installs are never touched. See [Migrating from per-agent gateways](../user-guide/multi-profile-gateways.md#migrating-from-per-profile-gateways).
 
@@ -283,12 +181,6 @@ The updater's wait is bounded (the `draining (up to …)` figure), the work is n
 Wedged work does not hold the restart: a chat turn idle past `agent.gateway_timeout`, or a cron run older than the scheduler's in-flight allowance (`max(2 × the job's interval, cron.inflight_max_minutes)`, 30 minutes by default), is excluded from the wait and interrupted by the restart instead.
 
 Work that outlives the gateway does not hold the restart either: a cron run already handed to a worker in its own systemd scope (`systemd-run --user --scope`, the normal case on a systemd install) keeps running when the gateway stops, and its result is delivered from the durable queue by whichever gateway comes up next — so the restart proceeds instead of waiting up to the full cap. A worker that could not get its own scope (no reachable user D-Bus session, see `cron.require_restart_safe_scope`) stays in the gateway's cgroup and is still awaited, because the restart would kill it mid-run.
-
-### Missing Windows updater files
-
-If the maintained updater script is missing (for example after antivirus quarantine), the legacy update forwarder fails instead of reporting a successful hand-off. Repair the installation and review the security software's quarantine report before retrying; do not disable antivirus protection. Before reporting success, the maintained updater checks the CLI import, Windows executable header, ASAR header and packaged main entry, readable renderer HTML with a local module entry, initial module files, and current build stamp. These are minimum artifact checks, not a full dependency audit or an application/backend launch test. Missing Python is reported before waiting for Desktop shutdown; dependency repair is still allowed to run as part of the update. Electron checks maintained handoff prerequisites before stopping backends when that layout is present; genuine legacy-flat updater layouts remain supported, so not every missing updater file is detected before backend shutdown.
-
-On Windows, a Desktop reopened during packaging is stopped again immediately before the staged build is promoted. This cleanup is restricted to executables inside that checkout's Desktop release tree; unrelated installations are not stopped. A remaining lock still makes staged promotion fail rather than bypassing the rename error.
 
 ### Fetch fails with `not a git repository`
 
@@ -553,8 +445,7 @@ imported libraries in place. A running process keeps its current imports until
 it restarts.
 
 Follow any blocker diagnostic for the specific process and installation. Do
-not kill every process named Python or Hermes. Source updates and MSIX package
-replacement have different owners and shutdown requirements.
+not kill every process named Python or Hermes.
 
 On Windows, `--force` also lets the update proceed when another `hermes.exe` is
 detected, and `--force-venv` mutates the venv while other processes hold it.
@@ -564,8 +455,7 @@ before retrying a failed update.
 
 ### Recommended Post-Update Validation
 
-After a source update, run the following diagnostics. For a bundled app, use
-its About page and backend health instead of Git commands inside the package.
+After a source update, run the following diagnostics:
 
 1. `git status --short` — if the tree is unexpectedly dirty, inspect before continuing
 2. `hermes doctor` — checks config, dependencies, and service health
@@ -714,12 +604,10 @@ full uninstall from the default agent keeps `profiles/` unless you agree to
 remove the named agents, and `--yes --full` never removes them. If the home
 cannot be fully removed, the uninstall exits non-zero and says what is left.
 
-For MSIX/Store, use Windows Settings → Apps → Installed apps. For macOS,
-quit Hermes and move the app for your channel to Trash: `Hermes Agent.app`
-(stable), `Hermes Agent Canary.app` (canary), or `Hermes.app` for a
-source-built desktop. Docker, Nix, and Termux use the
-same manager that installed them. Their package files are not removed by the
-source uninstaller. Data deletion is separate from package removal.
+Docker, Nix, and Termux use the same manager that installed them. Their package
+files are not removed by the source uninstaller. Data deletion is separate from
+package removal. To remove only the native desktop build and launcher entry
+while keeping the agent, run `hermes uninstall --gui`.
 
 :::tip Moving to a new machine rather than leaving?
 Run `hermes backup` before you remove the installation. The full archive includes

@@ -368,7 +368,7 @@ in
     fi
     echo "$hash" > nix/pnpm-deps-hash
 
-    nix build .#tui .#web .#webapp .#desktop
+    nix build .#tui .#web
     echo "Lockfile and pnpmDeps hash updated and all pnpm packages built."
   '';
 

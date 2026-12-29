@@ -316,9 +316,9 @@ def test_start_builds_the_webapp_bundle_before_turning_it_on(client, restarts, n
     assert restarts == ["turning on Web Access"]
 
 
-def test_a_failed_build_turns_nothing_on_and_says_how_to_build(client, restarts, nous, monkeypatch):
+def test_a_failed_build_turns_nothing_on_and_says_why(client, restarts, nous, monkeypatch):
     """When the bundle cannot be built, Start registers nothing with the Portal, writes nothing and
-    restarts nothing, and its error names the command that builds the bundle."""
+    restarts nothing, and its error carries the build's reason."""
     from hermes_cli import webapp
 
     def fail(_project_root, **_options):
@@ -329,7 +329,6 @@ def test_a_failed_build_turns_nothing_on_and_says_how_to_build(client, restarts,
     response = client.post("/api/webapp-access/start", json={"mode": "lan"})
     assert response.status_code == 400
     assert "npm exited 1" in response.json()["detail"]
-    assert "hermes webapp --build-only" in response.json()["detail"]
     assert nous == []
     assert restarts == []
     assert not _config()["webapp"]["enabled"]

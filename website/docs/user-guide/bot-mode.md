@@ -3,6 +3,10 @@ title: "Agents"
 description: "Turn your Hermes agents into a roster of named teammates — each with its own chat, role, model, memory, skills, and avatar. Agents run routines, share group chats, and message each other."
 ---
 
+:::caution Describes the removed Electron app
+The Agents view on this page was part of the Electron desktop app and its browser Webapp, both removed. The native [Hermes Desktop](./desktop.md) app does not have it yet. The agents themselves are ordinary [Hermes agents](./profiles.md): they, their routines ([cron](./features/cron.md)) and their messaging channels keep working from the CLI and the gateway.
+:::
+
 # Agents {#bot-mode}
 
 The **Agents** view turns your [Hermes agents](./profiles.md) into a roster of named teammates. Each agent has its own role, model, memory, skills, and avatar; agents run recurring routines, deliberate together in group chats, and message each other directly. Build a specialist agent once and it is there forever, one click away.

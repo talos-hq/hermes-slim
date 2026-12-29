@@ -10,7 +10,7 @@ import sys
 import pytest
 
 from scripts.ci.setup_toolchain import current_target
-from tests.ci.desktop_release_roles import gate
+from tests.ci.workflow_expressions import gate
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -106,9 +106,8 @@ def test_keys_follow_dependency_inputs_not_checkout_or_release_identity(tmp_path
 
     for relative in ("apps/editor/package.json", "ui/packages/helper/package.json", "pnpm-lock.yaml",
                      "pnpm-workspace.yaml", "pm/lock.json", "uv.lock",
-                     "scripts/build/node-deps.mjs", "apps/desktop/scripts/stage-native-deps.mjs",
-                     "scripts/bundles/desktop_prepare.py", "scripts/bundles/native_prepared.py",
-                     "apps/desktop/scripts/prepared-native-deps.mjs", "pm/build_operations.py"):
+                     "scripts/build/node-deps.mjs", "scripts/bundles/native_build.py",
+                     "scripts/bundles/native_prepared.py", "pm/build_operations.py"):
         path = source / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         old = path.read_bytes() if path.exists() else b""
@@ -133,8 +132,7 @@ def test_keys_follow_dependency_inputs_not_checkout_or_release_identity(tmp_path
 # The Python entry points of desktop preparation. Importing them shows their module-level imports
 # at runtime; the late imports inside functions are covered by keying the preparation packages whole
 # (_INPUT_GLOBS), and shared modules a function imports late are listed by hand.
-_PYTHON_ENTRIES = ("scripts.bundles.desktop_prepare", "scripts.bundles.desktop", "scripts.bundles.native",
-                   "scripts.ci.desktop_build_cache")
+_PYTHON_ENTRIES = ("scripts.bundles.native_build", "scripts.bundles.native", "scripts.ci.desktop_build_cache")
 _LOADED_MODULES = """
 import importlib, json, sys
 from pathlib import Path
@@ -173,12 +171,12 @@ def test_keys_follow_every_python_module_desktop_preparation_imports(tmp_path):
                            capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
     assert graph.returncode == 0, graph.stdout + graph.stderr
     modules = json.loads(graph.stdout)
-    assert {"scripts/bundles/desktop_prepare.py", "scripts/bundles/desktop.py"} < set(modules)
+    assert {"scripts/bundles/native_build.py", "scripts/bundles/native.py"} < set(modules)
     stale = _stale_modules(tmp_path, modules)
     assert not stale, f"desktop cache key ignores imported modules: {stale}"
 
 
-@pytest.mark.parametrize("package", ["scripts/bundles", "scripts/build", "pm", "apps/desktop/scripts"])
+@pytest.mark.parametrize("package", ["scripts/bundles", "scripts/build", "pm"])
 def test_a_new_module_in_a_preparation_package_misses_the_input_cache(tmp_path, package):
     """A late import of a module added to a preparation package needs no key-list edit."""
     from scripts.ci.desktop_build_cache import describe_cache

@@ -38,13 +38,10 @@ function workspace(name, scripts) {
   return root
 }
 
-test.each([1, 2, 3])('the %i shards of the real workspace run every check, the desktop UI suite split across all', (total) => {
+test.each([1, 2, 3])('the %i shards of the real workspace run every check exactly once', (total) => {
   const all = listed(repo)
-  expect(all).toContain('apps/desktop :: check:test:ui')
   const shards = Array.from({ length: total }, (_, i) => listed(repo, '--shard', `${i + 1}/${total}`))
-  for (const [i, shard] of shards.entries()) expect(shard).toContain(`apps/desktop :: check:test:ui --shard=${i + 1}/${total}`)
-  const whole = shards.flat().filter(unit => !unit.includes(' --shard='))
-  expect(whole.toSorted()).toEqual(all.filter(unit => unit !== 'apps/desktop :: check:test:ui').toSorted())
+  expect(shards.flat().toSorted()).toEqual(all.toSorted())
 }, 60_000)
 
 test('a split unit gets its shard, and a failing unit fails its shard after the rest ran', () => {

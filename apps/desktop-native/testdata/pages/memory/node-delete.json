@@ -1,0 +1,14 @@
+{
+ "request": {
+  "method": "DELETE",
+  "path": "/api/learning/node",
+  "body": {
+   "id": "memory:memory:0:c1f439a2325a"
+  }
+ },
+ "status": 200,
+ "body": {
+  "ok": true,
+  "message": "deleted memory from MEMORY.md"
+ }
+}

@@ -23,8 +23,8 @@ _TREE_GUARDS = {
 }
 _DIFFS = (
     "plugin-catalog/memtomem.yaml",
-    "apps/desktop/AGENTS.md",
-    "apps/desktop/src/lib/agent-transfer.ts",
+    "web/AGENTS.md",
+    "apps/shared/src/index.ts",
     "website/src/components/RouteLink.tsx",
     "run_agent.py",
 )

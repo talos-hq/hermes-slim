@@ -1,5 +1,6 @@
-"""Hermes Desktop (Chat GUI) uninstaller: removes only GUI state — built Electron artifacts, the packaged
-app, and the desktop's own ``userData`` — never agent source, venv, config, sessions or .env."""
+"""Hermes Desktop (Chat GUI) uninstaller: removes only GUI state — the native app's build output, what the
+retired Electron app left behind (its build tree, the packaged app, its ``userData``) — never agent source,
+venv, config, sessions or .env."""
 
 import os
 import shutil
@@ -25,7 +26,7 @@ def _env_dir(var: str, fallback: Path) -> Path:
 
 
 def desktop_userdata_dir() -> Path:
-    """Electron ``app.getPath('userData')`` for an app named "Hermes" on each platform (GUI-only state)."""
+    """The retired Electron app's ``userData`` for an app named "Hermes" on each platform (GUI-only state)."""
     home = Path.home()
     if sys.platform == "darwin":
         return home / "Library" / "Application Support" / "Hermes"
@@ -36,26 +37,24 @@ def desktop_userdata_dir() -> Path:
 
 def source_built_gui_artifacts(hermes_home: Path) -> list[Path]:
     """GUI build artifacts produced by ``hermes desktop`` inside the checkout (same ``hermes-agent/`` layout
-    install.sh uses). The workspace-root node_modules is shared with the TUI, dashboard and other
-    workspaces, so only the desktop workspace's own dependencies belong to GUI removal."""
+    install.sh uses): cargo's output for the native app, and the ignored build tree the retired Electron
+    app leaves in ``apps/desktop`` once an update removes its sources."""
     agent_root = hermes_home / "hermes-agent"
-    desktop_dir = agent_root / "apps" / "desktop"
-    return [desktop_dir / "dist", desktop_dir / "release", desktop_dir / "node_modules",
+    return [agent_root / "apps" / "desktop-native" / "target", agent_root / "apps" / "desktop",
             hermes_home / "desktop-build-stamp.json"]
 
 
 def desktop_install_record() -> Path:
-    """Where ``hermes update`` records the installed ``Hermes.app`` copies it keeps current. The apps
-    are machine-wide, so the record sits under the default root whichever profile runs; deleting it
-    is what stops an uninstalled app from being put back by the next update."""
+    """Where older releases recorded the installed ``Hermes.app`` copies ``hermes update`` kept current.
+    The apps are machine-wide, so the record sits under the default root whichever profile runs."""
     from hermes_constants import get_default_hermes_root
     return get_default_hermes_root() / "desktop-installed-apps.json"
 
 
 def packaged_gui_app_paths() -> list[Path]:
-    """Standard install locations of the packaged desktop distributable for the current OS. Every candidate
-    is returned; the caller filters to those that exist. Never globs system-wide — only the well-known
-    electron-builder output locations for the "Hermes" product."""
+    """Standard install locations of the retired packaged (Electron) app for the current OS, plus the Linux
+    launcher entry the native app still uses. Every candidate is returned; the caller filters to those that
+    exist. Never globs system-wide — only the well-known locations for the "Hermes" product."""
     home = Path.home()
     if sys.platform == "darwin":
         return [Path("/Applications/Hermes.app"), home / "Applications" / "Hermes.app"]
@@ -147,13 +146,13 @@ def uninstall_gui(hermes_home: Path | None = None, *, remove_userdata: bool = Tr
                 log_success(f"Removed {path}")
                 removed.append(path)
         return found
-    log_info("Removing built GUI artifacts (renderer, release, node_modules)...")
+    log_info("Removing built GUI artifacts...")
     _remove_existing([*source_built_gui_artifacts(home), desktop_install_record()])
     log_info("Removing installed desktop app...")
     if not _remove_existing(packaged_gui_app_paths()):
         log_info("No packaged desktop app found in standard locations")
     if remove_userdata and (userdata := desktop_userdata_dir()).exists():
-        log_info("Removing desktop app data (Electron userData)...")
+        log_info("Removing desktop app data...")
         _remove_existing([userdata])
     if not removed:
         log_info("No desktop GUI artifacts found to remove")

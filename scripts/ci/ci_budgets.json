@@ -12,7 +12,7 @@
     { "pattern": "Windows-only tests (arm64)", "max_s": 570 },
     { "pattern": "Catalog tests", "max_s": 430 },
     { "pattern": "docs-site-checks", "max_s": 300 },
-    { "pattern": "cargo test (bootstrap installer)", "max_s": 180 },
+    { "pattern": "soldr fmt, clippy, test (desktop app)", "max_s": 900 },
     { "pattern": "SSH + Docker backends (real sshd, real daemon)", "max_s": 150 },
     { "pattern": "install.sh protocol + small fresh-install E2E", "max_s": 180 },
     { "pattern": "install.ps1 protocol surface", "max_s": 180 }

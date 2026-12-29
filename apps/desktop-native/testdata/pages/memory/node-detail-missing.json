@@ -1,0 +1,11 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/learning/node?id=memory%3Amemory%3A0%3Ac1f439a2325a",
+  "body": null
+ },
+ "status": 404,
+ "body": {
+  "detail": "memory node id is stale \u2014 refresh the graph"
+ }
+}

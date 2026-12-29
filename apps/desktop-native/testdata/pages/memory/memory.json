@@ -1,0 +1,16 @@
+{
+ "request": {
+  "method": "GET",
+  "path": "/api/memory",
+  "body": null
+ },
+ "status": 200,
+ "body": {
+  "active": "",
+  "providers": [],
+  "builtin_files": {
+   "memory": 234,
+   "user": 74
+  }
+ }
+}

@@ -1,4 +1,4 @@
-"""Describe the desktop dependency snapshot using only the runner's stdlib.
+"""Describe the native payload dependency snapshot using only the runner's stdlib.
 
 Actions transports provider directories directly, including pnpm's
 content-addressed store. Restored bytes are candidates: preparation must still
@@ -28,29 +28,16 @@ _INPUT_FILES = (
     "pnpm-lock.yaml", "pnpm-workspace.yaml",
     "pyproject.toml", "uv.lock", "pm/lock.json", "pm/pyproject.toml", "pm/uv.lock",
     "scripts/ci/desktop_build_cache.py", "scripts/ci/setup_toolchain.py", "scripts/ci/pnpm_lock.py",
-    "scripts/build/node-deps.mjs", "scripts/build/electron-runtime.mjs", "scripts/build/pnpm-lock.mjs",
+    "scripts/build/node-deps.mjs", "scripts/build/pnpm-lock.mjs",
     "scripts/build/node-deps-lock.mjs", "scripts/build/node-deps-heartbeat.mjs",
     "scripts/build/node-deps-watcher.mjs", "scripts/build/node-deps-relay.mjs",
     "scripts/build/frontend-common.mjs", "scripts/build/python.mjs",
     "scripts/build/transient-failures.mjs", "scripts/build/transient-failures.json",
     "scripts/build/windows-deps.ps1", "scripts/windows-build-deps.ps1",
-    "apps/desktop/scripts/stage-native-deps.mjs", "apps/desktop/scripts/prepare-packaging-tools.mjs",
-    "apps/desktop/scripts/utils.mjs", "apps/desktop/scripts/macos-sysroot.mjs",
-    "apps/desktop/scripts/build-command-screenshot-monitor.mjs",
-    "apps/desktop/scripts/build-hud-modifier-monitor.mjs",
-    "apps/desktop/electron/native/command-screenshot-monitor.m",
-    "apps/desktop/electron/native/hud-modifier-gesture.h",
-    "apps/desktop/electron/native/hud-modifier-gesture.cs",
-    "apps/desktop/electron/native/hud-modifier-monitor.m",
-    "apps/desktop/electron/native/hud-modifier-monitor-win.cs",
-    "apps/desktop/electron/native/hud-modifier-monitor-x11.c",
-    "apps/desktop/scripts/windows-bundle-tools.mjs", "apps/desktop/scripts/prepared-native-deps.mjs",
-    "apps/desktop/scripts/prepared-packaging.mjs", "apps/desktop/scripts/prepare-dmgbuild.mjs",
-    "apps/desktop/scripts/probe-prepared-native.mjs",
     # Shared Python modules preparation imports from outside the globbed packages below, mostly
     # inside functions. A new late import of such a module must be added here by hand.
     "scripts/releases/versioning.py", "scripts/releases/semver.py",
-    "scripts/releases/bundle_env.py", "scripts/releases/commit_build.py", "scripts/termux/deb_version.py",
+    "scripts/releases/commit_build.py", "scripts/termux/deb_version.py",
     "hermes_cli/__init__.py", "hermes_cli/release_channels.py", "hermes_cli/update_channel.py",
     "hermes_cli/runtime_state.py", "hermes_constants.py", "hermes_platform/__init__.py",
     "hermes_platform/resolver/__init__.py", "hermes_platform/resolver/base.py",
@@ -58,8 +45,7 @@ _INPUT_FILES = (
 )
 # Python packages preparation owns (or, for pm/, depends on throughout): keyed whole, so a new
 # module or a new late import inside them needs no list edit.
-_INPUT_GLOBS = ("pm/*.py", "scripts/bundles/*.py", "scripts/build/*.py", "apps/desktop/scripts/*.py",
-                "hermes_agent/compat/*.py")
+_INPUT_GLOBS = ("pm/*.py", "scripts/bundles/*.py", "scripts/build/*.py", "hermes_agent/compat/*.py")
 
 
 def input_files(source: Path, importers: list[str]) -> list[str]:

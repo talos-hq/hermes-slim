@@ -28,23 +28,11 @@ js-install-tests:
 js-install-whatsapp-bridge:
     npm ci --ignore-scripts --no-audit --no-fund --prefix scripts/whatsapp-bridge
 
-# Prepare the pm-locked Electron binary the desktop app and its E2E suites launch
-[group('setup')]
-electron-runtime:
-    node scripts/build/electron-runtime.mjs --source .
-
 # Run every blocking lint check CI runs (`just check --only health`)
 [group('check')]
 [positional-arguments]
 check *args:
     scripts/hermes-python scripts/check "$@"
-
-# Desktop redesign design tokens: list findings, or regenerate DESIGN.md tables / the ratchet
-# (`just design-tokens --write-docs`, `just design-tokens --list`)
-[group('check')]
-[positional-arguments]
-design-tokens *args:
-    scripts/hermes-python scripts/check_desktop_design_tokens.py "$@"
 
 # Apply ruff and JS workspace autofixes to the tree
 [group('check')]
@@ -120,20 +108,20 @@ test-catalog:
 test-whatsapp-bridge:
     node --test scripts/whatsapp-bridge/*.test.mjs
 
-# Run the bootstrap installer's Rust unit tests (needs cargo and Tauri's system libraries)
+# Run the native desktop app's Rust unit tests (needs soldr)
 [group('test')]
 test-rust:
-    cargo test --lib --manifest-path apps/bootstrap-installer/src-tauri/Cargo.toml
+    cd apps/desktop-native && soldr cargo test --locked
 
-# Start the desktop app in development mode
+# Build the native desktop app (apps/desktop-native) and start it
 [group('dev')]
 desktop:
-    pnpm --dir apps/desktop run dev
+    scripts/hermes-python -m hermes_cli.main desktop
 
-# Build the desktop app from source (apps/desktop/scripts/build.mjs), as its E2E suites run it
+# Build the native desktop app's release binary without starting it
 [group('dev')]
 desktop-build:
-    pnpm --dir apps/desktop run build
+    cd apps/desktop-native && soldr cargo build --release --locked
 
 # Start the TUI in watch mode
 [group('dev')]

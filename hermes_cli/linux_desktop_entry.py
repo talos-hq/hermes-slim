@@ -17,16 +17,15 @@ import shutil
 import struct
 import subprocess
 import sys
-import threading
-import time
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Mapping, Optional
 
-# Identity the packaged app claims for its window: electron-builder bakes product-identity.cjs's
-# `appId` into extraMetadata.desktopName, and Electron hands that string to the compositor
-# verbatim (Wayland app_id, CHROME_DESKTOP). GNOME links a window to a launcher by StartupWMClass
-# or by a `<app_id>.desktop` file name, so the entry has to carry the same id — under the old
-# "hermes.desktop" name a packaged launch matches neither rung and lands on the placeholder icon.
+from hermes_cli import desktop_native
+
+# Identity the desktop app claims for its window (Wayland app_id). GNOME links a window to a
+# launcher by StartupWMClass or by a `<app_id>.desktop` file name, so the entry has to carry the
+# same id — under the old "hermes.desktop" name a launch matches neither rung and lands on the
+# placeholder icon.
 APP_ID = "com.nousresearch.hermes"
 DESKTOP_ENTRY_NAME = f"{APP_ID}.desktop"
 
@@ -37,9 +36,6 @@ LEGACY_DESKTOP_ENTRY_NAME = "hermes.desktop"
 # XDG startup notification: set by an app-grid / menu launch, absent for terminal and detached
 # (updater relaunch) launches. See launched_from_shell().
 SHELL_LAUNCH_ENV_VAR = "DESKTOP_STARTUP_ID"
-# Write end of the reveal pipe handed to Electron; one byte means "main window is on screen".
-READY_FD_ENV_VAR = "HERMES_DESKTOP_READY_FD"
-REVEAL_BYTE = b"r"  # what linux-launcher-ready.ts writes; anything else is finish()'s wake-up
 
 _SHELL_NAMES = ("bash", "sh", "dash", "zsh", "ksh")
 
@@ -59,7 +55,7 @@ def desktop_entry_path() -> Path:
 
 
 def icon_path(project_root: Path) -> Path:
-    return project_root / "apps" / "desktop" / "assets" / "icon.png"
+    return project_root / "assets" / "icon.png"
 
 
 def _running_interpreter() -> str:
@@ -146,28 +142,21 @@ def resolve_exec_command(project_root: Optional[Path] = None) -> str:
 def _desktop_argv_tail(project_root: Optional[Path]) -> list[str]:
     """The ``desktop`` subcommand arguments a persisted launcher should carry.
 
-    A menu/taskbar click is a launch, not a build request: when a packaged
-    Electron app already exists under the checkout it must start directly
-    (``--skip-build``) instead of re-running the build-then-launch path, whose
-    source-hash freshness check reports "stale" on any locally modified tree
-    and makes every click pay a 60s+ rebuild that can fail outright (#126009).
-    With no packaged app yet (first install), keep the build-then-launch
-    default so the click still produces an app.
+    A menu/taskbar click is a launch, not a build request: when a desktop binary
+    already exists it must start directly (``--skip-build``) instead of paying a
+    freshness check that reports "stale" on any locally modified tree (#126009).
+    With no binary yet (first install), keep the build-then-launch default so the
+    click still produces an app.
     """
     if project_root is None:
         return ["desktop"]
     if os.environ.get("HERMES_SLIM") == "1":
-        # A Slim bundle is replaced wholesale on `hermes update`, which drops
-        # app/apps/desktop/release/. Keep the freshness-checked `desktop` tail
-        # so clicks after an upgrade rebuild cleanly instead of failing --skip-build.
+        # A Slim bundle is replaced wholesale on `hermes update`, which drops a binary
+        # built inside it. Keep the freshness-checked `desktop` tail so clicks after an
+        # upgrade rebuild cleanly instead of failing --skip-build.
         return ["desktop"]
-    release = project_root / "apps" / "desktop" / "release"
-    packaged = any(
-        (release / dist / name).exists()
-        for dist in ("linux-unpacked", "linux-arm64-unpacked")
-        for name in ("hermes", "Hermes")
-    )
-    return ["desktop", "--skip-build"] if packaged else ["desktop"]
+    launchable = desktop_native.launchable_binary(project_root) is not None
+    return ["desktop", "--skip-build"] if launchable else ["desktop"]
 
 
 def _is_interpreter(candidate: Path) -> bool:
@@ -213,7 +202,7 @@ def _is_this_checkout_managed_cli(candidate: str, checkout_root: Path) -> bool:
     """True when *candidate* is this checkout's PM-managed console script.
 
     That script lives under ``installs/<key>/environments`` and imports a
-    generated workspace that does not ship ``apps/desktop``. It sits outside
+    generated workspace that does not ship ``apps/desktop-native``. It sits outside
     the checkout, so the external-primary rule would persist it and the
     desktop launcher would exit with the GUI source missing.
     """
@@ -242,7 +231,7 @@ def _resolve_hermes_bin_for_desktop_entry(
     and fall through to PATH, then to the installer's known wrapper locations. A candidate that
     provably cannot serve ``hermes desktop`` (a code tree carrying ``hermes_cli`` but no desktop
     app beside it — a managed runtime env's console script) is skipped the same way: its entry
-    would only ever die with "Desktop GUI source not found". ``resolve_fn`` is injectable for tests.
+    would only ever die with "ships no desktop sources". ``resolve_fn`` is injectable for tests.
 
     See #90492.
     """
@@ -264,7 +253,7 @@ def _resolve_hermes_bin_for_desktop_entry(
     # be checkout-internal (also shortens the window a concurrent reader sees mutated sys.argv).
     primary = resolve_fn()
     # A managed-environment console script is outside the checkout but is not a durable desktop
-    # launcher: its workspace has no apps/desktop (#122438). The same holds for any launcher
+    # launcher: its workspace has no apps/desktop-native (#122438). The same holds for any launcher
     # that provably cannot serve `hermes desktop` (another install's managed env, #122485).
     # Fall through so the durable-wrapper probe below can still find a working one.
     if (
@@ -419,7 +408,12 @@ def _wrapper_targets_checkout(wrapper: Path, checkout_root: Path) -> bool:
 
 
 _HERMES_CODE_MARKERS = ("hermes_cli", "workspace/hermes_cli")
-_DESKTOP_APP_ENTRIES = ("apps/desktop/package.json", "workspace/apps/desktop/package.json", "app/apps/desktop/package.json")
+_CRATE_MANIFEST = (desktop_native.CRATE_RELATIVE / "Cargo.toml").as_posix()
+# The crate in a checkout, a generated workspace or a Slim bundle's app/, else a prebuilt binary.
+_DESKTOP_APP_ENTRIES = (
+    _CRATE_MANIFEST, f"workspace/{_CRATE_MANIFEST}", f"app/{_CRATE_MANIFEST}",
+    f"bin/{desktop_native.BINARY_STEM}", f"tools/{desktop_native.BINARY_STEM}/{desktop_native.BINARY_STEM}",
+)
 
 
 def _launcher_tree(path: Path) -> Path:
@@ -436,14 +430,10 @@ def _tree_desktop_state(tree: Path) -> Optional[bool]:
 
     ``False`` is reserved for a tree that IS a hermes code tree (carries ``hermes_cli``) yet has no
     desktop app beside it — the managed runtime env layout, whose launcher runs but dies with
-    "Desktop GUI source not found". Unfamiliar shapes stay ``None`` (accepted) so no install
+    "ships no desktop sources". Unfamiliar shapes stay ``None`` (accepted) so no install
     method is rejected for looking exotic.
     """
     if any((tree / entry).is_file() for entry in _DESKTOP_APP_ENTRIES):
-        return True
-    from hermes_cli.steward import is_bundled_payload
-
-    if is_bundled_payload(tree):
         return True
     if any((tree / marker).is_dir() for marker in _HERMES_CODE_MARKERS):
         return False
@@ -887,72 +877,3 @@ def launched_from_shell(environ: Optional[Mapping[str, str]] = None) -> bool:
     """
     env = os.environ if environ is None else environ
     return bool(env.get(SHELL_LAUNCH_ENV_VAR))
-
-
-class DeferredDesktopEntryInstall:
-    """Install the entry once the desktop window is on screen — never while the shell's
-    ShellApp is STARTING.
-
-    The launcher hands Electron the write end of a pipe (``HERMES_DESKTOP_READY_FD``); Electron
-    writes one byte when the main window is revealed and a worker thread then installs the entry.
-    An exit without a reveal (boot crash, early quit) does NOT heal: gnome-shell keeps the ShellApp
-    in STARTING until the startup-notification sequence completes or times out (mutter, ~15 s),
-    not until the process dies, so a write right after such an exit still lands in the arming
-    window. The next terminal/updater launch or revealed grid launch installs the entry instead.
-    Terminal and detached launches never build one of these: they install immediately, as before.
-    """
-
-    def __init__(
-        self,
-        project_root: Path,
-        install: Optional[Callable[[Path], Optional[Path]]] = None,
-        settle_seconds: float = 2.0,
-    ) -> None:
-        self._project_root = project_root
-        self._install = install or install_desktop_entry
-        # Electron reports the reveal before the compositor has necessarily mapped the surface;
-        # a short settle after the signal keeps the write on the RUNNING side. It is a margin
-        # after the condition, not a substitute for it.
-        self._settle_seconds = settle_seconds
-        self._read_fd, self.write_fd = os.pipe()
-        self._thread = threading.Thread(target=self._wait_for_reveal, name="desktop-entry-install", daemon=True)
-
-    def child_env(self, env: dict) -> dict:
-        env[READY_FD_ENV_VAR] = str(self.write_fd)
-        return env
-
-    @property
-    def pass_fds(self) -> tuple[int, ...]:
-        return (self.write_fd,)
-
-    def start(self) -> None:
-        self._thread.start()
-
-    def _wait_for_reveal(self) -> None:
-        try:
-            data = os.read(self._read_fd, 1)
-        except OSError:
-            return
-        if data != REVEAL_BYTE:  # woken by finish(): the app exited without a reveal, skip the heal
-            return
-        if self._settle_seconds:
-            time.sleep(self._settle_seconds)
-        try:
-            entry = self._install(self._project_root)
-            if entry:
-                print(f"✓ Desktop launcher entry installed: {entry}")
-        except Exception as exc:  # never fail a launch on launcher plumbing
-            print(f"⚠ Could not install the desktop launcher entry: {exc}")
-
-    def finish(self) -> None:
-        """Electron exited: let a heal already triggered by the reveal complete, never start one."""
-        try:
-            os.write(self.write_fd, b"x")  # wake a still-waiting reader so join() returns promptly
-        except OSError:
-            pass
-        self._thread.join(timeout=15)
-        for fd in (self._read_fd, self.write_fd):
-            try:
-                os.close(fd)
-            except OSError:
-                pass

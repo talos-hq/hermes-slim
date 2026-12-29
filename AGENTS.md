@@ -9,7 +9,7 @@ goes in `website/docs/developer-guide/`.
 
 ## What Hermes Is
 
-Hermes is a personal AI agent that runs one agent core across a CLI, a TUI, an Electron desktop
+Hermes is a personal AI agent that runs one agent core across a CLI, a TUI, a native (Rust) desktop
 app, a web dashboard, ACP editors and a messaging gateway (25+ platform plugins). It is extended
 through **plugins and skills**, not by growing the core.
 
@@ -131,10 +131,9 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
 - **Dependencies carry upper bounds** (`>=floor,<next_major`; git URLs and Actions pinned to a SHA);
   after editing `pyproject.toml` run `hermes pm lock` and commit `uv.lock`; never mutate a Hermes
   environment with raw pip/uv.
-- **TypeScript (desktop, TUI):** feature-owned nanostores over threaded state, thin route roots,
+- **TypeScript (TUI, dashboard):** feature-owned nanostores over threaded state, thin route roots,
   narrow hooks and colocated action modules, `interface` for props and shared shapes, table-driven
-  dispatch over condition ladders; desktop keeps routes in `src/app`, atoms in `src/store`, pure
-  helpers in `src/lib`.
+  dispatch over condition ladders.
 - **Don't add core/plugin crossings:** core never imports a specific bundled plugin, and plugins
   use only the published plugin API (`hermes_cli/data/plugin_api.json`, `ctx`). Existing crossings
   are baselined; `scripts/boundary_lint.py` fails the test suite (not `scripts/check`) on new ones.
@@ -158,7 +157,7 @@ per variant and a name → variant table (`terminal_backends/`, its table still 
 | `plugin-catalog/` | `plugin-catalog/README.md` | catalog admission rules (mirrored in the developer guide; keep identical) |
 | `tui_gateway/`, `ui-tui/` | `tui_gateway/AGENTS.md` | process model, JSON-RPC transport, slash flow |
 | `web/`, `hermes_cli/web_routers/` | `web/AGENTS.md` | dashboard embeds the real TUI |
-| `apps/desktop/` | `apps/desktop/AGENTS.md`, `apps/desktop/src/AGENTS.md` | state authority, gateway backend contract, slash palette, Bot Mode |
+| `apps/desktop-native/` | `apps/desktop-native/README.md` | Rust desktop app: model/update, gateway attach, pages, test hooks; soldr only |
 | `skills/`, `optional-skills/`, `agent/curator*.py` | `skills/AGENTS.md` | frontmatter, authoring standards, curator |
 | `cron/`, kanban | `cron/AGENTS.md` | scheduler invariants, job fields, kanban dispatcher |
 | `tests/` | `tests/AGENTS.md` | runner, placement, OS markers, `wine2e`, banned test shapes |

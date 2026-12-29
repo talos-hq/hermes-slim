@@ -33,18 +33,6 @@ on:
         description: Commit to test and build. Empty keeps the triggering commit.
         type: string
         default: ''
-      desktop_updater:
-        description: >-
-          Run the Windows desktop-update hand-off integration tests
-          (tests/scripts/desktop_update/test_desktop_update_windows_*.py). These spawn the real
-          scripts/desktop-update/windows.ps1 and poll its loopback server, so
-          they carry process-timing noise a shared runner amplifies; the
-          caller gates them on the classifier's desktop_updater lane so a PR
-          that never touched that surface cannot be failed by it. Push /
-          dispatch runs fail open (classifier sets every lane true).
-        type: boolean
-        required: false
-        default: true
       windows_arm64:
         description: >-
           Run the Windows ARM64 OS-specific test job. Gated on the
@@ -228,8 +216,8 @@ jobs:
         # Same mechanism as tests.yml's duration cache, in separate per-lane entries
         # (``os-`` prefix, below). run_tests_parallel.py submits files
         # longest-first only when test_durations.json exists; without it they start in
-        # path order, so the slowest Windows files (tests/scripts/desktop_update,
-        # tests/scripts/install) start last and run alone for the job's final 30-50 s.
+        # path order, so the slowest Windows files
+        # (tests/scripts/install) start last and run alone for the job's final 30-50 s.
         # It also arms the per-file timeout scaler (_effective_file_timeout), which only
         # ever raises a file's bound. Exact key never matches (run_id differs);
         # restore-keys picks the newest main save for this marker and architecture.
@@ -299,18 +287,9 @@ jobs:
           echo "selected file(s) for ${{ matrix.marker }}:"
           cat "$LIST"
 
-          # Desktop-update hand-off integration tests spawn the real
-          # windows.ps1; deselect them unless the PR touched that surface
-          # (see the workflow_call input). ``--ignore-glob`` keeps the file
-          # list above intact, so a renamed test file still trips the
-          # zero-tests guard rather than silently vanishing.
           # (bash 3.2 on the macOS runner: an empty array under ``set -u`` is
           # an unbound-variable error, hence the ``${arr[@]+...}`` idiom.)
           EXTRA_ARGS=()
-          if [ "${{ inputs.desktop_updater }}" != "true" ]; then
-            echo "desktop_updater lane off: skipping tests/scripts/desktop_update/test_desktop_update_windows_*.py"
-            EXTRA_ARGS+=(--ignore-glob='*test_desktop_update_windows_*.py')
-          fi
 
           # ``tr -d '\r'``: on Windows the helper's redirected stdout gains
           # CRLF line endings; a stray \r would corrupt the path. The list
@@ -418,10 +397,6 @@ jobs:
           echo "selected file(s) for windows:"
           cat "$LIST"
           EXTRA_ARGS=()
-          if [ "${{ inputs.desktop_updater }}" != "true" ]; then
-            echo "desktop_updater lane off: skipping tests/scripts/desktop_update/test_desktop_update_windows_*.py"
-            EXTRA_ARGS+=(--ignore-glob='*test_desktop_update_windows_*.py')
-          fi
           SEPARATOR="$(python -c 'import os, sys; sys.stdout.write(os.pathsep)')"
           FILES="$(tr -d '\r' < "$LIST" | paste -sd "$SEPARATOR" -)"
           scripts/run_tests.sh --files "$FILES" -- \

@@ -1,0 +1,20 @@
+{
+ "servers": [
+  {
+   "name": "docs",
+   "transport": "stdio",
+   "url": null,
+   "command": "npx",
+   "args": [
+    "-y",
+    "docs-mcp"
+   ],
+   "env": {},
+   "auth": null,
+   "enabled": true,
+   "tools": null,
+   "source": "config",
+   "plugin": null
+  }
+ ]
+}

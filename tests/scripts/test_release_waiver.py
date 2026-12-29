@@ -18,7 +18,7 @@ GATE = "Install and update E2E / Source matrix gate"
 # The live-system guard refuses a child argv holding the word "update" (as the install-e2e
 # caller's name does), so the git-backed waive test waives a CI job instead.
 CI_JOB = "Full CI pipeline / Python tests / e2e"
-REQUIRED = ["admit", "ci", "install-e2e", "candidates-win32-x64"]
+REQUIRED = ["admit", "ci", "install-e2e", "docker"]
 COMMIT = "c" * 40
 RUN_ID = 777
 
@@ -73,8 +73,8 @@ def test_a_waiver_for_a_failed_test_job_makes_the_gate_pass_and_nothing_else(tmp
         _gate(tmp_path, {"install-e2e": "failure"}, [_waiver(runId=RUN_ID + 1)])
     with pytest.raises(ValueError, match="ci=failure"):
         _gate(tmp_path, {"install-e2e": "failure", "ci": "failure"}, [_waiver()])
-    with pytest.raises(ValueError, match="candidates-win32-x64=failure"):
-        _gate(tmp_path, {"install-e2e": "failure", "candidates-win32-x64": "failure"}, [_waiver()])
+    with pytest.raises(ValueError, match="docker=failure"):
+        _gate(tmp_path, {"install-e2e": "failure", "docker": "failure"}, [_waiver()])
     # The rerun of failed jobs turned a sibling leg of the waived caller red: nobody read it.
     sibling = "Install and update E2E / linux: installer-script -> hermes-update (v0.22.0 -> HEAD) / install & update"
     with pytest.raises(ValueError, match="install-e2e=failure"):
@@ -96,10 +96,10 @@ def test_waive_refuses_a_build_job_and_a_green_or_absent_job():
             {"name": "Install and update E2E / linux: installer-script -> hermes-update (v0.22.0 -> HEAD) / install & update",
              "conclusion": "failure"},
             {"name": CI_JOB, "conclusion": "success"},
-            {"name": "Build signed release candidates (win32-x64) / bundled win32-x64 (sign)", "conclusion": "failure"},
+            {"name": "Build Docker image / build-arm64", "conclusion": "failure"},
             {"name": "All release acceptance checks pass", "conclusion": "failure"}]
     with pytest.raises(ValueError, match="not a test leg"):
-        waiver.plan(jobs, ["Build signed release candidates (win32-x64) / bundled win32-x64 (sign)"])
+        waiver.plan(jobs, ["Build Docker image / build-arm64"])
     with pytest.raises(ValueError, match="not a test leg"):
         waiver.plan(jobs, ["All release acceptance checks pass"])
     with pytest.raises(ValueError, match="is success"):
@@ -315,18 +315,3 @@ def test_planners_are_refused_and_reusable_workflow_legs_are_waivable():
         waiver.plan([{"name": plan_job, "conclusion": "failure"},
                      {"name": "Full CI pipeline / Python tests / e2e-upgrade (core)", "conclusion": "skipped"}],
                     [plan_job])
-    termux = {f"termux-checks / {job}": "success" for job in (
-        "Termux packaging contracts on Linux", "Prebuilt TUI checks", "Detect R2 credentials",
-        "Verify bionic runtime tools")}
-    contracts = "termux-checks / Termux packaging contracts on Linux"
-    listing = [{"name": name, "conclusion": result} for name, result in {**termux, contracts: "failure"}.items()]
-    assert waiver.plan(listing, [contracts]) == {"termux-checks": [contracts]}
-    detect = "termux-checks / Detect R2 credentials"
-    with pytest.raises(ValueError, match="cannot be waived"):
-        waiver.plan([{"name": name, "conclusion": result} for name, result in {**termux, detect: "failure"}.items()],
-                    [detect])
-    # A matrix caller: GitHub appends the matrix values, cut short past about a hundred characters.
-    signed = "Windows signed-package acceptance (x64, https://hermes-assets.nousresearch.com/releases/tag/rc.2-..."
-    bundle = f"{signed} / packaged bundle (open-app-update)"
-    assert waiver.plan([{"name": bundle, "conclusion": "failure"}, {"name": f"{signed} / e2e", "conclusion": "skipped"}],
-                       [bundle]) == {"windows-packaged": [bundle]}

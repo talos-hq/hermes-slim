@@ -24,6 +24,16 @@ class ShimQuarantineError(RuntimeError):
         super().__init__("could not quarantine live shim(s): " + ", ".join(self.failed_shims))
 
 
+def _desktop_dist_exists(desktop_dir: Path) -> NoReturn:
+    # Shim to stop the old updater doing work until relaunch, not report on the retired Electron build.
+    stop_historical_updater("hermes_cli.old_updater_main._desktop_dist_exists")
+
+
+def _desktop_packaged_executable(desktop_dir: Path) -> NoReturn:
+    # Shim to stop the old updater doing work until relaunch, not locate the retired Electron app.
+    stop_historical_updater("hermes_cli.old_updater_main._desktop_packaged_executable")
+
+
 def _desktop_stamp_path() -> NoReturn:
     # Shim to stop the old updater doing work until relaunch, not select a build stamp.
     stop_historical_updater("hermes_cli.old_updater_main._desktop_stamp_path")

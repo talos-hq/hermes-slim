@@ -674,7 +674,6 @@ let
       Home Manager convention:
 
         programs.hermes-agent.enable = ${lib.boolToString (value != false)};  # the hermes CLI, and HERMES_HOME for your shells
-        programs.hermes-agent.desktop.enable = true;  # the desktop application
 
       `services.hermes-agent` keeps the state, the configuration and
       the daemons. Remove `installPackage` and add the line above.

@@ -85,7 +85,6 @@ jobs:
       uv_lock: ${{ steps.gate-lanes.outputs.uv_lock }}
       npm_lock: ${{ steps.gate-lanes.outputs.npm_lock }}
       bootstrap: ${{ steps.gate-lanes.outputs.bootstrap }}
-      desktop_updater: ${{ steps.gate-lanes.outputs.desktop_updater }}
       windows_arm64: ${{ steps.gate-lanes.outputs.windows_arm64 }}
       rust: ${{ steps.gate-lanes.outputs.rust }}
       remote_backends: ${{ steps.gate-lanes.outputs.remote_backends }}
@@ -93,8 +92,6 @@ jobs:
       docker_meta: ${{ steps.gate-lanes.outputs.docker_meta }}
       e2e: ${{ steps.gate-lanes.outputs.e2e }}
       e2e_upgrade: ${{ steps.gate-lanes.outputs.e2e_upgrade }}
-      e2e_desktop_core: ${{ steps.gate-lanes.outputs.e2e_desktop_core }}
-      e2e_desktop_update: ${{ steps.gate-lanes.outputs.e2e_desktop_update }}
       event_name: ${{ github.event_name }}
     steps:
       # Upstream checkout, not Blacksmith's: Blacksmith's post step refreshes its git mirror
@@ -147,7 +144,7 @@ jobs:
   # Lane-gated sub-workflows. Each runs in parallel after detect finishes.
   # Skipped workflows (if condition is false) don't spin up runners.
   #
-  # The E2E suites (e2e, e2e-upgrade, both Desktop suites, and the two
+  # The E2E suites (e2e, e2e-upgrade, and the two
   # Windows journeys in tests-os) run ONLY on a release run (inputs.release)
   # or a manual dispatch; the detect gate forces their lanes off for pull
   # requests and pushes to main.
@@ -168,20 +165,14 @@ jobs:
   # macOS + Windows lanes. The main `tests` lane above is Linux-only, and
   # the OS-marked tests it collects are skipped there by design (see the
   # `_OS_MARKS` comment in tests/conftest.py) — this is where they run.
-  # Gated on `python` and on each lane it consumes: desktop_updater is set by
-  # TypeScript-only changes too (the Electron marker / result readers), and with
-  # `python` alone those never reached the Windows hand-off tests below.
+  # Gated on `python` and on each lane it consumes.
   tests-os:
     name: OS-specific tests
     needs: detect
-    if: needs.detect.outputs.python == 'true' || needs.detect.outputs.desktop_updater == 'true' || needs.detect.outputs.windows_arm64 == 'true' || needs.detect.outputs.e2e == 'true' || needs.detect.outputs.e2e_upgrade == 'true'
+    if: needs.detect.outputs.python == 'true' || needs.detect.outputs.windows_arm64 == 'true' || needs.detect.outputs.e2e == 'true' || needs.detect.outputs.e2e_upgrade == 'true'
     uses: ./.github/workflows/tests-os.yml
     with:
       commit: ${{ inputs.commit }}
-      # The Windows lane spawns the real desktop-update hand-off script
-      # (tests/test_desktop_update_windows_*.py) only when that surface
-      # changed; unit-level platforms("windows") tests always run.
-      desktop_updater: ${{ needs.detect.outputs.desktop_updater == 'true' }}
       windows_arm64: ${{ needs.detect.outputs.windows_arm64 == 'true' }}
       e2e: ${{ needs.detect.outputs.e2e == 'true' }}
       e2e_upgrade: ${{ needs.detect.outputs.e2e_upgrade == 'true' }}
@@ -251,31 +242,6 @@ jobs:
     with:
       commit: ${{ inputs.commit }}
 
-  e2e-desktop-core:
-    name: Desktop core E2E
-    needs: detect
-    # The deterministic core suite (apps/desktop/e2e/core): transcript
-    # integrity, boot/respawn/orphans, clarify+approval. Required; retries 0.
-    if: needs.detect.outputs.e2e_desktop_core == 'true'
-    uses: ./.github/workflows/e2e-desktop-core.yml
-    with:
-      commit: ${{ inputs.commit }}
-
-  e2e-desktop-update:
-    name: Desktop update E2E
-    needs: detect
-    # apps/desktop/e2e/update: a real install.sh install + packaged Desktop,
-    # first run, "Update now" hand-off/relaunch, concurrent-update refusal.
-    # Required when it runs: a PR that touches the Desktop update path (the
-    # classifier's e2e_desktop_update lane) cannot merge on a red shard. Like
-    # the Linux e2e-upgrade shards and the Windows install + update journey
-    # (tests / tests-os, gated on e2e_upgrade), it is skipped — and the skip
-    # counts as success — when the PR does not touch that path.
-    if: needs.detect.outputs.e2e_desktop_update == 'true'
-    uses: ./.github/workflows/e2e-desktop-update.yml
-    with:
-      commit: ${{ inputs.commit }}
-
   docs-site:
     name: Docs Site
     needs: detect
@@ -311,8 +277,7 @@ jobs:
   #   Non-release (PR/push): failure fails. Update/E2E consumers selected
   #   by detect.outputs must succeed; only unselected consumers may skip.
   #   Release (inputs.release): strict — every required job must be
-  #   `success`. A skipped required lane fails the gate; only the deferred
-  #   Desktop E2E (e2e-desktop) may skip. The PR-only guards are steps of
+  #   `success`. A skipped required lane fails the gate. The PR-only guards are steps of
   #   repo-guards, which itself runs on every event. The OSV scan's
   #   findings are advisory, but its execution is required.
   #
@@ -341,8 +306,6 @@ jobs:
       - remote-backends
       - catalog-tests
       - bootstrap-installer
-      - e2e-desktop-core
-      - e2e-desktop-update
       - docs-site
       - repo-guards
       # OSV runs weekly against main (osv-scanner.yml schedule), not per PR:

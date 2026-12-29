@@ -1109,18 +1109,10 @@ stage_python_deps() {
 desktop_product_present() {
     # Does this checkout already carry a built desktop app? A plain repair or
     # upgrade rerun on a desktop install must REBUILD it rather than leave a
-    # bundle built from the previous code: the app is part of that install, and
-    # the artifacts live inside the tree (gitignored), so an update makes them
-    # stale instead of removing them.
-    # electron-builder suffixes the output dir with the arch on every non-x64
-    # target (linux-arm64-unpacked, mac-arm64, win-arm64-unpacked), so the x64
-    # names alone miss a desktop build on ARM64 Linux/Windows (#94703).
-    local release="$INSTALL_DIR/apps/desktop/release" dir
-    for dir in linux-unpacked linux-arm64-unpacked mac mac-arm64 \
-               win-unpacked win-ia32-unpacked win-arm64-unpacked; do
-        [ -d "$release/$dir" ] && return 0
-    done
-    return 1
+    # binary built from the previous sources: cargo's output lives inside the
+    # tree (apps/desktop-native/target, gitignored), so an update makes it
+    # stale instead of removing it.
+    [ -x "$INSTALL_DIR/apps/desktop-native/target/release/hermes-desktop" ]
 }
 
 # Guarded: a login shell whose ~/.bash_profile sources ~/.bashrc (Fedora, RHEL)

@@ -108,8 +108,8 @@ The install also ships `hermes-agent`, a minimal runner that sends one query and
 | `hermes import-agent` | Import an OpenClaw, Claude Code, Codex CLI or Cursor setup (from the [`agent-importers`](../user-guide/import-from-other-agents.md) plugin). |
 | `hermes dashboard` | Launch the web dashboard for managing config, API keys, and sessions. Deprecated: the gateway's Webapp and Hermes Desktop replace it. |
 | `hermes serve` | Start the Hermes backend server (headless; powers the desktop app and remote backends). Deprecated as a way to host chats: the gateway is the supported backend. |
-| `hermes webapp` | Open the Desktop workspace in a browser, served by the gateway. |
-| `hermes desktop` (alias `gui`) | Build and launch the native Electron desktop app. |
+| `hermes webapp` | Open a Webapp bundle the gateway already serves. Hermes no longer builds that bundle. |
+| `hermes desktop` (alias `gui`) | Build (with soldr, when needed) and launch the native desktop app. Flags: `--skip-build`, `--force-build`, `--build-only`, `--cwd DIR`. See [Hermes Desktop](../user-guide/desktop.md#cli-reference-hermes-desktop). |
 | `hermes profile` | Manage agents — multiple isolated Hermes instances. |
 | `hermes completion` | Print shell completion scripts (bash/zsh/fish). |
 | `hermes --version` | Show version information. |
@@ -1331,7 +1331,7 @@ View, tail, and filter Hermes log files. All logs are stored in `~/.hermes/logs/
 | `errors` | `errors.log` | Warnings and errors only — a filtered subset of agent.log |
 | `gateway` | `gateway.log` | Messaging gateway activity — platform connections, message dispatch, webhook events |
 | `gui` | `gui.log` | Dashboard / TUI-gateway / PTY-bridge / websocket events |
-| `desktop` | `desktop.log` | Electron desktop app — boot, backend spawn output, and recent Python tracebacks |
+| `desktop` | `desktop.log` | Desktop app log, when one was written |
 | `mcp` | `mcp-stderr.log` | stderr of every stdio MCP server, one `starting MCP server` banner per launch |
 | `update` | `update.log` | Full stdout/stderr mirror of `hermes update` runs (append-only) — the root cause of update/dependency failures |
 | `handoff` | `desktop-update-handoff.log` | Desktop-driven update hand-off stages, including the Desktop rebuild retry output |
@@ -2073,9 +2073,13 @@ hermes webapp register [--lan | --public-url URL | --redirect-uri URI] [--name N
 hermes webapp password [--username USERNAME] [--password-stdin]
 ```
 
-Open the Hermes Desktop workspace in a normal browser. The gateway serves it on its own listener when
+:::note
+Hermes no longer builds the Webapp bundle (it was the browser build of the removed Electron app). This command still opens a bundle that is already present or that a package supplies through `HERMES_WEBAPP_DIST`; `--build-only` and `--force-build` report that there is nothing to build.
+:::
+
+Open the Webapp in a normal browser. The gateway serves it on its own listener when
 `webapp.enabled` is `true` in the config ([Configuration → Webapp](../user-guide/configuration.md#webapp)).
-This command turns that on when it is off, builds the Webapp bundle when it is out of date, starts the
+This command turns that on when it is off, starts the
 gateway if it is not running, and opens a one-use sign-in link. Chats run on that gateway, the same one
 the CLI, Desktop and messaging use. See [Desktop App → Use the Desktop workspace from a browser](../user-guide/desktop.md#use-the-desktop-workspace-from-a-browser)
 and [Webapp Authentication](../user-guide/features/webapp-auth.md).
@@ -2120,17 +2124,16 @@ hand for it. You sign in there with your configured sign-in provider. On an IP a
 address the gateway is bound to, and names a different `webapp.host` in `config.yaml` that the gateway
 serves after a restart. When the gateway cannot
 serve the Webapp, the command says why; the gateway reads its Webapp settings when it starts, so run
-`hermes gateway restart` after fixing the cause. A Webapp bundle that is not built yet is the
-exception: this command builds it, and the running gateway serves it at once.
+`hermes gateway restart` after fixing the cause.
 
 | Option | Description |
 |--------|-------------|
 | `--host <address>` | Serve the Webapp on this address, saved as `webapp.host` (default `127.0.0.1`): `127.0.0.1`, `::1`, `localhost`, `0.0.0.0`, `::` or one IP address of this machine. An address beyond this machine puts the Webapp behind the sign-in gate, and the gateway keeps it off until a sign-in provider is set (`hermes webapp register` or `hermes webapp password`); `hermes webapp --host 127.0.0.1` moves it back |
 | `--port <port>` | Serve the Webapp on this port, saved as `webapp.port` (default `9120`) |
 | `--no-open` | Print the one-use link (or, behind the sign-in gate, the address) instead of opening a browser |
-| `--skip-build` | Use the existing `apps/desktop/dist-webapp` as is |
-| `--force-build` | Rebuild the bundle even when its build receipt is current |
-| `--build-only` | Build the bundle and stop |
+| `--skip-build` | Use the existing bundle as is |
+| `--force-build` | Kept for compatibility: fails, because the bundle is no longer built |
+| `--build-only` | Check that a current bundle exists and stop |
 | `--status` | Show whether the running gateway serves the Webapp, and at which address |
 | `--sign-out` | Sign out every browser: tabs a link signed in need a new link, and behind the sign-in gate every login must sign in again; the account tokens those logins held stop working on the Webapp too. Native apps that signed in on their own stay signed in. Their connections close and the command reports how many. Waits for a gateway that is still starting; with none running, replaces the stored credential |
 

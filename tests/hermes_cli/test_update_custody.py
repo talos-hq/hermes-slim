@@ -606,20 +606,27 @@ def test_a_terminated_launcher_takes_node_and_its_descendants_with_it(repo, tmp_
 
 @pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="needs /proc fd listing")
 def test_the_desktop_build_runs_in_checkout_custody(repo, tmp_path, monkeypatch):
-    """F04: the desktop app build (pnpm run build / builder) writes the checkout like the other
+    """F04: the desktop app build (soldr cargo build) writes the checkout like the other
     product builds, so it holds the checkout lock while it runs."""
-    from hermes_cli import main_desktop
+    from hermes_cli import desktop_native, source_build
 
-    pnpm = _held_lock_recorder(tmp_path, "pnpm", "exit 0")
-    out = tmp_path / "pnpm.out"
+    soldr = _held_lock_recorder(tmp_path, "soldr", "exit 0")
+    out = tmp_path / "soldr.out"
     monkeypatch.setenv("HERMES_TEST_LOCK", os.path.realpath(ul.checkout_lock_path(repo)))
     monkeypatch.setenv("HERMES_TEST_OUT", str(out))
-    desktop = repo / "apps" / "desktop"
-    desktop.mkdir(parents=True)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(soldr.parent), os.environ["PATH"]]))
+    crate = desktop_native.crate_dir(repo)
+    crate.mkdir(parents=True)
+    (crate / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+    binary = desktop_native.built_binary_path(repo)
+    binary.parent.mkdir(parents=True)
+    binary.write_text("#!/bin/sh\n", encoding="utf-8")
+    binary.chmod(0o755)
+    os.utime(binary, (binary.stat().st_mtime - 60,) * 2)
     lock = ul.UpdateLock(path=tmp_path / "marker", install_root=repo)
     assert lock.acquire()
     try:
-        main_desktop.build_prepared_desktop(desktop, source_mode=True, pnpm=str(pnpm), env=dict(os.environ))
+        source_build._build_desktop_product(repo, lambda _stage: None)
     finally:
         lock.release()
     assert out.read_text(encoding="utf-8-sig").split() == ["yes"], "the desktop build ran without the checkout lock"
