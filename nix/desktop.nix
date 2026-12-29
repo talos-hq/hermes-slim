@@ -48,7 +48,7 @@ rustPlatform.buildRustPackage {
   cargoLock = {
     lockFile = ../apps/desktop-native/Cargo.lock;
     outputHashes = {
-      "kernal-api-0.1.50" = "sha256-FEISyENfXx9fJhHXmrwL+AbnbIpe6HnIwdcyMQYBWks=";
+      "kernal-api-0.1.50" = "sha256-Z27/k98wFhZkaAGa3a9tA+PuMyjFc+wxLKXXinKmEts=";
     };
   };
 

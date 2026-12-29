@@ -720,7 +720,7 @@ dependencies = [
 [[package]]
 name = "kernal-api"
 version = "0.1.50"
-source = "git+https://github.com/forge-ci/kernal-api?rev=03f41dc07a6fd24e46f034c5c3767efb64f15f43#03f41dc07a6fd24e46f034c5c3767efb64f15f43"
+source = "git+https://github.com/forge-ci/kernal-api?rev=81de05a34a76523f1b56476c3573812cfa1a1d3b#81de05a34a76523f1b56476c3573812cfa1a1d3b"
 dependencies = [
  "blake3",
  "bytes",
