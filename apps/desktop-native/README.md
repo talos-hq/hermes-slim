@@ -131,7 +131,7 @@ python3 e2e/bench.py
 The driver opens temporary fixture windows, with five warmup frames and 100
 measured frames per workload (10 for idle). It times 1280×800 at 1× and
 1920×1200 at 1.5×. Resize varies the logical dimensions from 1024×700 to
-1600×960. Latencies in milliseconds include a server round trip and a GPU
+1600×960. Latencies in milliseconds include a server round trip and, on OpenGL, a GPU
 completion fence. FPS and process CPU percent include pacing for idle (2 Hz)
 and streaming (one token per frame, up to 60 Hz). The scroll and resize tests
 are uncapped. FPS measures completed work, independent of monitor refresh.
@@ -164,4 +164,13 @@ these values in milliseconds, in order.
 The GPU query runs only on painted GL frames and returns zero on skipped
 draws. Each percentile is computed separately for its column. Do not sum
 percentiles. Run the same matrix repeatedly to assess scheduling variance.
-Use the first OpenGL results from issue #348 for speedup comparisons.
+Use the first OpenGL results from issue #348 for OpenGL comparisons.
+
+For the software baseline in #352, run
+`LIBGL_ALWAYS_SOFTWARE=1 python3 e2e/bench.py release`. The CPU path paints
+large frames in horizontal bands, preserving primitive order and global
+pixel centers. On X11, it compares consecutive frames and uploads the
+changed rectangle. Expose and resize invalidate the comparison. The
+`paint` mean includes CPU rasterization and the `present` mean includes
+conversion, transfer and X synchronization. GL-only timers are zero.
+CPU percent counts all worker threads, so 100% represents one busy core.

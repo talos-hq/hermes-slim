@@ -720,7 +720,7 @@ dependencies = [
 [[package]]
 name = "kernal-api"
 version = "0.1.50"
-source = "git+https://github.com/forge-ci/kernal-api?rev=fc051994bc3c15e635580a22eb17785af5e01098#fc051994bc3c15e635580a22eb17785af5e01098"
+source = "git+https://github.com/forge-ci/kernal-api?rev=084e44febb73886b4d4d996cfcdc381a705e65de#084e44febb73886b4d4d996cfcdc381a705e65de"
 dependencies = [
  "blake3",
  "bytes",
@@ -739,6 +739,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation",
  "raw-window-handle",
+ "rayon-core",
  "running-process",
  "rustls",
  "smithay-client-toolkit",
