@@ -15,18 +15,31 @@ import csv
 import hashlib
 import io
 import json
-import os
 import shutil
-import subprocess
 import sys
 import tarfile
 import tomllib
 import zipfile
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
-from build_bundle import REPO, fetch, write_sha256
-from win7_candidate import SPECS_BY_KEY, WHEEL_SPECS, WheelSpec, locked_wheel_filename
-from win7_import_audit import WIN7_FORBIDDEN_IMPORTS, parse_pe_imports
+SLIM_DIR = Path(__file__).resolve().parent
+if str(SLIM_DIR) not in sys.path:
+    sys.path.insert(0, str(SLIM_DIR))
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+    from slim.build_bundle import REPO, fetch, write_sha256
+    from slim.win7_candidate import SPECS_BY_KEY, WHEEL_SPECS, WheelSpec, locked_wheel_filename
+    from slim.win7_import_audit import WIN7_FORBIDDEN_IMPORTS, parse_pe_imports
+except ImportError:
+    import _env
+    from _env import EnvKey
+    from build_bundle import REPO, fetch, write_sha256
+    from win7_candidate import SPECS_BY_KEY, WHEEL_SPECS, WheelSpec, locked_wheel_filename
+    from win7_import_audit import WIN7_FORBIDDEN_IMPORTS, parse_pe_imports
 
 TARGET = "x86_64-win7-windows-msvc"
 TOOLCHAIN = "nightly-2026-08-15"
@@ -42,6 +55,43 @@ __all__ = [
     "locked_wheel_filename",
     "replace_extension",
 ]
+
+
+@dataclass(frozen=True)
+class LockedFileRef:
+    url: str
+    sha256: str
+
+    @classmethod
+    def from_toml(cls, raw: Mapping[str, object]) -> LockedFileRef:
+        return cls(
+            url=str(raw["url"]),
+            sha256=str(raw["hash"]).removeprefix("sha256:"),
+        )
+
+
+@dataclass(frozen=True)
+class LockedWheelSources:
+    sdist: LockedFileRef
+    wheel: LockedFileRef
+
+
+def _resolve_locked_sources(lock_path: Path, spec: WheelSpec) -> LockedWheelSources:
+    lock = tomllib.loads(lock_path.read_text(encoding="utf-8"))
+    packages = lock.get("package", ())
+    (package,) = (entry for entry in packages if isinstance(entry, Mapping) and entry.get("name") == spec.package)
+    wheels = package.get("wheels", ())
+    (windows_wheel,) = (
+        entry for entry in wheels
+        if isinstance(entry, Mapping) and str(entry.get("url", "")).endswith(spec.wheel_tag)
+    )
+    sdist_raw = package.get("sdist")
+    if not isinstance(sdist_raw, Mapping):
+        raise ValueError(f"missing sdist entry for {spec.package} in {lock_path}")
+    return LockedWheelSources(
+        sdist=LockedFileRef.from_toml(sdist_raw),
+        wheel=LockedFileRef.from_toml(windows_wheel),
+    )
 
 
 def assert_win7_clean_pe(binary: Path) -> None:
@@ -108,13 +158,14 @@ def _extract_runtime_sdk(runtime: Path, py_root: Path) -> tuple[Path, Path]:
     return lib_dir, inc_dir
 
 
-def _configure_openssl_env(env: dict[str, str]) -> None:
+def _configure_openssl_env(proc_env: _env.EnvMap) -> None:
     """Configure static OpenSSL discovery on Windows build hosts for cryptography."""
-    env.setdefault("OPENSSL_STATIC", "1")
-    env.setdefault("PYO3_PYTHON", sys.executable)
+    proc_env.set_default_key(EnvKey.OPENSSL_STATIC, "1")
+    proc_env.set_default_key(EnvKey.PYO3_PYTHON, sys.executable)
     candidates: list[Path] = []
-    if env.get("OPENSSL_DIR"):
-        candidates.append(Path(env["OPENSSL_DIR"]))
+    existing_dir = proc_env.get_key(EnvKey.OPENSSL_DIR)
+    if existing_dir:
+        candidates.append(Path(existing_dir))
     candidates.extend(
         (
             Path(r"C:\vcpkg\installed\x64-windows-static"),
@@ -125,17 +176,17 @@ def _configure_openssl_env(env: dict[str, str]) -> None:
     for candidate in candidates:
         if not (candidate / "include" / "openssl").is_dir():
             continue
-        env["OPENSSL_DIR"] = str(candidate)
-        env.setdefault("OPENSSL_INCLUDE_DIR", str(candidate / "include"))
+        proc_env.set_key(EnvKey.OPENSSL_DIR, str(candidate))
+        proc_env.set_default_key(EnvKey.OPENSSL_INCLUDE_DIR, str(candidate / "include"))
         for subdir in (r"lib\VC\x64\MD", r"lib\VC\x64\MT", "lib"):
             lib_path = candidate / subdir
             if (lib_path / "libssl_static.lib").is_file() and (lib_path / "libcrypto_static.lib").is_file():
-                env.setdefault("OPENSSL_LIB_DIR", str(lib_path))
-                env.setdefault("OPENSSL_LIBS", "libssl_static:libcrypto_static")
+                proc_env.set_default_key(EnvKey.OPENSSL_LIB_DIR, str(lib_path))
+                proc_env.set_default_key(EnvKey.OPENSSL_LIBS, "libssl_static:libcrypto_static")
                 return
             if (lib_path / "libssl.lib").is_file() and (lib_path / "libcrypto.lib").is_file():
-                env.setdefault("OPENSSL_LIB_DIR", str(lib_path))
-                env.setdefault("OPENSSL_LIBS", "libssl:libcrypto")
+                proc_env.set_default_key(EnvKey.OPENSSL_LIB_DIR, str(lib_path))
+                proc_env.set_default_key(EnvKey.OPENSSL_LIBS, "libssl:libcrypto")
                 return
         return
 
@@ -160,9 +211,7 @@ def build_wheel(
 ) -> Path:
     """Compile and repack a single locked Rust PyO3 wheel for Windows 7 SP1 x64."""
     spec = WHEEL_SPECS[package_name]
-    lock = tomllib.loads((lock_path or (REPO / "uv.lock")).read_text(encoding="utf-8"))
-    (package,) = (entry for entry in lock["package"] if entry["name"] == spec.package)
-    (windows_wheel,) = (entry for entry in package["wheels"] if entry["url"].endswith(spec.wheel_tag))
+    sources = _resolve_locked_sources(lock_path or (REPO / "uv.lock"), spec)
 
     pkg_work = work / spec.key
     if pkg_work.exists():
@@ -170,10 +219,9 @@ def build_wheel(
     downloads = pkg_work / "downloads"
     downloads.mkdir(parents=True)
 
-    sdist = package["sdist"]
-    sdist_tar = fetch(sdist["url"], sdist["hash"].removeprefix("sha256:"), downloads)
+    sdist_tar = fetch(sources.sdist.url, sources.sdist.sha256, downloads)
     source = _extract_sdist_root(sdist_tar, pkg_work / "src")
-    wheel = fetch(windows_wheel["url"], windows_wheel["hash"].removeprefix("sha256:"), downloads)
+    wheel = fetch(sources.wheel.url, sources.wheel.sha256, downloads)
 
     (source / "rust-toolchain.toml").write_text(
         f'[toolchain]\nchannel = "{TOOLCHAIN}"\ncomponents = ["rust-src"]\n',
@@ -181,15 +229,20 @@ def build_wheel(
     )
 
     lib_dir, _inc_dir = _extract_runtime_sdk(runtime, pkg_work / "pyroot")
-    env = dict(
-        os.environ,
-        PYO3_CROSS="1",
-        PYO3_CROSS_PYTHON_VERSION="3.14",
-        PYO3_CROSS_LIB_DIR=str(lib_dir),
-        PYO3_BUILD_EXTENSION_MODULE="1",
+    remove_keys: tuple[EnvKey, ...] = (
+        () if spec.use_soldr else (EnvKey.RUSTC_WRAPPER, EnvKey.CARGO_BUILD_RUSTC_WRAPPER)
+    )
+    proc_env = _env.child_env(
+        remove=remove_keys,
+        values={
+            EnvKey.PYO3_CROSS: "1",
+            EnvKey.PYO3_CROSS_PYTHON_VERSION: "3.14",
+            EnvKey.PYO3_CROSS_LIB_DIR: str(lib_dir),
+            EnvKey.PYO3_BUILD_EXTENSION_MODULE: "1",
+        },
     )
     if spec.needs_openssl:
-        _configure_openssl_env(env)
+        _configure_openssl_env(proc_env)
 
     cmd = [
         *(["soldr", "cargo"] if spec.use_soldr else ["cargo"]),
@@ -201,15 +254,12 @@ def build_wheel(
         "-Z",
         "build-std=std,panic_abort",
     ]
-    if not spec.use_soldr:
-        env.pop("RUSTC_WRAPPER", None)
-        env.pop("CARGO_BUILD_RUSTC_WRAPPER", None)
     if spec.manifest_rel != "Cargo.toml":
         cmd.extend(["--manifest-path", spec.manifest_rel])
     if spec.cargo_features:
         cmd.extend(["--features", ",".join(spec.cargo_features)])
 
-    subprocess.run(cmd, cwd=source, env=env, check=True, timeout=1800)
+    _env.run_with_env(cmd, proc_env, cwd=source, check=True, timeout=1800)
 
     dll = source / "target" / TARGET / "release" / spec.dll_name
     if not dll.is_file():

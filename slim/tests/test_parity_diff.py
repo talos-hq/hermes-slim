@@ -86,9 +86,16 @@ class ParityDiffTests(unittest.TestCase):
     def test_ci_legs_report_names_not_acquired_verify_cancels_as_verify_misses(self):
         import ci_legs
 
-        jobs = [{"name": "verify (darwin-arm64, macos-26)", "conclusion": "cancelled", "runner_name": None, "steps": []}]
+        jobs = [
+            ci_legs.JobRecord.from_github_json({
+                "name": "verify (darwin-arm64, macos-26)",
+                "conclusion": "cancelled",
+                "runner_name": None,
+                "steps": [],
+            })
+        ]
         report = ci_legs.classify(jobs, {"verify (darwin-arm64, macos-26)": ["The job was not acquired by Runner"]})
-        self.assertEqual(report["not_acquired"], ["verify (darwin-arm64, macos-26)"])
+        self.assertEqual(report.not_acquired, ("verify (darwin-arm64, macos-26)",))
         lines = ci_legs.format_report(report)
         self.assertTrue(any("VERIFY MISS" in line for line in lines), lines)
 

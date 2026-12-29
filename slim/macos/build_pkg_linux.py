@@ -32,10 +32,23 @@ import xml.etree.ElementTree as ET
 import zlib
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 from xml.sax.saxutils import escape
 
 HERE = Path(__file__).resolve().parent
+SLIM = HERE.parent
+if str(SLIM) not in sys.path:
+    sys.path.insert(0, str(SLIM))
+
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
+
 PKG_IDENTIFIER = "com.talos-hq.hermes-slim"
 PAYLOAD_INSTALL_LOCATION = "/Library/Application Support/HermesSlim"
 APPLE_TIMESTAMP_URL = "http://timestamp.apple.com/ts01"
@@ -48,6 +61,41 @@ BOM_TYPE_FILE = 1
 BOM_TYPE_DIR = 2
 BOM_HEADER_SIZE = 512
 BOM_LEAF_CAPACITY = 256
+
+
+class DarwinTarget(Enum):
+    ARM64 = "darwin-arm64"
+    X64 = "darwin-x64"
+
+
+@dataclass(frozen=True)
+class XarFileNode:
+    name: str
+    data: bytes
+    compress: bool = False
+
+
+@dataclass(frozen=True)
+class XarDirNode:
+    name: str
+    children: tuple[XarNode, ...]
+
+
+XarNode = XarFileNode | XarDirNode
+
+
+@dataclass(frozen=True)
+class NotaryApiKey:
+    issuer_id: str
+    key_id: str
+    private_key: str
+
+    def to_json_dict(self) -> dict[str, str]:
+        return {
+            "issuer_id": self.issuer_id.strip(),
+            "key_id": self.key_id.strip(),
+            "private_key": self.private_key.strip() + "\n",
+        }
 
 
 def _build_posix_crc32_table() -> tuple[int, ...]:
@@ -272,17 +320,17 @@ def _package_info_xml(version: str, *, num_files: int, install_kbytes: int) -> b
     ).encode()
 
 
-def _write_xar(tree: list[dict[str, object]], out_path: Path) -> None:
+def _write_xar(tree: tuple[XarNode, ...], out_path: Path) -> None:
     """Write a standard XAR 1.0 archive with SHA-1 TOC + file checksums."""
     heap = bytearray(20)  # bytes 0..20 reserved for TOC SHA-1 digest
     next_id = [1]
 
-    def _render_node(node: dict[str, object]) -> str:
+    def _render_node(node: XarNode) -> str:
         node_id = next_id[0]
         next_id[0] += 1
-        name = escape(str(node["name"]))
-        if node["type"] == "directory":
-            children = "".join(_render_node(child) for child in node["children"])
+        name = escape(node.name)
+        if isinstance(node, XarDirNode):
+            children = "".join(_render_node(child) for child in node.children)
             return (
                 f'<file id="{node_id}">'
                 f'<type>directory</type>'
@@ -291,10 +339,9 @@ def _write_xar(tree: list[dict[str, object]], out_path: Path) -> None:
                 f'{children}'
                 f'</file>'
             )
-        raw: bytes = node["data"]  # type: ignore[assignment]
-        compress = bool(node.get("compress", False))
-        encoded = zlib.compress(raw) if compress else raw
-        style = "application/x-gzip" if compress else "application/octet-stream"
+        raw = node.data
+        encoded = zlib.compress(raw) if node.compress else raw
+        style = "application/x-gzip" if node.compress else "application/octet-stream"
         offset = len(heap)
         heap.extend(encoded)
         raw_sha1 = hashlib.sha1(raw, usedforsecurity=False).hexdigest()
@@ -374,14 +421,14 @@ def build_unsigned_product_pkg(
         payload.mkdir(parents=True)
         bundles.mkdir(parents=True)
         version = ""
-        for target in ("darwin-arm64", "darwin-x64"):
-            matches = sorted(dist.glob(f"hermes-slim-*-{target}.tar.zst"))
+        for target in (DarwinTarget.ARM64, DarwinTarget.X64):
+            matches = sorted(dist.glob(f"hermes-slim-*-{target.value}.tar.zst"))
             if not matches:
-                raise FileNotFoundError(f"missing {target} bundle in {dist}")
+                raise FileNotFoundError(f"missing {target.value} bundle in {dist}")
             archive = matches[0]
             archive_sha = archive.with_name(f"{archive.name}.sha256")
-            zstd = dist / f"zstd-{target}"
-            zstd_sha = dist / f"zstd-{target}.sha256"
+            zstd = dist / f"zstd-{target.value}"
+            zstd_sha = dist / f"zstd-{target.value}.sha256"
             for required in (archive, archive_sha, zstd, zstd_sha):
                 if not required.is_file():
                     raise FileNotFoundError(f"missing {required.name} in {dist}")
@@ -403,8 +450,8 @@ def build_unsigned_product_pkg(
             os.chmod(payload_zstd, 0o755)
             os.chmod(bundles / zstd.name, 0o755)
 
-            if target == "darwin-arm64":
-                version = archive.name.removeprefix("hermes-slim-").removesuffix("-darwin-arm64.tar.zst")
+            if target is DarwinTarget.ARM64:
+                version = archive.name.removeprefix("hermes-slim-").removesuffix(f"-{DarwinTarget.ARM64.value}.tar.zst")
 
         for name, mode in (("postinstall", 0o755), ("install.sh", 0o644)):
             src = HERE / name if name == "postinstall" else HERE.parent / name
@@ -429,26 +476,24 @@ def build_unsigned_product_pkg(
         conclusion_txt = (HERE / "conclusion.txt").read_bytes()
         package_info_xml = _package_info_xml(version, num_files=num_files, install_kbytes=install_kbytes)
 
-        tree = [
-            {"type": "file", "name": "Distribution", "data": distribution_xml, "compress": True},
-            {
-                "type": "directory",
-                "name": "Resources",
-                "children": [
-                    {"type": "file", "name": "conclusion.txt", "data": conclusion_txt, "compress": True},
-                ],
-            },
-            {
-                "type": "directory",
-                "name": "hermes-slim-component.pkg",
-                "children": [
-                    {"type": "file", "name": "Bom", "data": bom_bytes, "compress": False},
-                    {"type": "file", "name": "PackageInfo", "data": package_info_xml, "compress": True},
-                    {"type": "file", "name": "Payload", "data": payload_cpio_gz, "compress": False},
-                    {"type": "file", "name": "Scripts", "data": scripts_cpio_gz, "compress": False},
-                ],
-            },
-        ]
+        tree: tuple[XarNode, ...] = (
+            XarFileNode(name="Distribution", data=distribution_xml, compress=True),
+            XarDirNode(
+                name="Resources",
+                children=(
+                    XarFileNode(name="conclusion.txt", data=conclusion_txt, compress=True),
+                ),
+            ),
+            XarDirNode(
+                name="hermes-slim-component.pkg",
+                children=(
+                    XarFileNode(name="Bom", data=bom_bytes, compress=False),
+                    XarFileNode(name="PackageInfo", data=package_info_xml, compress=True),
+                    XarFileNode(name="Payload", data=payload_cpio_gz, compress=False),
+                    XarFileNode(name="Scripts", data=scripts_cpio_gz, compress=False),
+                ),
+            ),
+        )
         _write_xar(tree, out)
         return version
 
@@ -493,12 +538,8 @@ def write_leaf_only_p12(p12: Path, password_file: Path, out_p12: Path) -> None:
 
 
 def write_notary_api_key_json(path: Path, *, issuer_id: str, key_id: str, private_key_pem: str) -> None:
-    payload = {
-        "issuer_id": issuer_id.strip(),
-        "key_id": key_id.strip(),
-        "private_key": private_key_pem.strip() + "\n",
-    }
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    key = NotaryApiKey(issuer_id=issuer_id, key_id=key_id, private_key=private_key_pem)
+    path.write_text(json.dumps(key.to_json_dict(), indent=2) + "\n", encoding="utf-8")
     os.chmod(path, 0o600)
 
 
@@ -575,13 +616,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--require-signing", action="store_true")
     args = ap.parse_args(argv)
 
-    p12_b64 = os.environ.get("INSTALLER_P12", "").strip()
-    p12_pw = os.environ.get("INSTALLER_P12_PASSWORD", "").strip()
-    app_p12_b64 = os.environ.get("APP_P12", "").strip()
-    app_p12_pw = os.environ.get("APP_P12_PASSWORD", "").strip()
-    api_p8 = os.environ.get("APPLE_API_KEY_P8", "").strip()
-    api_id = os.environ.get("APPLE_API_KEY_ID", "").strip()
-    api_issuer = os.environ.get("APPLE_API_ISSUER", "").strip()
+    p12_b64 = _env.get_str(EnvKey.INSTALLER_P12).strip()
+    p12_pw = _env.get_str(EnvKey.INSTALLER_P12_PASSWORD).strip()
+    app_p12_b64 = _env.get_str(EnvKey.APP_P12).strip()
+    app_p12_pw = _env.get_str(EnvKey.APP_P12_PASSWORD).strip()
+    api_p8 = _env.get_str(EnvKey.APPLE_API_KEY_P8).strip()
+    api_id = _env.get_str(EnvKey.APPLE_API_KEY_ID).strip()
+    api_issuer = _env.get_str(EnvKey.APPLE_API_ISSUER).strip()
 
     with tempfile.TemporaryDirectory(prefix="hermes-pkg-sign-") as td:
         work = Path(td)

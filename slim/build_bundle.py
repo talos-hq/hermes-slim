@@ -20,7 +20,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import os
 import platform
 import shutil
 import socket
@@ -30,17 +29,86 @@ import tarfile
 import tempfile
 import urllib.request
 import zipfile
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path, PureWindowsPath
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import cross
-import win7_candidate
-TARGETS = ("darwin-x64", "darwin-arm64", "win32-x64", "win32-arm64", "linux-x64-musl", "linux-x64", "linux-arm64")
+SLIM_DIR = Path(__file__).resolve().parent
+if str(SLIM_DIR) not in sys.path:
+    sys.path.insert(0, str(SLIM_DIR))
+
+try:
+    from slim import _env, cross, win7_candidate
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    import cross
+    import win7_candidate
+    from _env import EnvKey
+
+
+class BundleTarget(Enum):
+    DARWIN_X64 = "darwin-x64"
+    DARWIN_ARM64 = "darwin-arm64"
+    WIN32_X64 = "win32-x64"
+    WIN32_ARM64 = "win32-arm64"
+    LINUX_X64_MUSL = "linux-x64-musl"
+    LINUX_X64 = "linux-x64"
+    LINUX_ARM64 = "linux-arm64"
+
+    @classmethod
+    def parse(cls, raw: str) -> BundleTarget:
+        for member in cls:
+            if member.value == raw:
+                return member
+        raise ValueError(f"unsupported bundle target: {raw!r}")
+
+    @property
+    def is_windows(self) -> bool:
+        return self in (BundleTarget.WIN32_X64, BundleTarget.WIN32_ARM64)
+
+    @property
+    def is_darwin(self) -> bool:
+        return self in (BundleTarget.DARWIN_X64, BundleTarget.DARWIN_ARM64)
+
+    @property
+    def is_glibc(self) -> bool:
+        return self in (BundleTarget.LINUX_X64, BundleTarget.LINUX_ARM64)
+
+
+@dataclass(frozen=True)
+class ArtifactPin:
+    url: str
+    sha256: str
+
+    @classmethod
+    def from_lock_entry(cls, raw: Mapping[str, object]) -> ArtifactPin:
+        return cls(url=str(raw["url"]), sha256=str(raw["sha256"]))
+
+
+@dataclass(frozen=True)
+class BundleMetadata:
+    target: str
+    commit: str
+    version: str
+    extras: tuple[str, ...]
+
+    def to_json_dict(self) -> dict[str, object]:
+        return {
+            "target": self.target,
+            "commit": self.commit,
+            "version": self.version,
+            "extras": list(self.extras),
+        }
+
+
+TARGETS: tuple[str, ...] = tuple(t.value for t in BundleTarget)
 # Oldest glibc a glibc bundle runs on: 2.28 is Debian 10, Ubuntu 20.04, RHEL 8 (the
 # manylinux_2_28 platforms in cross.UV_PLATFORM). python-build-standalone itself needs only
 # 2.17. install.sh checks the same floor.
-GLIBC_TARGETS = ("linux-x64", "linux-arm64")
+GLIBC_TARGETS: tuple[str, ...] = (BundleTarget.LINUX_X64.value, BundleTarget.LINUX_ARM64.value)
 # Extras the slim bundle ships. Gateway + Telegram + MCP + free web search.
 # `sms` is just aiohttp, which the gateway API server (/health) needs.
 EXTRAS = ("telegram", "mcp", "ddgs", "sms")
@@ -62,19 +130,31 @@ STDLIB_PRUNE = ("test", "idlelib", "tkinter", "turtledemo", "turtle.py", "ensure
 # "thread*" took threading.py with it.
 TK_GLOBS = ("tcl[0-9]*", "tk[0-9]*", "libtcl*", "libtk*", "itcl[0-9]*", "thread[0-9]*", "_tkinter*")
 
+_SYS_PREFIX = {"darwin": "darwin", "win32": "win32"}
+_ARCH_NAME = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}
+
 
 def host_target() -> str:
-    sysname = {"darwin": "darwin", "win32": "win32"}.get(sys.platform, "linux")
-    arch = {"x86_64": "x64", "amd64": "x64", "arm64": "arm64", "aarch64": "arm64"}[platform.machine().lower()]
+    sysname = _SYS_PREFIX.get(sys.platform, "linux")
+    arch = _ARCH_NAME[platform.machine().lower()]
     t = f"{sysname}-{arch}"
     if sysname == "linux" and Path("/etc/alpine-release").exists():
         t += "-musl"
     return t
 
 
-def pin(package: str, target: str) -> dict:
-    lock = json.loads((REPO / "pm" / "lock.json").read_text())
-    return lock["packages"][package]["artifacts"][target]
+def _lock_artifacts(package: str) -> dict[str, ArtifactPin]:
+    lock = json.loads((REPO / "pm" / "lock.json").read_text(encoding="utf-8"))
+    raw_artifacts = lock["packages"][package]["artifacts"]
+    return {
+        target: ArtifactPin.from_lock_entry(entry)
+        for target, entry in raw_artifacts.items()
+        if isinstance(entry, Mapping)
+    }
+
+
+def pin(package: str, target: str) -> ArtifactPin:
+    return _lock_artifacts(package)[target]
 
 
 # pm/lock.json pins python-build-standalone's `install_only` builds, which carry full
@@ -82,7 +162,7 @@ def pin(package: str, target: str) -> dict:
 # the same release's `install_only_stripped` build; stripping ourselves is not safe
 # (Debian 12's binutils strip breaks the glibc interpreter). Hashes from the release's
 # SHA256SUMS; update them with the python pin.
-STRIPPED_PYTHON_SHA256 = {
+STRIPPED_PYTHON_SHA256: dict[str, str] = {
     "cpython-3.14.9+20261021-aarch64-apple-darwin-install_only_stripped.tar.gz":
         "9f8c3480b8f0db553c270db548e8a21ae8e39df412e5661d66e8050c5c6ed2a8",
     "cpython-3.14.9+20261021-x86_64-apple-darwin-install_only_stripped.tar.gz":
@@ -101,27 +181,32 @@ STRIPPED_PYTHON_SHA256 = {
 # Windows: python.org's own CPython (the NuGet `python` package, same 3.14.9), whose every
 # binary is Authenticode-signed by the Python Software Foundation. python-build-standalone's
 # Windows build is unsigned, and Smart App Control blocks unsigned interpreters outright.
-NUGET_PYTHON = {
-    "win32-x64": {"url": "https://api.nuget.org/v3-flatcontainer/python/3.14.9/python.3.14.9.nupkg",
-                  "sha256": "7cd9d07aec975212344dc6f7e45019378cf6775dd564181e269010a1eddaaec7"},
-    "win32-arm64": {"url": "https://api.nuget.org/v3-flatcontainer/pythonarm64/3.14.9/pythonarm64.3.14.9.nupkg",
-                    "sha256": "979ba7a2f09d18e7bc17e47b15264e49189fe73227cd772b3f856c29663f019a"},
+NUGET_PYTHON: dict[BundleTarget, ArtifactPin] = {
+    BundleTarget.WIN32_X64: ArtifactPin(
+        url="https://api.nuget.org/v3-flatcontainer/python/3.14.9/python.3.14.9.nupkg",
+        sha256="7cd9d07aec975212344dc6f7e45019378cf6775dd564181e269010a1eddaaec7",
+    ),
+    BundleTarget.WIN32_ARM64: ArtifactPin(
+        url="https://api.nuget.org/v3-flatcontainer/pythonarm64/3.14.9/pythonarm64.3.14.9.nupkg",
+        sha256="979ba7a2f09d18e7bc17e47b15264e49189fe73227cd772b3f856c29663f019a",
+    ),
 }
 
 
-def python_pin(target: str) -> dict:
-    if target in NUGET_PYTHON:
-        return NUGET_PYTHON[target]
-    url = pin("python", target)["url"].replace("-install_only.tar.gz", "-install_only_stripped.tar.gz")
+def python_pin(target: BundleTarget | str) -> ArtifactPin:
+    parsed = target if isinstance(target, BundleTarget) else BundleTarget.parse(target)
+    if parsed in NUGET_PYTHON:
+        return NUGET_PYTHON[parsed]
+    url = pin("python", parsed.value).url.replace("-install_only.tar.gz", "-install_only_stripped.tar.gz")
     name = url.rsplit("/", 1)[-1]
     if name not in STRIPPED_PYTHON_SHA256:
         raise SystemExit(f"no sha256 for {name}: pm/lock.json moved the python pin; add it to STRIPPED_PYTHON_SHA256")
-    return {"url": url, "sha256": STRIPPED_PYTHON_SHA256[name]}
+    return ArtifactPin(url=url, sha256=STRIPPED_PYTHON_SHA256[name])
 
 
-def python_version(target: str) -> str:
+def python_version(target: BundleTarget | str) -> str:
     """X.Y.Z of the CPython the target's bundle ships."""
-    name = python_pin(target)["url"].rsplit("/", 1)[-1]
+    name = python_pin(target).url.rsplit("/", 1)[-1]
     return name.split("-")[1].split("+")[0] if name.startswith("cpython-") else name.split(".", 1)[1].rsplit(".", 1)[0]
 
 
@@ -147,30 +232,32 @@ def unpack(archive: Path, dest: Path) -> None:
             t.extractall(dest, filter="tar")
 
 
-def stage_cua_driver(bundle: Path, target: str, downloads: Path) -> Path | None:
+def stage_cua_driver(bundle: Path, target: BundleTarget | str, downloads: Path) -> Path | None:
     """Bake the pm/lock.json cua-driver pin (sha256-verified) into tools/cua-driver/, where
     tools/computer_use/cua_backend_driver.py:bundled_cua_driver_cmd finds it, so computer use works
     with no first-use download (a bundle carries no PM runtime). Same staging as PM's CuaDriver
     package: unwrap the release directory when present. None for targets cua-driver
     publishes no build for (musl); there the agent's skill names the gap."""
-    artifacts = json.loads((REPO / "pm" / "lock.json").read_text())["packages"]["cua-driver"]["artifacts"]
-    artifact = artifacts.get(target)
+    parsed = target if isinstance(target, BundleTarget) else BundleTarget.parse(target)
+    artifact = _lock_artifacts("cua-driver").get(parsed.value)
     if artifact is None:
-        print(f"cua-driver: no {target} build in pm/lock.json; computer use stays unavailable", flush=True)
+        print(f"cua-driver: no {parsed.value} build in pm/lock.json; computer use stays unavailable", flush=True)
         return None
     dest = bundle / "tools" / "cua-driver"
-    scratch = downloads / f"cua-driver-{target}"
+    scratch = downloads / f"cua-driver-{parsed.value}"
     shutil.rmtree(scratch, ignore_errors=True)
-    unpack(fetch(artifact["url"], artifact["sha256"], downloads), scratch)
+    unpack(fetch(artifact.url, artifact.sha256, downloads), scratch)
     entries = list(scratch.iterdir())
     root = entries[0] if len(entries) == 1 and entries[0].is_dir() and not entries[0].name.endswith(".app") else scratch
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(root), dest)
     shutil.rmtree(scratch, ignore_errors=True)
-    binary = dest / ("ComputerUse.app/Contents/MacOS/cua-driver" if target.startswith("darwin")
-                     else "cua-driver.exe" if target.startswith("win32") else "cua-driver")
+    binary = dest / (
+        "ComputerUse.app/Contents/MacOS/cua-driver" if parsed.is_darwin
+        else "cua-driver.exe" if parsed.is_windows else "cua-driver"
+    )
     if not binary.is_file():
-        raise SystemExit(f"cua-driver archive for {target} has no {binary.relative_to(dest)}")
+        raise SystemExit(f"cua-driver archive for {parsed.value} has no {binary.relative_to(dest)}")
     return binary
 
 
@@ -182,9 +269,12 @@ def find_exe(root: Path, names: tuple[str, ...]) -> Path:
     raise SystemExit(f"no {names} under {root}")
 
 
-def run(cmd: list, **kw) -> subprocess.CompletedProcess:
-    print("+", " ".join(map(str, cmd)), flush=True)
-    return subprocess.run([str(c) for c in cmd], check=True, **kw)
+def run(cmd: Sequence[object], *, proc_env: _env.EnvMap | None = None, **kw) -> subprocess.CompletedProcess:
+    argv = [str(c) for c in cmd]
+    print("+", " ".join(argv), flush=True)
+    if proc_env is not None:
+        return _env.run_with_env(argv, proc_env, check=True, **kw)
+    return subprocess.run(argv, check=True, **kw)
 
 
 def should_include_app_path(rel: str) -> bool:
@@ -198,8 +288,10 @@ def should_include_app_path(rel: str) -> bool:
 
 def stage_app_sources(repo: Path, app: Path) -> None:
     """Copy tracked source files (plus unignored new files, minus dev/site trees) into bundle/app."""
-    tracked = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-                             cwd=repo, capture_output=True, check=True, timeout=60).stdout
+    tracked = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=repo, capture_output=True, check=True, timeout=60,
+    ).stdout
     for rel in tracked.decode().split("\0"):
         if not should_include_app_path(rel):
             continue
@@ -219,13 +311,18 @@ def write_launchers(bundle: Path, windows: bool) -> None:
                 "set \"HS_ROOT=%~dp0..\"\r\n"
                 "set \"PYTHONPATH=%HS_ROOT%\\app\"\r\n"
                 "set \"HERMES_SLIM=1\"\r\n"
-                + ("if not defined HERMES_DESKTOP_HERMES set \"HERMES_DESKTOP_HERMES=%HS_ROOT%\\bin\\hermes.cmd\"\r\n"
-                   "if not defined HERMES_DESKTOP_PYTHON set \"HERMES_DESKTOP_PYTHON=%HS_ROOT%\\python\\python.exe\"\r\n"
-                   if name == "hermes" else "")
+                + (
+                    "if not defined HERMES_DESKTOP_HERMES set \"HERMES_DESKTOP_HERMES=%HS_ROOT%\\bin\\hermes.cmd\"\r\n"
+                    "if not defined HERMES_DESKTOP_PYTHON set \"HERMES_DESKTOP_PYTHON=%HS_ROOT%\\python\\python.exe\"\r\n"
+                    if name == "hermes" else ""
+                )
                 # `hermes update` moves a bundle, not a git checkout: slim/update.py.
-                + ("if /i \"%~1\"==\"update\" (\"%HS_ROOT%\\python\\python.exe\" \"%HS_ROOT%\\app\\slim\\update.py\" %* & exit /b)\r\n"
-                   if name == "hermes" else "")
+                + (
+                    "if /i \"%~1\"==\"update\" (\"%HS_ROOT%\\python\\python.exe\" \"%HS_ROOT%\\app\\slim\\update.py\" %* & exit /b)\r\n"
+                    if name == "hermes" else ""
+                )
                 + f"\"%HS_ROOT%\\python\\python.exe\" \"%HS_ROOT%\\{script}\" %*\r\n",
+                encoding="utf-8",
                 newline="",
             )
     else:
@@ -239,13 +336,18 @@ def write_launchers(bundle: Path, windows: bool) -> None:
                 'HS_ROOT="$(cd "$(dirname "$self")/.." && pwd)"\n'
                 'export PYTHONPATH="$HS_ROOT/app"\n'
                 "export HERMES_SLIM=1\n"
-                + ('export HERMES_DESKTOP_HERMES="${HERMES_DESKTOP_HERMES:-$HS_ROOT/bin/hermes}"\n'
-                   'export HERMES_DESKTOP_PYTHON="${HERMES_DESKTOP_PYTHON:-$HS_ROOT/python/bin/python3}"\n'
-                   if name == "hermes" else "")
+                + (
+                    'export HERMES_DESKTOP_HERMES="${HERMES_DESKTOP_HERMES:-$HS_ROOT/bin/hermes}"\n'
+                    'export HERMES_DESKTOP_PYTHON="${HERMES_DESKTOP_PYTHON:-$HS_ROOT/python/bin/python3}"\n'
+                    if name == "hermes" else ""
+                )
                 # `hermes update` moves a bundle, not a git checkout: slim/update.py.
-                + ('[ "${1:-}" = update ] && exec "$HS_ROOT/python/bin/python3" "$HS_ROOT/app/slim/update.py" "$@"\n'
-                   if name == "hermes" else "")
-                + f'exec "$HS_ROOT/python/bin/python3" "$HS_ROOT/{script}" "$@"\n'
+                + (
+                    '[ "${1:-}" = update ] && exec "$HS_ROOT/python/bin/python3" "$HS_ROOT/app/slim/update.py" "$@"\n'
+                    if name == "hermes" else ""
+                )
+                + f'exec "$HS_ROOT/python/bin/python3" "$HS_ROOT/{script}" "$@"\n',
+                encoding="utf-8",
             )
             p.chmod(0o755)
 
@@ -256,36 +358,46 @@ def write_stamp(app: Path, python: Path) -> None:
     Without it `hermes --version` says "vunknown", and `hermes update` treats the tree
     as a git checkout it can move. `external`: a new bundle, not hermes update, replaces it.
     """
-    described = subprocess.run(["git", "describe", "--tags", "--match", "v*", "--long"],
-                               cwd=REPO, capture_output=True, text=True, check=False).stdout.strip()
+    described = subprocess.run(
+        ["git", "describe", "--tags", "--match", "v*", "--long"],
+        cwd=REPO, capture_output=True, text=True, check=False,
+    ).stdout.strip()
     tag, distance, _ = described.rsplit("-", 2) if described else ("v0.0.0", "0", "")
     stamp = app / "install-stamp.json"
-    run([python, REPO / "scripts" / "write_install_stamp.py", "--output", stamp,
-         "--base-version", tag.removeprefix("v"), "--distance", distance,
-         "--source", "ci", "--update-mechanism", "external"], cwd=REPO)
+    run(
+        [
+            python, REPO / "scripts" / "write_install_stamp.py", "--output", stamp,
+            "--base-version", tag.removeprefix("v"), "--distance", distance,
+            "--source", "ci", "--update-mechanism", "external",
+        ],
+        cwd=REPO,
+    )
     # pm.paths.bundled_store_root: PM reads the prebuilt tools from here (#142).
     data = json.loads(stamp.read_text(encoding="utf-8"))
-    data["bundledStore"] = "../pm-store"
-    stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    if isinstance(data, dict):
+        data["bundledStore"] = "../pm-store"
+        stamp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
-def _pm_tools_env(bundle: Path, home: Path, base_env: dict[str, str] | None = None) -> dict[str, str]:
+def _pm_tools_env(bundle: Path, home: Path, base_env: Mapping[str, str] | None = None) -> _env.EnvMap:
     """Environment for staging PM tools. Self-hosted runners often inject an HTTP npm mirror
     (e.g. http://172.17.0.1:7879/npm/), which pm.downloader refuses as non-HTTPS; force the
     public HTTPS registry unless an explicit HTTPS mirror is configured."""
-    source = os.environ if base_env is None else base_env
+    source = _env.snapshot() if base_env is None else _env.EnvMap(base_env)
     https_registry = ""
-    env: dict[str, str] = {}
-    for key, value in source.items():
-        if key.lower() == "npm_config_registry":
-            if value.strip().startswith("https://"):
-                https_registry = value.strip()
-            continue
-        env[key] = value
-    env["npm_config_registry"] = https_registry or "https://registry.npmjs.org/"
-    env["PYTHONPATH"] = str(bundle / "app")
-    env["HERMES_HOME"] = str(home)
-    return env
+    for candidate in source.get_case_insensitive(EnvKey.NPM_CONFIG_REGISTRY):
+        stripped = candidate.strip()
+        if stripped.startswith("https://"):
+            https_registry = stripped
+    return _env.child_env(
+        source,
+        remove_case_insensitive=(EnvKey.NPM_CONFIG_REGISTRY,),
+        values={
+            EnvKey.NPM_CONFIG_REGISTRY: https_registry or "https://registry.npmjs.org/",
+            EnvKey.PYTHONPATH: str(bundle / "app"),
+            EnvKey.HERMES_HOME: str(home),
+        },
+    )
 
 
 def stage_pm_tools(bundle: Path, python: Path, target: str, work: Path) -> None:
@@ -294,8 +406,8 @@ def stage_pm_tools(bundle: Path, python: Path, target: str, work: Path) -> None:
     npm's install step runs the target's node."""
     home = work / "pm-home"
     shutil.rmtree(home, ignore_errors=True)
-    env = _pm_tools_env(bundle, home)
-    run([python, REPO / "slim" / "pm_tools.py", "stage", bundle, target], env=env)
+    proc_env = _pm_tools_env(bundle, home)
+    run([python, REPO / "slim" / "pm_tools.py", "stage", bundle, target], proc_env=proc_env)
 
 
 def slim_python(python_root: Path, stdlib: Path) -> None:
@@ -329,22 +441,35 @@ def precompile(bundle: Path, python: Path, windows: bool, work: Path) -> None:
     """
     home = work / "warm-home"
     shutil.rmtree(home, ignore_errors=True)
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "PYTHONDONTWRITEBYTECODE")}
-    env.update(HERMES_HOME=str(home), HERMES_NONINTERACTIVE="1", PYTHONPATH=str(bundle / "app"), HERMES_SLIM="1")
+    proc_env = _env.child_env(
+        remove=(EnvKey.PYTHONPATH, EnvKey.PYTHONHOME, EnvKey.PYTHONDONTWRITEBYTECODE),
+        values={
+            EnvKey.HERMES_HOME: str(home),
+            EnvKey.HERMES_NONINTERACTIVE: "1",
+            EnvKey.PYTHONPATH: str(bundle / "app"),
+            EnvKey.HERMES_SLIM: "1",
+        },
+    )
     bindir = bundle / "bin"
     hermes = bindir / ("hermes.cmd" if windows else "hermes")
     setup = bindir / ("hermes-slim-setup.cmd" if windows else "hermes-slim-setup")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    run([hermes, "--version"], env=env, stdout=subprocess.DEVNULL)
+    run([hermes, "--version"], proc_env=proc_env, stdout=subprocess.DEVNULL)
     try:
-        run([setup, "--non-interactive", "--first-name", "Warm", "--last-name", "Up", "--openrouter-key",
-             "sk-or-v1-" + "0" * 64, "--skip-online-checks", "--api-port", port, "--json"],
-            env=env, stdout=subprocess.DEVNULL, timeout=600)
+        run(
+            [
+                setup, "--non-interactive", "--first-name", "Warm", "--last-name", "Up", "--openrouter-key",
+                "sk-or-v1-" + "0" * 64, "--skip-online-checks", "--api-port", port, "--json",
+            ],
+            proc_env=proc_env,
+            stdout=subprocess.DEVNULL,
+            timeout=600,
+        )
     finally:
-        subprocess.run([str(hermes), "gateway", "stop"], env=env, capture_output=True, timeout=120, check=False)
-    run([python, "-c", "import cli, run_agent"], env=env, cwd=bundle / "app", stdout=subprocess.DEVNULL)
+        _env.run_with_env([str(hermes), "gateway", "stop"], proc_env, capture_output=True, timeout=120, check=False)
+    run([python, "-c", "import cli, run_agent"], proc_env=proc_env, cwd=bundle / "app", stdout=subprocess.DEVNULL)
     shutil.rmtree(home, ignore_errors=True)
 
     sources = []
@@ -354,10 +479,12 @@ def precompile(bundle: Path, python: Path, windows: bool, work: Path) -> None:
         if src.is_file():
             sources.append(str(src))
     listing = work / "warm-modules.txt"
-    listing.write_text("\n".join(sources) + "\n")
+    listing.write_text("\n".join(sources) + "\n", encoding="utf-8")
     print(f"precompiling {len(sources)} modules the first launch imports", flush=True)
-    run([python, "-m", "compileall", "-q", "-i", listing, "--invalidation-mode", "unchecked-hash"],
-        stdout=subprocess.DEVNULL)
+    run(
+        [python, "-m", "compileall", "-q", "-i", listing, "--invalidation-mode", "unchecked-hash"],
+        stdout=subprocess.DEVNULL,
+    )
 
 
 def precompile_cross(bundle: Path, target: str, runner: Path, host_work: Path, work: Path) -> None:
@@ -368,18 +495,23 @@ def precompile_cross(bundle: Path, target: str, runner: Path, host_work: Path, w
     if version.split(".")[:2] != host_version.split(".")[:2]:
         raise SystemExit(f"cross build needs the same CPython minor: host {host_version}, {target} {version}")
     host_bundle = host_work / "hermes-slim"
-    keys = {cross.neutral(Path(line).relative_to(host_bundle).as_posix(), host_target(), host_version)
-            for line in (host_work / "warm-modules.txt").read_text().splitlines() if line}
+    keys = {
+        cross.neutral(Path(line).relative_to(host_bundle).as_posix(), host_target(), host_version)
+        for line in (host_work / "warm-modules.txt").read_text(encoding="utf-8").splitlines()
+        if line
+    }
     keys.update(cross.warm_extras(target))
     # The interpreter archive ships a few timestamp-based .pycs; a native build replaces them too.
     for pyc in bundle.rglob("*.pyc"):
         pyc.unlink()
     sources = sorted(str(p) for p in (bundle / cross.localize(k, target, version) for k in keys) if p.is_file())
     listing = work / "warm-modules.txt"
-    listing.write_text("\n".join(sources) + "\n")
+    listing.write_text("\n".join(sources) + "\n", encoding="utf-8")
     print(f"precompiling {len(sources)} modules a {target} first launch imports", flush=True)
-    run([runner, "-m", "compileall", "-q", "-i", listing, "--invalidation-mode", "unchecked-hash"],
-        stdout=subprocess.DEVNULL)
+    run(
+        [runner, "-m", "compileall", "-q", "-i", listing, "--invalidation-mode", "unchecked-hash"],
+        stdout=subprocess.DEVNULL,
+    )
 
 
 def host_runner(wheels: Path | None, host_work: Path) -> Path:
@@ -393,9 +525,10 @@ def host_runner(wheels: Path | None, host_work: Path) -> Path:
 
 def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_inputs: Path | None = None) -> Path:
     """Assemble work/hermes-slim; package() turns it into the archive."""
-    windows = target.startswith("win32")
-    cross_build = target != host_target()
-    version = python_version(target)
+    parsed = BundleTarget.parse(target)
+    windows = parsed.is_windows
+    cross_build = parsed.value != host_target()
+    version = python_version(parsed)
     candidate, digests = win7_candidate.load_inputs(win7_inputs, version, REPO / "uv.lock") if win7_inputs else ({}, {})
     runner = host_runner(wheels, host_work) if cross_build else None
     bundle = work / "hermes-slim"
@@ -406,18 +539,19 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
     downloads = work / "downloads"
     downloads.mkdir(exist_ok=True)
 
-    py_pin = python_pin(target)
-    if target in NUGET_PYTHON:
+    py_pin = python_pin(parsed)
+    if parsed in NUGET_PYTHON:
         # The interpreter lives under tools/; its bundled pip (with unsigned launcher stubs) is not needed.
         nuget = work / "nuget"
         shutil.rmtree(nuget, ignore_errors=True)
-        with zipfile.ZipFile(candidate.get("runtime") or fetch(py_pin["url"], py_pin["sha256"], downloads)) as z:
+        runtime_archive = candidate.get("runtime") or fetch(py_pin.url, py_pin.sha256, downloads)
+        with zipfile.ZipFile(runtime_archive) as z:
             z.extractall(nuget)  # noqa: S202 -- hash-verified NuGet package
         shutil.move(nuget / "tools", bundle / "python")
         for p in (bundle / "python" / "Lib" / "site-packages").glob("pip*"):
             shutil.rmtree(p)
     else:
-        unpack(fetch(py_pin["url"], py_pin["sha256"], downloads), bundle)  # -> bundle/python/
+        unpack(fetch(py_pin.url, py_pin.sha256, downloads), bundle)  # -> bundle/python/
     python = bundle / "python" / ("python.exe" if windows else "bin/python3")
     # The interpreter that runs build steps: the target's own, or the host bundle's.
     runner = runner or python
@@ -425,18 +559,20 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
     uv_dir = work / "uv"
     if not uv_dir.exists():
         uv_pin = pin("uv", host_target())
-        unpack(fetch(uv_pin["url"], uv_pin["sha256"], downloads), uv_dir)
+        unpack(fetch(uv_pin.url, uv_pin.sha256, downloads), uv_dir)
     uv = find_exe(uv_dir, ("uv.exe", "uv"))
     if sys.platform != "win32":
         uv.chmod(0o755)
 
-    env = dict(os.environ, UV_NO_CONFIG="1", UV_PYTHON_DOWNLOADS="never")
+    uv_env = _env.child_env(values={EnvKey.UV_NO_CONFIG: "1", EnvKey.UV_PYTHON_DOWNLOADS: "never"})
     reqs = work / "requirements.txt"
-    export = [uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes",
-              "--format", "requirements.txt", "-o", reqs]
+    export: list[object] = [
+        uv, "export", "--frozen", "--no-dev", "--no-emit-project", "--no-hashes",
+        "--format", "requirements.txt", "-o", reqs,
+    ]
     for extra in EXTRAS:
         export += ["--extra", extra]
-    run(export, cwd=REPO, env=env)
+    run(export, cwd=REPO, proc_env=uv_env)
     if candidate:
         win7_candidate.select_wheels(
             reqs, {key: path for key, path in candidate.items() if key != "runtime"}
@@ -444,49 +580,58 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
 
     if cross_build:
         # Resolve the markers here: uv's Windows platform calls the machine x86_64, not AMD64.
-        pins = cross.select_requirements(reqs.read_text(), cross.marker_env(target, version))
-        reqs.write_text("\n".join(pins) + "\n")
-        install = [uv, "pip", "install", "--python", runner, "--target", bundle / cross.site_packages(target, version),
-                   "--python-platform", cross.UV_PLATFORM[target], "--python-version", version,
-                   "--no-deps", "--no-build", "-r", reqs]
+        pins = cross.select_requirements(reqs.read_text(encoding="utf-8"), cross.marker_env(parsed.value, version))
+        reqs.write_text("\n".join(pins) + "\n", encoding="utf-8")
+        install: list[object] = [
+            uv, "pip", "install", "--python", runner, "--target", bundle / cross.site_packages(parsed.value, version),
+            "--python-platform", cross.UV_PLATFORM[parsed.value], "--python-version", version,
+            "--no-deps", "--no-build", "-r", reqs,
+        ]
     else:
         install = [uv, "pip", "install", "--python", python, "--break-system-packages", "--no-deps", "--no-build", "-r", reqs]
-        if target in GLIBC_TARGETS:
+        if parsed.is_glibc:
             # Otherwise uv picks wheels for the build host's glibc, and a bundle built on a new
             # distro refuses to load on an older one.
-            install += ["--python-platform", cross.UV_PLATFORM[target]]
+            install += ["--python-platform", cross.UV_PLATFORM[parsed.value]]
     if wheels and wheels.is_dir():
         install += ["--find-links", wheels]
     log = work / "install.log"
     with open(log, "w", encoding="utf-8") as f:
-        proc = subprocess.run([str(c) for c in install], cwd=REPO, env=env, stdout=f, stderr=subprocess.STDOUT, timeout=3600, check=False)
-    text = log.read_text()
+        proc = _env.run_with_env(
+            [str(c) for c in install],
+            uv_env,
+            cwd=REPO, stdout=f, stderr=subprocess.STDOUT, timeout=3600, check=False,
+        )
+    text = log.read_text(encoding="utf-8")
     print(text[-20000:])
     if proc.returncode:
         # --no-build: a package with no wheel for this target fails here instead of compiling.
         # Fix it by publishing a wheel to hermes-slim/wheels, not by compiling in the bundle.
-        raise SystemExit(f"dependency install failed on {target} (see log above)")
+        raise SystemExit(f"dependency install failed on {parsed.value} (see log above)")
     if cross_build:
         # --target leaves uv's lock and console scripts for the build host (the launchers
         # never use them; a native install puts its own in python/bin).
-        sp = bundle / cross.site_packages(target, version)
+        sp = bundle / cross.site_packages(parsed.value, version)
         shutil.rmtree(sp / "bin", ignore_errors=True)
         (sp / ".lock").unlink(missing_ok=True)
 
-    stage_cua_driver(bundle, target, downloads)
+    stage_cua_driver(bundle, parsed, downloads)
 
     app = bundle / "app"
     stage_app_sources(REPO, app)
     write_stamp(app, runner)
     if cross_build:
-        print(f"pm-store: skipped in a cross build (npm's install runs {target}'s node); "
-              "the client's PM downloads managed tools on demand", flush=True)
+        print(
+            f"pm-store: skipped in a cross build (npm's install runs {parsed.value}'s node); "
+            "the client's PM downloads managed tools on demand",
+            flush=True,
+        )
     else:
-        stage_pm_tools(bundle, python, target, work)
+        stage_pm_tools(bundle, python, parsed.value, work)
     write_launchers(bundle, windows)
-    slim_python(bundle / "python", bundle / cross.stdlib_dir(target, version))
+    slim_python(bundle / "python", bundle / cross.stdlib_dir(parsed.value, version))
     if cross_build:
-        precompile_cross(bundle, target, runner, host_work, work)
+        precompile_cross(bundle, parsed.value, runner, host_work, work)
     else:
         precompile(bundle, python, windows, work)
     if candidate:
@@ -508,7 +653,6 @@ def catalog_entry(rel: Path) -> str:
 def write_unsigned_list(bundle: Path, work: Path) -> None:
     """Smart App Control runs only signed binaries, wheels' .pyd/.dll included. List what
     the bundle ships unsigned; CI signs exactly these (Authenticode) before package()."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from pe_signatures import scan
 
     signed, unsigned = scan(bundle)
@@ -524,7 +668,6 @@ def write_remaining_unsigned_list(
     roots: list[Path], work: Path, output_name: str = "unsigned-retry.txt"
 ) -> int:
     """Scan *roots* for still-unsigned PE files and write a Windows retry signing catalog (#236)."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from pe_signatures import scan
 
     remaining: list[Path] = []
@@ -543,24 +686,30 @@ def write_remaining_unsigned_list(
 
 
 def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
-    windows = target.startswith("win32")
+    parsed = BundleTarget.parse(target)
+    windows = parsed.is_windows
     bundle = work / "hermes-slim"
     candidate = (bundle / win7_candidate.RECEIPT).is_file()
-    if candidate and target != "win32-x64":
+    if candidate and parsed is not BundleTarget.WIN32_X64:
         raise ValueError("Windows 7 candidates can only be packaged for win32-x64")
     python = bundle / "python" / ("python.exe" if windows else "bin/python3")
-    if target != host_target():
+    if parsed.value != host_target():
         python = host_work / "hermes-slim" / "python" / "bin" / "python3"
     out.mkdir(parents=True, exist_ok=True)
-    rev = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=REPO, capture_output=True, text=True, timeout=60, check=False).stdout.strip() or "dev"
-    version = subprocess.run(["git", "describe", "--tags", "--match", "v*"], cwd=REPO,
-                             capture_output=True, text=True, timeout=60, check=False).stdout.strip() or rev
-    (bundle / "BUNDLE.json").write_text(json.dumps(
-        {"target": target, "commit": rev, "version": version, "extras": EXTRAS}, indent=2))
-    name = f"hermes-slim-{rev}-{target}"
+    rev = subprocess.run(
+        ["git", "rev-parse", "--short", "HEAD"],
+        cwd=REPO, capture_output=True, text=True, timeout=60, check=False,
+    ).stdout.strip() or "dev"
+    version = subprocess.run(
+        ["git", "describe", "--tags", "--match", "v*"],
+        cwd=REPO, capture_output=True, text=True, timeout=60, check=False,
+    ).stdout.strip() or rev
+    meta = BundleMetadata(target=parsed.value, commit=rev, version=version, extras=EXTRAS)
+    (bundle / "BUNDLE.json").write_text(json.dumps(meta.to_json_dict(), indent=2), encoding="utf-8")
+    name = f"hermes-slim-{rev}-{parsed.value}"
     if candidate:
         name += "-win7-candidate"
-    if target == "win32-x64":
+    if parsed is BundleTarget.WIN32_X64:
         # Transition (#141): installers older than the .tar.zst switch look only for an x64
         # zip. Drop this once a release has shipped both.
         legacy = out / f"{name}.zip"
@@ -576,9 +725,15 @@ def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
     # stream. The host Python may predate compression.zstd (3.14); the bundled one never does.
     archive = out / f"{name}.tar.zst"
     plain = work / f"{name}.tar"
-    run([python, "-c", "import sys, tarfile; t = tarfile.open(sys.argv[1], 'w'); "
-                       "t.add(sys.argv[2], arcname='hermes-slim'); t.close()", plain, bundle])
-    run([python, "-I", Path(__file__).resolve().parent / "zstd_frames.py", plain, archive])
+    run(
+        [
+            python, "-c",
+            "import sys, tarfile; t = tarfile.open(sys.argv[1], 'w'); "
+            "t.add(sys.argv[2], arcname='hermes-slim'); t.close()",
+            plain, bundle,
+        ]
+    )
+    run([python, "-I", SLIM_DIR / "zstd_frames.py", plain, archive])
     plain.unlink()
     digest = write_sha256(archive)
     print(f"bundle: {archive} ({archive.stat().st_size // (1 << 20)} MiB) sha256={digest}")
@@ -587,7 +742,7 @@ def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
 
 def write_sha256(archive: Path) -> str:
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n")
+    archive.with_name(f"{archive.name}.sha256").write_text(f"{digest}  {archive.name}\n", encoding="utf-8")
     return digest
 
 
@@ -598,25 +753,36 @@ def main() -> None:
     ap.add_argument("--wheels", type=Path, help="directory of extra wheels (hermes-slim/wheels release assets)")
     ap.add_argument("--win7-inputs", type=Path, help="verified runtime and wheel manifest for native x64 Windows candidate")
     ap.add_argument("--work", type=Path, help="scratch directory (default: a temp dir)")
-    ap.add_argument("--host-work", type=Path,
-                    help="cross builds: where this host's own bundle is staged and reused (default: WORK/host)")
+    ap.add_argument(
+        "--host-work",
+        type=Path,
+        help="cross builds: where this host's own bundle is staged and reused (default: WORK/host)",
+    )
     step = ap.add_mutually_exclusive_group()
-    step.add_argument("--stage-only", action="store_true",
-                      help="assemble WORK/hermes-slim and stop (Windows CI signs it next)")
+    step.add_argument(
+        "--stage-only",
+        action="store_true",
+        help="assemble WORK/hermes-slim and stop (Windows CI signs it next)",
+    )
     step.add_argument("--package-only", action="store_true", help="archive an already staged WORK/hermes-slim")
     args = ap.parse_args()
-    if args.win7_inputs and (args.target != "win32-x64" or host_target() != "win32-x64" or args.package_only):
+    parsed_target = BundleTarget.parse(args.target)
+    if args.win7_inputs and (
+        parsed_target is not BundleTarget.WIN32_X64
+        or host_target() != BundleTarget.WIN32_X64.value
+        or args.package_only
+    ):
         ap.error("--win7-inputs requires staging on a native x64 Windows host")
     # slim/warm/<target>.txt lists what a target imports beyond a linux-x64 first launch.
-    if args.target != host_target() and host_target() != "linux-x64":
-        raise SystemExit(f"cross builds run on linux-x64: host is {host_target()}, asked for {args.target}")
+    if parsed_target.value != host_target() and host_target() != BundleTarget.LINUX_X64.value:
+        raise SystemExit(f"cross builds run on linux-x64: host is {host_target()}, asked for {parsed_target.value}")
     work = (args.work or Path(tempfile.mkdtemp(prefix="hermes-slim-build-"))).resolve()
     work.mkdir(parents=True, exist_ok=True)
     host_work = (args.host_work or work / "host").resolve()
     if not args.package_only:
-        stage(args.target, args.wheels, work, host_work, args.win7_inputs)
+        stage(parsed_target.value, args.wheels, work, host_work, args.win7_inputs)
     if not args.stage_only:
-        package(args.target, args.out.resolve(), work, host_work)
+        package(parsed_target.value, args.out.resolve(), work, host_work)
 
 
 if __name__ == "__main__":

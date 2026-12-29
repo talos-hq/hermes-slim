@@ -20,6 +20,13 @@ import time
 import zipfile
 from pathlib import Path
 
+try:
+    from slim import _env
+    from slim._env import EnvKey
+except ImportError:
+    import _env
+    from _env import EnvKey
+
 FAKE_KEY = "sk-or-v1-" + "0" * 64
 
 
@@ -45,30 +52,41 @@ def main() -> int:
     hermes = bundle / "bin" / ("hermes.cmd" if windows else "hermes")
     setup = bundle / "bin" / ("hermes-slim-setup.cmd" if windows else "hermes-slim-setup")
     home = root / "home"
-    env = {k: v for k, v in os.environ.items() if k not in ("OPENROUTER_API_KEY", "PYTHONPATH", "PYTHONHOME")}
-    env.update(HERMES_HOME=str(home), HERMES_NONINTERACTIVE="1")
+    proc_env = _env.child_env(
+        remove=(EnvKey.OPENROUTER_API_KEY, EnvKey.PYTHONPATH, EnvKey.PYTHONHOME),
+        values={EnvKey.HERMES_HOME: str(home), EnvKey.HERMES_NONINTERACTIVE: "1"},
+    )
 
     def unpack() -> None:
         # install.sh unpacks with tar; time the same thing.
         if args.archive.suffix == ".zip":
-            zipfile.ZipFile(args.archive).extractall(root)
+            with zipfile.ZipFile(args.archive) as zf:
+                zf.extractall(root)
         else:
-            subprocess.run(["tar", "-xf", args.archive, "-C", root], check=True)
+            subprocess.run(["tar", "-xf", str(args.archive), "-C", str(root)], check=True)
 
     def version() -> None:
-        subprocess.run([hermes, "--version"], env=env, check=True, capture_output=True, timeout=300)
+        _env.run_with_env([str(hermes), "--version"], proc_env, check=True, capture_output=True, timeout=300)
 
     def configure() -> None:
-        subprocess.run([setup, "--non-interactive", "--first-name", "Ada", "--last-name", "Lovelace",
-                        "--openrouter-key", FAKE_KEY, "--skip-online-checks", "--api-port", str(args.port),
-                        "--json"], env=env, check=True, capture_output=True, timeout=600)
+        _env.run_with_env(
+            [
+                str(setup), "--non-interactive", "--first-name", "Ada", "--last-name", "Lovelace",
+                "--openrouter-key", FAKE_KEY, "--skip-online-checks", "--api-port", str(args.port),
+                "--json",
+            ],
+            proc_env,
+            check=True,
+            capture_output=True,
+            timeout=600,
+        )
 
     total = timed("unpack", unpack)
     total += timed("hermes --version (cold)", version)
     timed("hermes --version (warm)", version)
     total += timed("setup + gateway /health", configure)
     print(f"{'client install total':<28}{total:8.2f}s")
-    subprocess.run([hermes, "gateway", "stop"], env=env, capture_output=True, timeout=120, check=False)
+    _env.run_with_env([str(hermes), "gateway", "stop"], proc_env, capture_output=True, timeout=120, check=False)
     shutil.rmtree(root, ignore_errors=True)
     return 0
 

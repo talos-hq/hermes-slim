@@ -59,21 +59,21 @@ class ClassifyTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
 
-    def kind(self, data: bytes) -> str | None:
+    def kind(self, data: bytes) -> ms.SignatureKind | None:
         path = self.dir / "bin"
         path.write_bytes(data)
         return ms.classify(path)
 
     def test_kinds(self):
-        self.assertEqual(self.kind(thin(None)), "unsigned")
-        self.assertEqual(self.kind(thin(superblob(None))), "adhoc")
-        self.assertEqual(self.kind(thin(superblob(b""))), "adhoc")  # empty CMS wrapper
-        self.assertEqual(self.kind(thin(superblob(b"\x30\x82certificate-chain"))), "developer-id")
+        self.assertEqual(self.kind(thin(None)), ms.SignatureKind.UNSIGNED)
+        self.assertEqual(self.kind(thin(superblob(None))), ms.SignatureKind.ADHOC)
+        self.assertEqual(self.kind(thin(superblob(b""))), ms.SignatureKind.ADHOC)  # empty CMS wrapper
+        self.assertEqual(self.kind(thin(superblob(b"\x30\x82certificate-chain"))), ms.SignatureKind.DEVELOPER_ID)
 
     def test_universal_binary_counts_as_its_weakest_slice(self):
         signed, unsigned = thin(superblob(b"\x30\x82chain")), thin(None)
-        self.assertEqual(self.kind(fat(signed, signed)), "developer-id")
-        self.assertEqual(self.kind(fat(signed, unsigned)), "unsigned")
+        self.assertEqual(self.kind(fat(signed, signed)), ms.SignatureKind.DEVELOPER_ID)
+        self.assertEqual(self.kind(fat(signed, unsigned)), ms.SignatureKind.UNSIGNED)
 
     def test_non_macho_files_are_skipped(self):
         self.assertIsNone(self.kind(b"#!/bin/sh\necho hi\n"))

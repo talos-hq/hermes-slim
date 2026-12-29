@@ -18,17 +18,30 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 REPO = "talos-hq/hermes-slim"
 BUNDLE = Path(__file__).resolve().parent.parent.parent  # <dir>/current: bin/, app/, python/
 
 
+@dataclass(frozen=True)
+class BundleInfo:
+    version: str
+
+    @classmethod
+    def load(cls, path: Path) -> BundleInfo:
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            ver = raw.get("version") if isinstance(raw, Mapping) else None
+            return cls(version=str(ver) if ver else "unknown")
+        except (OSError, ValueError):
+            return cls(version="unknown")
+
+
 def installed_version() -> str:
-    try:
-        return json.loads((BUNDLE / "BUNDLE.json").read_text()).get("version") or "unknown"
-    except (OSError, ValueError):
-        return "unknown"
+    return BundleInfo.load(BUNDLE / "BUNDLE.json").version
 
 
 def latest_version() -> str:
@@ -37,8 +50,11 @@ def latest_version() -> str:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="hermes update", description=__doc__,
-                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        prog="hermes update",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     ap.add_argument("--check", action="store_true", help="only report whether a newer bundle exists")
     ap.add_argument("--version", help="install this release instead of the latest")
     ap.add_argument("--archive", type=Path, help="install this bundle file (offline)")
@@ -54,8 +70,10 @@ def main(argv=None) -> int:
         print(f"already on {current}")
         return 0
     if os.name == "nt":
-        print("rerun install.ps1 with -Upgrade to update this bundle (it keeps your configuration):\n"
-              f"  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/{REPO}/main/slim/install.ps1))) -Upgrade")
+        print(
+            "rerun install.ps1 with -Upgrade to update this bundle (it keeps your configuration):\n"
+            f"  & ([scriptblock]::Create((irm https://raw.githubusercontent.com/{REPO}/main/slim/install.ps1))) -Upgrade"
+        )
         return 1
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -66,8 +84,10 @@ def main(argv=None) -> int:
             how = ["--archive", str(args.archive.resolve())]
         else:
             # The new release's installer: it knows that release's bundle format.
-            with urllib.request.urlopen(f"https://raw.githubusercontent.com/{REPO}/{target}/slim/install.sh",
-                                        timeout=60) as r:
+            with urllib.request.urlopen(
+                f"https://raw.githubusercontent.com/{REPO}/{target}/slim/install.sh",
+                timeout=60,
+            ) as r:
                 script.write_bytes(r.read())
             how = ["--version", target]
         print(f"updating {current} -> {target or args.archive.name}")

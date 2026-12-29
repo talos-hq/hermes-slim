@@ -14,6 +14,7 @@ import fnmatch
 import json
 import struct
 import sys
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -47,6 +48,42 @@ class ImportFinding:
     dll: str
     symbol: str
     delay_load: bool = False
+
+
+@dataclass(frozen=True)
+class AuditJsonFinding:
+    path: str
+    dll: str
+    symbol: str
+    delay_load: bool
+
+    def to_json_dict(self) -> dict[str, object]:
+        return {
+            "path": self.path,
+            "dll": self.dll,
+            "symbol": self.symbol,
+            "delay_load": self.delay_load,
+        }
+
+
+@dataclass(frozen=True)
+class AuditJsonReport:
+    total_findings: int
+    unexpected_findings: int
+    allowlisted_findings: int
+    binaries_with_findings: int
+    unexpected: tuple[AuditJsonFinding, ...]
+    by_binary: dict[str, list[str]]
+
+    def to_json_dict(self) -> dict[str, object]:
+        return {
+            "total_findings": self.total_findings,
+            "unexpected_findings": self.unexpected_findings,
+            "allowlisted_findings": self.allowlisted_findings,
+            "binaries_with_findings": self.binaries_with_findings,
+            "unexpected": [item.to_json_dict() for item in self.unexpected],
+            "by_binary": self.by_binary,
+        }
 
 
 def _read_cstr(data: bytes, offset: int) -> str:
@@ -211,13 +248,13 @@ def audit_tree(
 def load_allowlist(path: Path) -> list[str]:
     """Load relative POSIX path glob patterns for tracked non-core Win7 blockers."""
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if isinstance(raw, dict):
+    if isinstance(raw, Mapping):
         patterns = raw.get("allowed_patterns", [])
     elif isinstance(raw, list):
         patterns = raw
     else:
         raise ValueError(f"invalid allowlist format in {path}")
-    return [str(p) for p in patterns]
+    return [str(p) for p in (patterns if isinstance(patterns, list) else ())]
 
 
 def partition_findings(
@@ -272,24 +309,24 @@ def main(argv: list[str] | None = None) -> int:
         for f in findings:
             rel = f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path)
             by_binary.setdefault(rel, []).append(f"{f.dll}!{f.symbol}")
-        report = {
-            "total_findings": len(findings),
-            "unexpected_findings": len(unexpected),
-            "allowlisted_findings": len(allowlisted),
-            "binaries_with_findings": len(by_binary),
-            "unexpected": [
-                {
-                    "path": f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path),
-                    "dll": f.dll,
-                    "symbol": f.symbol,
-                    "delay_load": f.delay_load,
-                }
+        report = AuditJsonReport(
+            total_findings=len(findings),
+            unexpected_findings=len(unexpected),
+            allowlisted_findings=len(allowlisted),
+            binaries_with_findings=len(by_binary),
+            unexpected=tuple(
+                AuditJsonFinding(
+                    path=f.path.relative_to(args.root).as_posix() if f.path.is_relative_to(args.root) else str(f.path),
+                    dll=f.dll,
+                    symbol=f.symbol,
+                    delay_load=f.delay_load,
+                )
                 for f in unexpected
-            ],
-            "by_binary": by_binary,
-        }
+            ),
+            by_binary=by_binary,
+        )
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        args.json.write_text(json.dumps(report.to_json_dict(), indent=2) + "\n", encoding="utf-8")
     print(
         f"win7 import audit: {len(findings)} total finding(s) "
         f"({len(unexpected)} unexpected, {len(allowlisted)} tracked)"

@@ -16,41 +16,82 @@ Stdlib only.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 SLIM = Path(__file__).resolve().parent
 
-# uv --python-platform per target. The glibc ones pin the oldest glibc the bundle supports.
-UV_PLATFORM = {
-    "darwin-x64": "x86_64-apple-darwin",
-    "darwin-arm64": "aarch64-apple-darwin",
-    "win32-x64": "x86_64-pc-windows-msvc",
-    "win32-arm64": "aarch64-pc-windows-msvc",
-    "linux-x64": "x86_64-manylinux_2_28",
-    "linux-arm64": "aarch64-manylinux_2_28",
-    "linux-x64-musl": "x86_64-unknown-linux-musl",
+
+class TokenKind(Enum):
+    STR = "str"
+    OP = "op"
+    WORD = "word"
+
+
+class MarkerOp(Enum):
+    EQ = "=="
+    ARBITRARY_EQ = "==="
+    NE = "!="
+    LT = "<"
+    LE = "<="
+    GT = ">"
+    GE = ">="
+    COMPAT = "~="
+    IN = "in"
+    NOT_IN = "not in"
+
+    @classmethod
+    def parse(cls, raw: str) -> MarkerOp:
+        for member in cls:
+            if member.value == raw:
+                return member
+        raise ValueError(f"bad operator {raw!r}")
+
+
+class PathAlias(Enum):
+    SITE_PACKAGES = "SP"
+    STDLIB = "STD"
+
+
+@dataclass(frozen=True)
+class TargetPlatform:
+    sys_platform: str
+    system: str
+    machine: str
+    os_name: str
+    uv_platform: str
+
+
+@dataclass(frozen=True)
+class Token:
+    kind: TokenKind
+    text: str
+
+
+# What sys.platform, platform.system(), platform.machine(), os.name, and uv --python-platform
+# report on each target. The glibc ones pin the oldest glibc the bundle supports.
+_PLATFORMS: dict[str, TargetPlatform] = {
+    "darwin-x64": TargetPlatform("darwin", "Darwin", "x86_64", "posix", "x86_64-apple-darwin"),
+    "darwin-arm64": TargetPlatform("darwin", "Darwin", "arm64", "posix", "aarch64-apple-darwin"),
+    "win32-x64": TargetPlatform("win32", "Windows", "AMD64", "nt", "x86_64-pc-windows-msvc"),
+    "win32-arm64": TargetPlatform("win32", "Windows", "ARM64", "nt", "aarch64-pc-windows-msvc"),
+    "linux-x64": TargetPlatform("linux", "Linux", "x86_64", "posix", "x86_64-manylinux_2_28"),
+    "linux-arm64": TargetPlatform("linux", "Linux", "aarch64", "posix", "aarch64-manylinux_2_28"),
+    "linux-x64-musl": TargetPlatform("linux", "Linux", "x86_64", "posix", "x86_64-unknown-linux-musl"),
 }
 
-# What sys.platform, platform.system(), platform.machine() and os.name report on each target.
-_PLATFORM = {
-    "darwin-x64": ("darwin", "Darwin", "x86_64", "posix"),
-    "darwin-arm64": ("darwin", "Darwin", "arm64", "posix"),
-    "win32-x64": ("win32", "Windows", "AMD64", "nt"),
-    "win32-arm64": ("win32", "Windows", "ARM64", "nt"),
-    "linux-x64": ("linux", "Linux", "x86_64", "posix"),
-    "linux-arm64": ("linux", "Linux", "aarch64", "posix"),
-    "linux-x64-musl": ("linux", "Linux", "x86_64", "posix"),
-}
+UV_PLATFORM: dict[str, str] = {target: spec.uv_platform for target, spec in _PLATFORMS.items()}
 
 
 def marker_env(target: str, python_version: str) -> dict[str, str]:
     """PEP 508 marker environment of the bundled CPython on target (python_version: X.Y.Z)."""
-    sys_platform, system, machine, os_name = _PLATFORM[target]
+    spec = _PLATFORMS[target]
     return {
-        "sys_platform": sys_platform,
-        "platform_system": system,
-        "platform_machine": machine,
-        "os_name": os_name,
+        "sys_platform": spec.sys_platform,
+        "platform_system": spec.system,
+        "platform_machine": spec.machine,
+        "os_name": spec.os_name,
         "platform_python_implementation": "CPython",
         "implementation_name": "cpython",
         "implementation_version": python_version,
@@ -64,36 +105,55 @@ def marker_env(target: str, python_version: str) -> dict[str, str]:
 
 
 _TOKEN = re.compile(r"""\s*(?:(?P<str>'[^']*'|"[^"]*")|(?P<op>===|==|!=|<=|>=|~=|<|>|\(|\))|(?P<word>[A-Za-z_][A-Za-z0-9_.]*))""")
-_VERSION_VARS = {"python_version", "python_full_version", "implementation_version"}
+_VERSION_VARS = frozenset({"python_version", "python_full_version", "implementation_version"})
 
 
-def _tokens(marker: str) -> list[tuple[str, str]]:
-    out, pos = [], 0
+def _tokens(marker: str) -> list[Token]:
+    out: list[Token] = []
+    pos = 0
     while pos < len(marker.rstrip()):
         m = _TOKEN.match(marker, pos)
-        if not m:
+        if not m or m.lastgroup is None:
             raise ValueError(f"bad marker at {marker[pos:]!r}: {marker!r}")
-        kind = m.lastgroup
-        out.append((kind, m.group(kind)))
+        kind = TokenKind(m.lastgroup)
+        out.append(Token(kind=kind, text=m.group(m.lastgroup)))
         pos = m.end()
     return out
 
 
 def _version(text: str) -> tuple[int, ...]:
-    return tuple(int(re.match(r"\d*", part).group() or 0) for part in text.split("."))
+    parts: list[int] = []
+    for part in text.split("."):
+        m = re.match(r"\d*", part)
+        parts.append(int(m.group() or 0) if m else 0)
+    return tuple(parts)
 
 
-def _compare_versions(left: str, op: str, right: str) -> bool:
-    if right.endswith(".*") and op in ("==", "!="):
+def _compare_versions(left: str, op: MarkerOp, right: str) -> bool:
+    if right.endswith(".*") and op in (MarkerOp.EQ, MarkerOp.NE):
         prefix = _version(right[:-2])
-        return (_version(left)[:len(prefix)] == prefix) == (op == "==")
+        return (_version(left)[:len(prefix)] == prefix) == (op is MarkerOp.EQ)
     a, b = _version(left), _version(right)
     width = max(len(a), len(b))
     a, b = a + (0,) * (width - len(a)), b + (0,) * (width - len(b))
-    if op == "~=":
+    if op is MarkerOp.COMPAT:
         floor = _version(right)
         return a >= b and _version(left)[:len(floor) - 1] == floor[:-1]
-    return {"==": a == b, "===": left == right, "!=": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+    if op is MarkerOp.EQ:
+        return a == b
+    if op is MarkerOp.ARBITRARY_EQ:
+        return left == right
+    if op is MarkerOp.NE:
+        return a != b
+    if op is MarkerOp.LT:
+        return a < b
+    if op is MarkerOp.LE:
+        return a <= b
+    if op is MarkerOp.GT:
+        return a > b
+    if op is MarkerOp.GE:
+        return a >= b
+    raise ValueError(f"unsupported version operator {op!r}")
 
 
 def evaluate_marker(marker: str, env: dict[str, str]) -> bool:
@@ -101,60 +161,67 @@ def evaluate_marker(marker: str, env: dict[str, str]) -> bool:
     toks = _tokens(marker)
     pos = 0
 
-    def peek() -> tuple[str, str] | None:
+    def peek() -> Token | None:
         return toks[pos] if pos < len(toks) else None
 
-    def take() -> tuple[str, str]:
+    def take() -> Token:
         nonlocal pos
         pos += 1
         return toks[pos - 1]
 
     def value() -> tuple[str, bool]:
-        kind, text = take()
-        if kind == "str":
-            return text[1:-1], False
-        if text not in env:
-            raise ValueError(f"unknown marker variable {text!r} in {marker!r}")
-        return env[text], text in _VERSION_VARS
+        tok = take()
+        if tok.kind is TokenKind.STR:
+            return tok.text[1:-1], False
+        if tok.text not in env:
+            raise ValueError(f"unknown marker variable {tok.text!r} in {marker!r}")
+        return env[tok.text], tok.text in _VERSION_VARS
 
     def comparison() -> bool:
-        if peek() == ("op", "("):
+        nxt = peek()
+        if nxt is not None and nxt.kind is TokenKind.OP and nxt.text == "(":
             take()
             result = disjunction()
-            if take() != ("op", ")"):
+            closing = take()
+            if closing.kind is not TokenKind.OP or closing.text != ")":
                 raise ValueError(f"unbalanced parentheses in {marker!r}")
             return result
         left, left_version = value()
-        kind, op = take()
-        if (kind, op) == ("word", "not"):
-            if take() != ("word", "in"):
+        op_tok = take()
+        if op_tok.kind is TokenKind.WORD and op_tok.text == "not":
+            in_tok = take()
+            if in_tok.kind is not TokenKind.WORD or in_tok.text != "in":
                 raise ValueError(f"expected 'not in' in {marker!r}")
-            op = "not in"
-        elif kind == "word" and op != "in":
-            raise ValueError(f"bad operator {op!r} in {marker!r}")
+            op = MarkerOp.NOT_IN
+        elif op_tok.kind is TokenKind.WORD:
+            if op_tok.text != "in":
+                raise ValueError(f"bad operator {op_tok.text!r} in {marker!r}")
+            op = MarkerOp.IN
+        else:
+            op = MarkerOp.parse(op_tok.text)
         right, right_version = value()
-        if op == "in":
+        if op is MarkerOp.IN:
             return left in right
-        if op == "not in":
+        if op is MarkerOp.NOT_IN:
             return left not in right
         if left_version or right_version:
             return _compare_versions(left, op, right)
-        if op in ("==", "==="):
+        if op in (MarkerOp.EQ, MarkerOp.ARBITRARY_EQ):
             return left == right
-        if op == "!=":
+        if op is MarkerOp.NE:
             return left != right
         return _compare_versions(left, op, right)
 
     def conjunction() -> bool:
         result = comparison()
-        while peek() == ("word", "and"):
+        while (nxt := peek()) is not None and nxt.kind is TokenKind.WORD and nxt.text == "and":
             take()
             result = comparison() and result
         return result
 
     def disjunction() -> bool:
         result = conjunction()
-        while peek() == ("word", "or"):
+        while (nxt := peek()) is not None and nxt.kind is TokenKind.WORD and nxt.text == "or":
             take()
             result = conjunction() or result
         return result
@@ -167,7 +234,7 @@ def evaluate_marker(marker: str, env: dict[str, str]) -> bool:
 
 def select_requirements(text: str, env: dict[str, str]) -> list[str]:
     """The `name==version` lines of a `uv export` requirements file that apply under env."""
-    keep = []
+    keep: list[str] = []
     for line in text.splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
@@ -191,7 +258,10 @@ def site_packages(target: str, python_version: str) -> str:
 
 def neutral(rel: str, target: str, python_version: str) -> str:
     """A bundle-relative path with the target's stdlib and site-packages prefixes made generic."""
-    for prefix, alias in ((site_packages(target, python_version), "SP"), (stdlib_dir(target, python_version), "STD")):
+    for prefix, alias in (
+        (site_packages(target, python_version), PathAlias.SITE_PACKAGES.value),
+        (stdlib_dir(target, python_version), PathAlias.STDLIB.value),
+    ):
         if rel.startswith(prefix + "/"):
             return alias + rel[len(prefix):]
     return rel
@@ -200,9 +270,9 @@ def neutral(rel: str, target: str, python_version: str) -> str:
 def localize(key: str, target: str, python_version: str) -> str:
     """The inverse of neutral()."""
     head, _, rest = key.partition("/")
-    if head == "SP":
+    if head == PathAlias.SITE_PACKAGES.value:
         return site_packages(target, python_version) + "/" + rest
-    if head == "STD":
+    if head == PathAlias.STDLIB.value:
         return stdlib_dir(target, python_version) + "/" + rest
     return key
 
@@ -212,12 +282,12 @@ def warm_extras(target: str) -> list[str]:
     path = SLIM / "warm" / f"{target}.txt"
     if not path.exists():
         return []
-    return [line.strip() for line in path.read_text().splitlines() if line.strip() and not line.startswith("#")]
+    return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
 
 
 def warm_modules(bundle: Path, target: str, python_version: str) -> set[str]:
     """Neutral paths of the modules bundle carries bytecode for."""
-    out = set()
+    out: set[str] = set()
     for pyc in bundle.rglob("*.pyc"):
         src = pyc.parent.parent / (pyc.name.split(".", 1)[0] + ".py")
         out.add(neutral(src.relative_to(bundle).as_posix(), target, python_version))
@@ -246,7 +316,9 @@ def main() -> None:
         f"# Modules a {args.target} first launch imports that a linux-x64 one does not. A cross\n"
         "# build precompiles these on top of its Linux warm-up. Regenerate from native bundles:\n"
         f"#   python slim/cross.py warm-extras LINUX_X64_BUNDLE TARGET_BUNDLE {args.target}\n"
-        + "".join(f"{key}\n" for key in extra))
+        + "".join(f"{key}\n" for key in extra),
+        encoding="utf-8",
+    )
     print(f"{out}: {len(extra)} modules")
 
 

@@ -26,6 +26,7 @@ import argparse
 import hashlib
 import re
 import sys
+from enum import Enum
 from pathlib import Path
 
 MANIFEST = "hermes-slim-manifest.txt"
@@ -34,6 +35,21 @@ ZSTD = re.compile(r"^zstd-(?P<target>[a-z0-9]+-[a-z0-9-]+?)(?:\.exe)?$")
 # The bundle's frame index (slim/zstd_frames.py); pinning it here pins every frame's sha256.
 FRAMES = re.compile(r"^hermes-slim-[0-9a-zA-Z.]+-(?P<target>[a-z0-9]+-[a-z0-9-]+?)\.tar\.zst\.frames$")
 UNPACK = re.compile(r"^hermes-slim-unpack-(?P<target>[a-z0-9]+-[a-z0-9-]+?)(?:\.exe)?$")
+
+
+class AssetKind(Enum):
+    BUNDLE = "bundle"
+    ZSTD = "zstd"
+    UNPACK = "unpack"
+    FRAMES = "frames"
+
+
+_PATTERNS: tuple[tuple[AssetKind, re.Pattern[str]], ...] = (
+    (AssetKind.BUNDLE, BUNDLE),
+    (AssetKind.ZSTD, ZSTD),
+    (AssetKind.UNPACK, UNPACK),
+    (AssetKind.FRAMES, FRAMES),
+)
 
 
 def sha256(path: Path) -> str:
@@ -45,19 +61,19 @@ def sha256(path: Path) -> str:
 
 
 def entries(dist: Path) -> list[tuple[str, str, str, str, int]]:
-    rows = []
+    rows: list[tuple[str, str, str, str, int]] = []
     for path in sorted(dist.iterdir()):
         if not path.is_file():
             continue
-        for kind, pattern in (("bundle", BUNDLE), ("zstd", ZSTD), ("unpack", UNPACK), ("frames", FRAMES)):
+        for kind, pattern in _PATTERNS:
             m = pattern.match(path.name)
             if not m:
                 continue
             digest = sha256(path)
             recorded = path.with_name(f"{path.name}.sha256")
-            if recorded.exists() and recorded.read_text().split()[0] != digest:
+            if recorded.exists() and recorded.read_text(encoding="utf-8").split()[0] != digest:
                 raise SystemExit(f"{recorded.name} does not match {path.name}")
-            rows.append((kind, m.group("target"), path.name, digest, path.stat().st_size))
+            rows.append((kind.value, m.group("target"), path.name, digest, path.stat().st_size))
             break
     return rows
 
@@ -68,7 +84,7 @@ def main() -> int:
     ap.add_argument("--tag", required=True, help="the release tag; installers pin every download to it")
     args = ap.parse_args()
     rows = entries(args.dist)
-    if not any(kind == "bundle" for kind, *_ in rows):
+    if not any(kind == AssetKind.BUNDLE.value for kind, *_ in rows):
         raise SystemExit(f"no bundles in {args.dist}")
     print(f"release {args.tag}")
     for row in rows:
