@@ -21,7 +21,8 @@ permissions:
 
 jobs:
   sync:
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Report upstream sync status on the tracking issue
         env:
@@ -31,14 +32,19 @@ jobs:
           MARKER: "<!-- slim-upstream-sync -->"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # Only the two branches: a full checkout fetches every branch and tag here.
-          git init --quiet sync && cd sync
-          git fetch --quiet "https://github.com/$REPO" main
-          git checkout --quiet --detach FETCH_HEAD
-          git fetch --quiet https://github.com/NousResearch/hermes-agent main:refs/remotes/nous/main
-          behind=$(git rev-list --count HEAD..nous/main)
+          # Bare partial clone (tree:0): fetches only commits up front and lets
+          # git merge-tree lazily fetch just the trees/blobs needed for the 3-way
+          # merge, avoiding a full 30k-file checkout. Fetch origin first so the
+          # default promisor remote has fork-only objects for merge-tree.
+          git init --bare --quiet sync.git && cd sync.git
+          git remote add origin "https://github.com/$REPO"
+          git remote add nous https://github.com/NousResearch/hermes-agent
+          git fetch --no-tags --quiet --filter=tree:0 origin main:refs/heads/main
+          git fetch --no-tags --quiet --filter=tree:0 nous main:refs/remotes/nous/main
+          behind=$(git rev-list --count main..nous/main)
           short=$(git rev-parse --short nous/main)
-          conflicts=$(git merge-tree --write-tree --name-only --no-messages HEAD nous/main | tail -n +2 || true)
+          conflicts=$(git merge-tree --write-tree --name-only --no-messages main nous/main | tail -n +2 || true)
+          report="$RUNNER_TEMP/report.md"
           {
             echo "$MARKER"
             if [ "$behind" = 0 ]; then
@@ -54,8 +60,8 @@ jobs:
             fi
             echo
             echo "Updated $(date -u +%Y-%m-%dT%H:%MZ) by [this run]($RUN_URL)."
-          } > report.md
-          tee -a "$GITHUB_STEP_SUMMARY" < report.md
+          } > "$report"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$report"
 
           issue=$(gh issue list -R "$REPO" --state open --search "\"$TITLE\" in:title" \
             --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
@@ -68,9 +74,9 @@ jobs:
           comment=$(gh api --paginate "repos/$REPO/issues/$issue/comments" \
             --jq "map(select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$MARKER\"))))[0].id // empty" | head -n1)
           if [ -n "$comment" ]; then
-            gh api -X PATCH "repos/$REPO/issues/comments/$comment" -F body=@report.md --silent
+            gh api -X PATCH "repos/$REPO/issues/comments/$comment" -F "body=@$report" --silent
             echo "Updated comment $comment on #$issue"
           else
-            gh api "repos/$REPO/issues/$issue/comments" -F body=@report.md --silent
+            gh api "repos/$REPO/issues/$issue/comments" -F "body=@$report" --silent
             echo "Commented on #$issue"
           fi

@@ -11,6 +11,7 @@ code, so the report below names it as a capacity miss and fails only on real bui
     python3 slim/ci_legs.py report   # GH_REPO, RUN_ID -> step summary; exit 1 on a real failure
 """
 
+import argparse
 import json
 import os
 import subprocess
@@ -54,21 +55,33 @@ def select_legs(event, labels, arm_image, *, use_dell_linux=False):
     return legs, []
 
 
-def classify(jobs, annotations):
-    """Sort finished jobs into failed / not_acquired / superseded. annotations: name -> messages."""
+def classify(jobs, annotations, *, check_step_failures=False):
+    """Sort finished jobs into failed / not_acquired / superseded. annotations: name -> messages.
+
+    When ``check_step_failures`` is True, a job whose job-level conclusion is ``success``
+    (e.g. masked by job-level ``continue-on-error: true`` on a capacity-starved leg) is still
+    classified as ``failed`` if any step inside it actually failed or timed out.
+    """
     report = {"failed": [], "not_acquired": [], "superseded": []}
     for job in jobs:
         name, conclusion = job["name"], job.get("conclusion")
-        if conclusion == "failure" or conclusion == "timed_out":
-            report["failed"].append(name)
+        never_ran = not job.get("runner_name") and not job.get("steps")
+        if conclusion in ("failure", "timed_out"):
+            if never_ran and any(NOT_ACQUIRED in msg for msg in annotations.get(name, [])):
+                report["not_acquired"].append(name)
+            else:
+                report["failed"].append(name)
         elif conclusion == "cancelled":
-            never_ran = not job.get("runner_name") and not job.get("steps")
             if not never_ran:
                 report["failed"].append(name)
             elif any(NOT_ACQUIRED in msg for msg in annotations.get(name, [])):
                 report["not_acquired"].append(name)
             else:
                 report["superseded"].append(name)
+        elif check_step_failures and conclusion == "success":
+            steps = job.get("steps") or []
+            if any(step.get("conclusion") in ("failure", "timed_out") for step in steps):
+                report["failed"].append(name)
     return report
 
 
@@ -78,7 +91,7 @@ def _gh(path, jq):
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
-def _matrix():
+def _matrix(_argv=()):
     labels = [x for x in os.environ.get("LABELS", "").split(",") if x]
     use_dell = os.environ.get("USE_DELL_LINUX", "").lower() in ("1", "true", "yes")
     legs, skipped = select_legs(
@@ -93,8 +106,8 @@ def _matrix():
     return 0
 
 
-def format_report(report):
-    lines = ["## Bundle & verify legs", ""]
+def format_report(report, *, heading="Bundle & verify legs"):
+    lines = [f"## {heading}", ""]
     for name in report["not_acquired"]:
         kind = "verify miss" if name.startswith("verify (") else "runner not acquired"
         lines.append(f"- VERIFY MISS (GitHub capacity, no step ran): {name}" if kind == "verify miss"
@@ -106,20 +119,30 @@ def format_report(report):
     return lines
 
 
-def _report():
+def _report(argv=()):
+    ap = argparse.ArgumentParser(prog="ci_legs.py report")
+    ap.add_argument("--prefix", action="append", default=[],
+                    help="Job name prefix to include (repeatable; default: 'bundle (' and 'verify (')")
+    ap.add_argument("--heading", default="Bundle & verify legs",
+                    help="Markdown heading for the step summary")
+    ap.add_argument("--check-step-failures", action="store_true",
+                    help="Fail jobs whose steps failed even when job-level continue-on-error masked the conclusion")
+    ns = ap.parse_args(list(argv))
+    prefixes = tuple(ns.prefix) if ns.prefix else ("bundle (", "verify (")
+
     repo, run = os.environ["GH_REPO"], os.environ["RUN_ID"]
     jobs = [j for j in _gh(f"repos/{repo}/actions/runs/{run}/jobs?per_page=100", ".jobs[] | tojson")
-            if j["name"].startswith(("bundle (", "verify ("))]
+            if j["name"].startswith(prefixes)]
     annotations = {}
     for j in jobs:
-        if j.get("conclusion") == "cancelled":
+        if j.get("conclusion") in ("cancelled", "failure", "timed_out"):
             annotations[j["name"]] = _gh(f"repos/{repo}/check-runs/{j['id']}/annotations", ".[].message | tojson")
-    report = classify(jobs, annotations)
+    report = classify(jobs, annotations, check_step_failures=ns.check_step_failures)
     for name in report["not_acquired"]:
         label = "Verify miss (runner not acquired)" if name.startswith("verify (") else "Runner not acquired"
         print(f"::warning title={label}::{name} never got a GitHub-hosted runner "
               "(cancelled with zero steps). This is GitHub capacity, not a build failure.")
-    lines = format_report(report)
+    lines = format_report(report, heading=ns.heading)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as out:
@@ -129,4 +152,4 @@ def _report():
 
 
 if __name__ == "__main__":
-    sys.exit({"matrix": _matrix, "report": _report}[sys.argv[1]]())
+    sys.exit({"matrix": _matrix, "report": _report}[sys.argv[1]](sys.argv[2:]))

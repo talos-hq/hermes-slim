@@ -1,0 +1,11 @@
+[profile.default]
+retries = 0
+fail-fast = true
+slow-timeout = { period = "30s", terminate-after = 3 }
+
+[profile.ci]
+retries = { backoff = "exponential", count = 2, delay = "1s", jitter = true }
+fail-fast = false
+slow-timeout = { period = "30s", terminate-after = 3 }
+status-level = "fail"
+final-status-level = "slow"

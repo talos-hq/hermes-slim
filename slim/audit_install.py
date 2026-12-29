@@ -137,7 +137,7 @@ def make_shims(root: Path, log: Path) -> Path:
 
 def run(cmd: list[str], env: dict, log: Path, timeout: int = 1800) -> tuple[int, float]:
     started = time.monotonic()
-    with log.open("w") as out:
+    with log.open("w", encoding="utf-8") as out:
         proc = subprocess.run(cmd, env=env, stdout=out, stderr=subprocess.STDOUT, timeout=timeout, check=False)
     return proc.returncode, time.monotonic() - started
 
@@ -180,7 +180,7 @@ def overlap(intervals: list[tuple[float, float]]) -> int:
 
 def check_downloads(report: Report, timing: Path, asset: str) -> None:
     rows = []
-    for line in timing.read_text().splitlines() if timing.exists() else []:
+    for line in timing.read_text(encoding="utf-8").splitlines() if timing.exists() else []:
         start, end, method, path, *rng = line.split(" ", 4)
         rows.append((float(start), float(end), method, path.lstrip("/"), rng[0] if rng else ""))
     gets = [r for r in rows if r[2] == "GET"]
@@ -292,7 +292,7 @@ def check_contents(report: Report, tree: Path, asset: str, shim_log: Path, env: 
     code, secs = run([str(hermes), "--version"], env, work / "first-launch.log", timeout=300)
     first = (work / "first-launch.log").read_text(errors="replace").strip().splitlines()
     report.add("bundled", "first `hermes --version` runs", code == 0, f"exit {code} in {secs:.1f}s: {first[-1] if first else ''}")
-    calls = shim_log.read_text().strip().splitlines() if shim_log.exists() else []
+    calls = shim_log.read_text(encoding="utf-8").strip().splitlines() if shim_log.exists() else []
     report.add("bundled", "no package manager ran during install or first launch", not calls,
                "; ".join(calls[:8]) if calls else "none")
 
