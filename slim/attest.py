@@ -96,7 +96,7 @@ def lanes(python: str | None = None, root: Path = ROOT) -> dict[str, tuple[Step,
                 env=(("SOLDR_PORCELAIN", "1"),),
                 soldr_lint_steps=("fmt", "clippy"),
             ),
-            Step(("soldr", "cargo", "test", "--locked"), cwd="slim/unpack"),
+            Step(("soldr", "cargo", "test", "--locked", "--", "--quiet"), cwd="slim/unpack"),
         ),
         "desktop-types": (
             Step(("npx", "--workspace", "apps/desktop", "tsc", "--noEmit")),

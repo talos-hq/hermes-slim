@@ -19,9 +19,30 @@ import time
 from pathlib import Path
 
 
-def timed(cmd: str | list, *, shell: bool = False) -> float:
+def timed(cmd: list[str]) -> float:
     started = time.monotonic()
-    subprocess.run(cmd, shell=shell, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
+    subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=1800)
+    return time.monotonic() - started
+
+
+def timed_pipe(producer: list[str], consumer: list[str]) -> float:
+    started = time.monotonic()
+    with subprocess.Popen(producer, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as p1:
+        try:
+            subprocess.run(
+                consumer,
+                stdin=p1.stdout,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=True,
+                timeout=1800,
+            )
+        finally:
+            if p1.stdout is not None:
+                p1.stdout.close()
+            rc = p1.wait(timeout=60)
+    if rc != 0:
+        raise subprocess.CalledProcessError(rc, producer)
     return time.monotonic() - started
 
 
@@ -36,10 +57,8 @@ def main() -> int:
     windows = os.name == "nt"
 
     def baseline(out: Path) -> float:
-        if windows:
-            tar = Path(os.environ["SystemRoot"]) / "System32" / "tar.exe"
-            return timed(f'"{args.zstd}" -dcq "{args.archive}" | "{tar}" -xf - -C "{out}"', shell=True)
-        return timed(f'"{args.zstd}" -dcq "{args.archive}" | tar -xf - -C "{out}"', shell=True)
+        tar = str(Path(os.environ["SystemRoot"]) / "System32" / "tar.exe") if windows else "tar"
+        return timed_pipe([str(args.zstd), "-dcq", str(args.archive)], [tar, "-xf", "-", "-C", str(out)])
 
     methods = {
         "zstd | tar": baseline,

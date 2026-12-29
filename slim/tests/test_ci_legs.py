@@ -72,6 +72,37 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(report["not_acquired"], [])
         self.assertEqual(report["superseded"], ["bundle (darwin-arm64, macos-15)"])
 
+    def test_audit_not_acquired_cancel_is_capacity_miss_not_failure(self):
+        jobs = [
+            job("audit (macos-arm64)", "cancelled"),
+            job("audit (windows-x64)", "success", "GitHub Actions 1", 6),
+        ]
+        report = c.classify(
+            jobs,
+            {"audit (macos-arm64)": [NOT_ACQUIRED]},
+            check_step_failures=True,
+        )
+        self.assertEqual(report["not_acquired"], ["audit (macos-arm64)"])
+        self.assertEqual(report["failed"], [])
+
+    def test_audit_continue_on_error_step_failure_still_fails_when_checked(self):
+        failed_step_job = {
+            "name": "audit (macos-arm64)",
+            "conclusion": "success",
+            "runner_name": "GitHub Actions 9",
+            "steps": [
+                {"name": "Checkout", "conclusion": "success"},
+                {"name": "Install and audit", "conclusion": "failure"},
+            ],
+        }
+        # Default (bundle-report) ignores continue-on-error steps like Windows signing retry.
+        self.assertEqual(c.classify([failed_step_job], {})["failed"], [])
+        # Audit report checks step conclusions so real failures on soft-capacity legs fail closed.
+        self.assertEqual(
+            c.classify([failed_step_job], {}, check_step_failures=True)["failed"],
+            ["audit (macos-arm64)"],
+        )
+
 
 class PmToolsEnvTests(unittest.TestCase):
     def test_strips_http_npm_mirror_and_keeps_https_mirror(self):

@@ -172,7 +172,7 @@ fn serve(
             let _ = conn.write_all(&bytes[..(at - start) as usize]);
             let _ = conn.flush();
             if stall {
-                thread::sleep(Duration::from_secs(3));
+                thread::sleep(Duration::from_millis(1500));
             }
         }
         None => {

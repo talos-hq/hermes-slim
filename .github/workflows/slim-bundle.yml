@@ -468,10 +468,10 @@ jobs:
 
   attest:
     if: "!inputs.win7_python_only && !inputs.win7_python_sign && !inputs.win7_pydantic && !inputs.win7_candidate_sign && !inputs.win7_runtime_run && !inputs.win7_wheel_run"
-    # Runs on the Dell forge-pool rather than forge-quick (256 MiB cap pre-kills git fetch).
-    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","Linux","X64","forge-pool"]' || '"ubuntu-latest"') }}
-    # 5 min cancelled the blob:none fetch on a loaded pool (#208, #217), failing the whole run.
-    timeout-minutes: 15
+    # Runs on hosted ubuntu-24.04: avoids forge-quick's 256 MiB OOM on git fetch and frees
+    # the Dell forge-pool build queue (~12m saved per run).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -516,6 +516,17 @@ jobs:
         if: needs.attest.outputs.skip_unit != 'true'
       - if: needs.attest.outputs.skip_unit != 'true'
         run: python3 -m unittest discover -s slim/tests -v
+      - name: Ruff lint (slim/)
+        if: needs.attest.outputs.skip_unit != 'true'
+        run: |
+          if command -v ruff >/dev/null 2>&1; then
+            ruff check --config ruff.toml slim/
+          elif command -v uv >/dev/null 2>&1; then
+            uvx --from "$(python3 -m scripts.code_health --print-pins)" ruff check --config ruff.toml slim/
+          else
+            python3 -m pip install --quiet --target "$RUNNER_TEMP/ruff-lib" "$(python3 -m scripts.code_health --print-pins)"
+            "$RUNNER_TEMP/ruff-lib/bin/ruff" check --config ruff.toml slim/
+          fi
       - name: Set up soldr
         if: needs.attest.outputs.skip_unit != 'true'
         uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
@@ -530,7 +541,7 @@ jobs:
         working-directory: slim/unpack
         run: |
           soldr lint rust --check
-          soldr cargo test --locked
+          soldr cargo test --locked -- --quiet
 
   # The leg list lives in slim/ci_legs.py: a job-level `if:` cannot read `matrix`, so the matrix
   # is computed here. Unlabelled PRs skip darwin-arm64 with a notice (GitHub's arm64 pool cancels

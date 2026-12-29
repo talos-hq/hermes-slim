@@ -20,6 +20,42 @@ sha2 = { version = ">=0.10.9, <0.11", default-features = false }
 # environment. ring rather than aws-lc: no cmake/nasm needed for the Windows builds.
 ureq = { version = ">=3.1, <4", default-features = false, features = ["rustls", "platform-verifier"] }
 
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package.zstd]
+opt-level = 2
+
+[profile.dev.package.zstd-safe]
+opt-level = 2
+
+[profile.dev.package.zstd-sys]
+opt-level = 2
+
+[profile.dev.package.sha2]
+opt-level = 2
+
+[profile.dev.package.ring]
+opt-level = 2
+
+[profile.test]
+debug = false
+
+[profile.test.package.zstd]
+opt-level = 2
+
+[profile.test.package.zstd-safe]
+opt-level = 2
+
+[profile.test.package.zstd-sys]
+opt-level = 2
+
+[profile.test.package.sha2]
+opt-level = 2
+
+[profile.test.package.ring]
+opt-level = 2
+
 [profile.release]
 opt-level = 3
 lto = true

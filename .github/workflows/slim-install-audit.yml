@@ -40,10 +40,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: windows-x64, os: windows-latest }
-          - { name: windows-arm64, os: windows-11-arm }
-          - { name: macos-x64, os: macos-15-intel }
-          - { name: macos-arm64, os: macos-latest }
+          - { name: windows-x64, os: windows-latest, soft_capacity: false }
+          - { name: windows-arm64, os: windows-11-arm, soft_capacity: false }
+          - { name: macos-x64, os: macos-15-intel, soft_capacity: false }
+          # GitHub's hosted macOS arm64 pool regularly cancels jobs after ~15m without
+          # assigning a runner; audit-report below classifies zero-step capacity misses
+          # as warnings while still failing closed on any real step failure.
+          - { name: macos-arm64, os: macos-latest, soft_capacity: true }
+    continue-on-error: ${{ matrix.soft_capacity }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -76,3 +80,22 @@ jobs:
             ${{ runner.temp }}/audit/*.log
             ${{ runner.temp }}/audit/mirror/*.log
           if-no-files-found: ignore
+
+  audit-report:
+    if: always()
+    needs: [audit]
+    runs-on: ${{ fromJSON(vars.SLIM_RUNNER_MODE != 'hosted' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && '["self-hosted","forge-quick"]' || '"ubuntu-latest"') }}
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: slim/ci_legs.py
+          sparse-checkout-cone-mode: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: python3 slim/ci_legs.py report --prefix "audit (" --heading "Install audit legs" --check-step-failures
