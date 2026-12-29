@@ -91,7 +91,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             # cmd_gui's source discovery gate before the skip-build check.
             proc = subprocess.run(
                 [sys.executable, str(app / "hermes"), "desktop", "--skip-build"],
-                env=env, capture_output=True, text=True, timeout=60, check=False,
+                env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
             )
             combined = proc.stdout + proc.stderr
             self.assertNotIn("Desktop GUI source not found", combined)
@@ -105,7 +105,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
         """
         probe = subprocess.run(
             [sys.executable, "-c", "import hermes_cli.main"],
-            env=env, capture_output=True, text=True, timeout=60, check=False,
+            env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
         )
         if probe.returncode == 0:
             return
@@ -132,7 +132,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
             stub.chmod(0o755)
             out = subprocess.run(
                 [str(bundle / "bin" / "hermes"), "desktop"],
-                capture_output=True, text=True, check=True,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
                 env={k: v for k, v in os.environ.items()
                      if k not in ("HERMES_DESKTOP_HERMES", "HERMES_DESKTOP_PYTHON", "HERMES_SLIM")},
             ).stdout
@@ -197,7 +197,7 @@ class BundleDesktopInclusionTests(unittest.TestCase):
                 ],
                 env=dict(env, PYTHONPATH=str(app), HERMES_SLIM="1"),
                 cwd=td_path,
-                capture_output=True, text=True, check=True, timeout=60,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=60,
             ).stdout.strip()
             self.assertEqual(Path(out).resolve(), (bundle / "bin" / "hermes").resolve())
 

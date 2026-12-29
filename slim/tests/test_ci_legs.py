@@ -93,8 +93,15 @@ class WorkflowPlanTests(unittest.TestCase):
         self.assertFalse(plan.run_win7_candidate)
         self.assertEqual(plan.runner_pool, c.DELL_LINUX_X64_RUNNER)
         self.assertEqual(plan.runner_quick, c.FORGE_QUICK_RUNNER)
+        darwin_arm = next(leg for leg in plan.legs if leg.target is c.Target.DARWIN_ARM64)
+        self.assertTrue(darwin_arm.soft_capacity)
+        win_x64 = next(leg for leg in plan.legs if leg.target is c.Target.WIN32_X64)
+        self.assertFalse(win_x64.soft_capacity)
         outputs = plan.to_github_outputs()
-        self.assertEqual(outputs["run_bundle"], "true")
+        typed_plan = json.loads(outputs["plan"])
+        self.assertTrue(typed_plan["run_bundle"])
+        self.assertFalse(typed_plan["is_pr"])
+        self.assertEqual(typed_plan["default_branch"], "main")
         self.assertEqual(json.loads(outputs["runner_pool"]), list(c.DELL_LINUX_X64_RUNNER))
 
     def test_fork_pr_forces_hosted_runners_and_disables_same_repo_prooft(self):
@@ -135,6 +142,25 @@ class WorkflowPlanTests(unittest.TestCase):
         )
         self.assertTrue(plan.run_release)
         self.assertTrue(plan.run_sign_windows_linux)
+        darwin_arm = next(leg for leg in plan.legs if leg.target is c.Target.DARWIN_ARM64)
+        self.assertFalse(darwin_arm.soft_capacity)
+
+    def test_pr_metadata_projected_into_typed_bundle_plan(self):
+        plan = c.plan_workflow(
+            self._base(
+                event=c.EventName.PULL_REQUEST,
+                pr_head_repo="talos-hq/hermes-slim",
+                pr_base_sha="aaaa1111",
+                pr_head_sha="bbbb2222",
+                pr_title="fix: slim CI",
+            )
+        )
+        typed_plan = json.loads(plan.to_github_outputs()["plan"])
+        self.assertTrue(typed_plan["is_pr"])
+        self.assertTrue(typed_plan["is_same_repo_pr"])
+        self.assertEqual(typed_plan["pr_base_sha"], "aaaa1111")
+        self.assertEqual(typed_plan["pr_head_sha"], "bbbb2222")
+        self.assertEqual(typed_plan["pr_title"], "fix: slim CI")
 
     def test_win7_candidate_sign_on_default_branch_routes_all_win7_jobs(self):
         plan = c.plan_workflow(
@@ -240,6 +266,74 @@ class ClassifyTests(unittest.TestCase):
             c.classify([failed_step_job], {}, check_step_failures=True).failed,
             ("audit (macos-arm64)",),
         )
+
+    def test_hosted_macos_empty_runner_cancel_excused_on_non_release_even_without_annotation(self):
+        jobs = [
+            job("unit", "success", "dell-1", 5),
+            job("zstd-helpers", "success", "dell-2", 4),
+            job("bundle (darwin-arm64, macos-26, true, false, false)", "cancelled", "", 0),
+            job("bundle (win32-x64, windows-latest, true, false, true)", "success", "GitHub Actions 1", 16),
+        ]
+        report = c.classify(
+            jobs,
+            {},
+            soft_capacity_substrings=("darwin-arm64",),
+            strict_capacity=False,
+            required_jobs=("unit", "zstd-helpers"),
+        )
+        self.assertEqual(report.failed, ())
+        self.assertEqual(report.not_acquired, ("bundle (darwin-arm64, macos-26, true, false, false)",))
+        summary = "\n".join(c.format_report(report, heading="Bundle legs"))
+        self.assertIn(c.RUNNER_CAPACITY_CANCELLED, summary)
+
+    def test_hosted_macos_capacity_cancel_fails_closed_on_release_runs(self):
+        jobs = [
+            job("unit", "success", "dell-1", 5),
+            job("zstd-helpers", "success", "dell-2", 4),
+            job("bundle (darwin-arm64, macos-26, true, false, false)", "cancelled", "", 0),
+        ]
+        report = c.classify(
+            jobs,
+            {"bundle (darwin-arm64, macos-26, true, false, false)": [NOT_ACQUIRED]},
+            soft_capacity_substrings=("darwin-arm64",),
+            strict_capacity=True,
+            required_jobs=("unit", "zstd-helpers"),
+        )
+        self.assertEqual(report.failed, ("bundle (darwin-arm64, macos-26, true, false, false)",))
+        self.assertEqual(report.not_acquired, ())
+
+    def test_soft_capacity_substring_checks_darwin_arm64_step_failures_without_tripping_win32_retry(self):
+        win_retry_ok = c.JobRecord.from_github_json({
+            "name": "bundle (win32-arm64, windows-11-arm, true, false, true)",
+            "conclusion": "success",
+            "runner_name": "GitHub Actions 7",
+            "steps": [
+                {"name": "Sign Windows binaries", "conclusion": "failure"},
+                {"name": "Retry signing remaining Windows binaries", "conclusion": "success"},
+            ],
+        })
+        darwin_masked_fail = c.JobRecord.from_github_json({
+            "name": "bundle (darwin-arm64, macos-26, true, false, false)",
+            "conclusion": "success",
+            "runner_name": "GitHub Actions 8",
+            "steps": [
+                {"name": "Stage bundle", "conclusion": "failure"},
+            ],
+        })
+        report = c.classify(
+            [win_retry_ok, darwin_masked_fail],
+            {},
+            soft_capacity_substrings=("darwin-arm64",),
+        )
+        self.assertEqual(report.failed, ("bundle (darwin-arm64, macos-26, true, false, false)",))
+
+    def test_required_jobs_fail_closed_when_missing_or_failed(self):
+        jobs = [
+            job("unit", "failure", "dell-1", 5),
+            job("bundle (linux-x64, ubuntu-latest)", "success", "dell-2", 12),
+        ]
+        report = c.classify(jobs, {}, required_jobs=("unit", "zstd-helpers"))
+        self.assertEqual(report.failed, ("unit", "zstd-helpers"))
 
 
 class PmToolsEnvTests(unittest.TestCase):

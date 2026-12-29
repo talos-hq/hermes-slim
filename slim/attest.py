@@ -21,6 +21,7 @@ and replayed via ``prooft apply`` whenever a lane's declared ``inputs`` are unch
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import sys
@@ -138,7 +139,7 @@ def _changed_python_files(root: Path = ROOT) -> list[str]:
     """Python files changed relative to origin/main (or HEAD~1), plus slim/."""
     res = subprocess.run(
         ["git", "diff", "--name-only", "--diff-filter=ACMR", "origin/main...HEAD", "--", "*.py"],
-        cwd=root, capture_output=True, text=True, check=False, timeout=30,
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
     )
     paths = [p.strip() for p in res.stdout.splitlines() if p.strip() and (root / p.strip()).is_file()]
     if "slim" not in paths and (root / "slim").is_dir():
@@ -207,7 +208,7 @@ def parse_soldr_porcelain(output: str, required_steps: Sequence[str]) -> str | N
 def exec_lane(name: str, steps: Sequence[Step], *, root: Path = ROOT) -> int:
     for step in steps:
         proc_env = _env.child_env(values=dict(step.env_overrides))
-        print(f"+ [{name}] ({step.cwd}) {' '.join(step.argv)}", flush=True)
+        print(f"+ [{name}] ({step.cwd}) {shlex.join(step.argv)}", flush=True)
         if step.soldr_lint_steps:
             proc = _env.run_with_env(
                 step.argv, proc_env, cwd=root / step.cwd,
@@ -235,7 +236,7 @@ def exec_lane(name: str, steps: Sequence[Step], *, root: Path = ROOT) -> int:
 def ledger_dir(root: Path = ROOT) -> Path:
     out = subprocess.run(
         ["git", "rev-parse", "--git-common-dir"],
-        cwd=root, capture_output=True, text=True, check=True, timeout=30,
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=30,
     ).stdout.strip()
     common = Path(out)
     return (common if common.is_absolute() else root / common).resolve() / LEDGER_DIRNAME
@@ -250,7 +251,7 @@ def _try_apply_cached(prooft: str, lane: str, bundle_path: Path, root: Path) -> 
         return False
     res = subprocess.run(
         [prooft, "-C", str(root), "apply", str(bundle_path)],
-        capture_output=True, text=True, check=False, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
     )
     if res.returncode == 0 and "applied " in (res.stdout or ""):
         print(f"attest: lane {lane} reused from ledger ({bundle_path.name})", flush=True)
@@ -262,7 +263,7 @@ def _save_to_ledger(prooft: str, lane: str, bundle_path: Path, root: Path) -> No
     bundle_path.parent.mkdir(parents=True, exist_ok=True)
     res = subprocess.run(
         [prooft, "-C", str(root), "emit", "HEAD"],
-        capture_output=True, text=True, check=False, timeout=60,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
     )
     if res.returncode != 0 or not res.stdout.strip():
         return
@@ -299,7 +300,7 @@ def attest(
 
     dirty = subprocess.run(
         ["git", "status", "--porcelain", "--untracked-files=no"],
-        cwd=root, capture_output=True, text=True, check=True, timeout=30,
+        cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=30,
     ).stdout.strip()
     if dirty:
         print("attest: dirty tree: commit first, prooft attests commits", file=sys.stderr)
@@ -343,7 +344,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         for name, steps in table.items():
             print(name)
             for s in steps:
-                print(f"  ({s.cwd}) {' '.join(s.argv)}")
+                print(f"  ({s.cwd}) {shlex.join(s.argv)}")
         return 0
     if args[:1] == ["--exec"]:
         if len(args) != 2 or args[1] not in table:

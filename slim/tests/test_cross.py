@@ -73,8 +73,8 @@ class SelectRequirements(unittest.TestCase):
             reqs.write_text("\n".join(cross.select_requirements("\n".join([NEMO, RUAMEL]), cross.marker_env("win32-x64", "3.14.9"))))
             out = subprocess.run(["uv", "pip", "install", "--dry-run", "--target", str(Path(tmp) / "t"), "--python-platform",
                                   cross.UV_PLATFORM["win32-x64"], "--python-version", "3.14.9", "--no-deps", "--no-build",
-                                  "-r", str(reqs)], capture_output=True, text=True, timeout=300, check=False,
-                                 env={**os.environ, "UV_NO_CONFIG": "1"})
+                                  "-r", str(reqs)], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                 timeout=300, check=False, env={**os.environ, "UV_NO_CONFIG": "1"})
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertIn("nemo-relay==0.10.3", out.stderr)
             self.assertIn("ruamel-yaml-clib==0.2.15", out.stderr)

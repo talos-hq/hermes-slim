@@ -84,8 +84,10 @@ class ManifestTests(unittest.TestCase):
 
     def install(self):
         # --jobs 1: the stub curl does not do byte ranges.
-        return subprocess.run(["sh", str(INSTALLER), "--no-setup", "--jobs", "1"], env=self.env,
-                              capture_output=True, text=True, timeout=120, check=False)
+        return subprocess.run(
+            ["sh", str(INSTALLER), "--no-setup", "--jobs", "1"],
+            env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+        )
 
     def urls(self):
         return (self.home / "urls").read_text().splitlines()

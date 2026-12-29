@@ -21,6 +21,7 @@ import argparse
 import hashlib
 import json
 import platform
+import shlex
 import shutil
 import socket
 import subprocess
@@ -271,7 +272,7 @@ def find_exe(root: Path, names: tuple[str, ...]) -> Path:
 
 def run(cmd: Sequence[object], *, proc_env: _env.EnvMap | None = None, **kw) -> subprocess.CompletedProcess:
     argv = [str(c) for c in cmd]
-    print("+", " ".join(argv), flush=True)
+    print("+", shlex.join(argv), flush=True)
     if proc_env is not None:
         return _env.run_with_env(argv, proc_env, check=True, **kw)
     return subprocess.run(argv, check=True, **kw)
@@ -360,7 +361,7 @@ def write_stamp(app: Path, python: Path) -> None:
     """
     described = subprocess.run(
         ["git", "describe", "--tags", "--match", "v*", "--long"],
-        cwd=REPO, capture_output=True, text=True, check=False,
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     ).stdout.strip()
     tag, distance, _ = described.rsplit("-", 2) if described else ("v0.0.0", "0", "")
     stamp = app / "install-stamp.json"
@@ -698,11 +699,11 @@ def package(target: str, out: Path, work: Path, host_work: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     rev = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"],
-        cwd=REPO, capture_output=True, text=True, timeout=60, check=False,
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
     ).stdout.strip() or "dev"
     version = subprocess.run(
         ["git", "describe", "--tags", "--match", "v*"],
-        cwd=REPO, capture_output=True, text=True, timeout=60, check=False,
+        cwd=REPO, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
     ).stdout.strip() or rev
     meta = BundleMetadata(target=parsed.value, commit=rev, version=version, extras=EXTRAS)
     (bundle / "BUNDLE.json").write_text(json.dumps(meta.to_json_dict(), indent=2), encoding="utf-8")

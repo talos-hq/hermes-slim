@@ -56,30 +56,20 @@ concurrency:
 
 jobs:
   # Single entry planner (slim/ci_legs.py plan): validates Windows 7 dispatch inputs,
-  # computes every job gate and runner label, and emits the bundle matrix so workflow YAML
-  # carries no duplicated `runs-on:` expressions or compound `if:` guards.
+  # computes every job gate and runner label, and emits a typed JSON plan + bundle matrix
+  # so workflow YAML carries no duplicated `runs-on:` expressions or compound `if:` guards.
+  # ci-plan: slim/ci_legs.py::BundlePlan
   legs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
+      plan: ${{ steps.gen.outputs.plan }}
       include: ${{ steps.gen.outputs.include }}
-      is_same_repo_pr: ${{ steps.gen.outputs.is_same_repo_pr }}
-      run_bundle: ${{ steps.gen.outputs.run_bundle }}
-      run_win7_python: ${{ steps.gen.outputs.run_win7_python }}
-      run_win7_python_sign: ${{ steps.gen.outputs.run_win7_python_sign }}
-      run_win7_pydantic: ${{ steps.gen.outputs.run_win7_pydantic }}
-      run_win7_candidate: ${{ steps.gen.outputs.run_win7_candidate }}
-      run_win7_candidate_sign: ${{ steps.gen.outputs.run_win7_candidate_sign }}
-      run_parity_gate: ${{ steps.gen.outputs.run_parity_gate }}
-      run_sign_windows_linux: ${{ steps.gen.outputs.run_sign_windows_linux }}
-      run_release: ${{ steps.gen.outputs.run_release }}
       runner_quick: ${{ steps.gen.outputs.runner_quick }}
       runner_pool: ${{ steps.gen.outputs.runner_pool }}
       runner_pool_trusted: ${{ steps.gen.outputs.runner_pool_trusted }}
-      win7_runtime_run_id: ${{ steps.gen.outputs.win7_runtime_run_id }}
-      win7_wheel_run_id: ${{ steps.gen.outputs.win7_wheel_run_id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +84,9 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           ARM_IMAGE: ${{ inputs.arm_image }}
           SLIM_RUNNER_MODE: ${{ vars.SLIM_RUNNER_MODE }}
@@ -110,7 +103,7 @@ jobs:
 
   win7-python:
     needs: legs
-    if: needs.legs.outputs.run_win7_python == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_win7_python
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     permissions:
@@ -142,7 +135,7 @@ jobs:
 
   win7-python-sign:
     needs: [legs, win7-python]
-    if: needs.legs.outputs.run_win7_python_sign == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_win7_python_sign
     runs-on: windows-2025-vs2026
     timeout-minutes: 25
     permissions:
@@ -226,7 +219,7 @@ jobs:
 
   win7-pydantic:
     needs: [legs, win7-python]
-    if: needs.legs.outputs.run_win7_pydantic == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_win7_pydantic
     runs-on: windows-2025-vs2026
     timeout-minutes: 45
     strategy:
@@ -305,13 +298,29 @@ jobs:
 
   win7-candidate:
     needs: [legs, win7-python, win7-python-sign, win7-pydantic]
-    if: ${{ !failure() && !cancelled() && needs.legs.outputs.run_win7_candidate == 'true' }}
+    if: ${{ !cancelled() && needs.legs.result == 'success' && fromJSON(needs.legs.outputs.plan).run_win7_candidate }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 55
     permissions:
       actions: read
       contents: read
     steps:
+      - name: Verify upstream Windows 7 build dependencies
+        shell: pwsh
+        env:
+          WIN7_PYTHON_RESULT: ${{ needs.win7-python.result }}
+          WIN7_PYTHON_SIGN_RESULT: ${{ needs.win7-python-sign.result }}
+          WIN7_PYDANTIC_RESULT: ${{ needs.win7-pydantic.result }}
+        run: |
+          foreach ($pair in @(
+            @('win7-python', $env:WIN7_PYTHON_RESULT),
+            @('win7-python-sign', $env:WIN7_PYTHON_SIGN_RESULT),
+            @('win7-pydantic', $env:WIN7_PYDANTIC_RESULT)
+          )) {
+            if ($pair[1] -notin @('success', 'skipped')) {
+              throw "Upstream job $($pair[0]) ended with $($pair[1])"
+            }
+          }
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
         with:
           persist-credentials: false
@@ -323,14 +332,14 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: python-3.14.9-win7-x64-signed
-          run-id: ${{ needs.legs.outputs.win7_runtime_run_id }}
+          run-id: ${{ fromJSON(needs.legs.outputs.plan).win7_runtime_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/win7-inputs/runtime
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: win7-wheel-*-x64-unsigned
           merge-multiple: true
-          run-id: ${{ needs.legs.outputs.win7_wheel_run_id }}
+          run-id: ${{ fromJSON(needs.legs.outputs.plan).win7_wheel_run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/win7-inputs/wheel
       - name: Stage and smoke-test the candidate
@@ -373,13 +382,21 @@ jobs:
 
   win7-candidate-sign:
     needs: [legs, win7-candidate]
-    if: needs.legs.outputs.run_win7_candidate_sign == 'true'
+    if: ${{ !cancelled() && needs.legs.result == 'success' && fromJSON(needs.legs.outputs.plan).run_win7_candidate_sign }}
     runs-on: windows-2025-vs2026
     timeout-minutes: 55
     permissions:
       contents: read
       id-token: write
     steps:
+      - name: Verify win7-candidate succeeded
+        shell: pwsh
+        env:
+          CANDIDATE_RESULT: ${{ needs.win7-candidate.result }}
+        run: |
+          if ($env:CANDIDATE_RESULT -ne 'success') {
+            throw "win7-candidate ended with $env:CANDIDATE_RESULT"
+          }
       - uses: actions/checkout@f548e57e544e1ff5a4c46bf1e1b8685f8e4a348a # v7.0.1
         with:
           persist-credentials: false
@@ -496,7 +513,7 @@ jobs:
 
   attest:
     needs: [legs]
-    if: needs.legs.outputs.run_bundle == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_bundle
     # Runs on hosted ubuntu-24.04: avoids forge-quick's 256 MiB OOM on git fetch and frees
     # the Dell forge-pool build queue (~12m saved per run).
     runs-on: ubuntu-24.04
@@ -505,17 +522,16 @@ jobs:
       contents: read
     outputs:
       skip_unit: ${{ steps.prooft.outputs['skip_unit'] == 'true' }}
-      skip_checks: ${{ steps.prooft.outputs['skip_checks'] == 'true' }}
-      unit_runner: ${{ steps.prooft.outputs['skip_unit'] == 'true' && needs.legs.outputs.runner_quick || needs.legs.outputs.runner_pool }}
+      unit_runner: ${{ steps.runner.outputs.unit_runner }}
     steps:
       - name: Judge prooft attestations
         id: prooft
-        if: needs.legs.outputs.is_same_repo_pr == 'true'
+        if: fromJSON(needs.legs.outputs.plan).is_same_repo_pr
         continue-on-error: true
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ fromJSON(needs.legs.outputs.plan).pr_base_sha }}
+          HEAD_SHA: ${{ fromJSON(needs.legs.outputs.plan).pr_head_sha }}
+          PR_TITLE: ${{ fromJSON(needs.legs.outputs.plan).pr_title }}
         run: |
           set -euo pipefail
           git init -q "$RUNNER_TEMP/prooft-repo"
@@ -533,11 +549,23 @@ jobs:
           python3 -I -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from prooft.cli import main; sys.exit(main(sys.argv[1:]))' \
             "$lib" -C . plan --base "$BASE_SHA" --head "$HEAD_SHA" --title "$PR_TITLE" --github-output | tee "$RUNNER_TEMP/prooft-plan.txt"
           { echo '### prooft attestations'; echo; echo '```'; cat "$RUNNER_TEMP/prooft-plan.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Select unit runner
+        id: runner
+        env:
+          SKIP_UNIT: ${{ steps.prooft.outputs.skip_unit }}
+          RUNNER_QUICK: ${{ needs.legs.outputs.runner_quick }}
+          RUNNER_POOL: ${{ needs.legs.outputs.runner_pool }}
+        run: |
+          if [ "$SKIP_UNIT" = "true" ]; then
+            echo "unit_runner=$RUNNER_QUICK" >> "$GITHUB_OUTPUT"
+          else
+            echo "unit_runner=$RUNNER_POOL" >> "$GITHUB_OUTPUT"
+          fi
 
   unit:
     needs: [legs, attest]
-    if: needs.legs.outputs.run_bundle == 'true'
-    runs-on: ${{ fromJSON(needs.attest.outputs.unit_runner) }}
+    if: fromJSON(needs.legs.outputs.plan).run_bundle
+    runs-on: ${{ fromJSON(needs.attest.outputs.unit_runner || '"ubuntu-latest"') }}
     steps:
       - name: Proven by prooft attestation
         if: needs.attest.outputs.skip_unit == 'true'
@@ -577,8 +605,8 @@ jobs:
   # darwin-arm64, darwin-x64, win32-x64) via `soldr cc` and verifies every Mach-O/ELF/PE header (#130).
   zstd-helpers:
     needs: [legs]
-    if: needs.legs.outputs.run_bundle == 'true'
-    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool) }}
+    if: fromJSON(needs.legs.outputs.plan).run_bundle
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -606,6 +634,7 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.legs.outputs.include) }}
+    continue-on-error: ${{ matrix.soft_capacity }}
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}
     defaults:
@@ -727,14 +756,14 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
           APPLE_NOTARY_USER: ${{ secrets.APPLE_NOTARY_USER }}
           APPLE_NOTARY_PASSWORD: ${{ secrets.APPLE_NOTARY_PASSWORD }}
-          EVENT: ${{ github.event_name }}
+          IS_PR: ${{ fromJSON(needs.legs.outputs.plan).is_pr }}
         run: |
           missing=()
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_NOTARY_USER APPLE_NOTARY_PASSWORD; do
             [ -z "${!name}" ] && missing+=("$name")
           done
           if [ ${#missing[@]} -gt 0 ]; then
-            if [ "$EVENT" = pull_request ]; then
+            if [ "$IS_PR" = true ]; then
               echo "::warning::macOS signing secrets unavailable (${missing[*]}): this PR's darwin bundle stays unsigned"
               echo "sign=false" >> "$GITHUB_OUTPUT"
               exit 0
@@ -986,9 +1015,9 @@ jobs:
   # cross-build darwin-arm64 and win32-x64 on Linux and diff them against the native
   # bundle artifacts. Fails on any file difference outside slim/parity_diff.py's allowlist.
   parity-gate:
-    if: needs.legs.outputs.run_parity_gate == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_parity_gate
     needs: [legs, bundle]
-    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1030,9 +1059,9 @@ jobs:
   # Runs on Dell forge-pool when enabled via repo var SLIM_SIGN_WINDOWS_LINUX=true or workflow_dispatch;
   # falls back cleanly to the Windows bundle leg's signing path otherwise.
   sign-windows-linux:
-    if: needs.legs.outputs.run_sign_windows_linux == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_sign_windows_linux
     needs: [legs, unit, zstd-helpers]
-    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted || '"ubuntu-latest"') }}
     permissions:
       contents: read
       id-token: write
@@ -1081,9 +1110,9 @@ jobs:
           python3 slim/sign_windows_linux.py verify "$RUNNER_TEMP/win-work/hermes-slim" "$RUNNER_TEMP/win-work/helper"
 
   bundle-report:
-    if: always() && needs.legs.outputs.run_bundle == 'true'
-    needs: [legs, bundle]
-    runs-on: ${{ fromJSON(needs.legs.outputs.runner_quick) }}
+    if: ${{ !cancelled() && needs.legs.result == 'success' && fromJSON(needs.legs.outputs.plan).run_bundle }}
+    needs: [legs, unit, zstd-helpers, bundle]
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_quick || '"ubuntu-latest"') }}
     permissions:
       actions: read
       checks: read
@@ -1098,12 +1127,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
-        run: python3 slim/ci_legs.py report
+          IS_RELEASE: ${{ fromJSON(needs.legs.outputs.plan).run_release }}
+        run: >-
+          python3 slim/ci_legs.py report
+          --prefix "bundle ("
+          --heading "Bundle legs"
+          --soft-capacity-match "darwin-arm64"
+          --require-job unit
+          --require-job zstd-helpers
+          --strict-capacity "$IS_RELEASE"
 
   release:
-    if: needs.legs.outputs.run_release == 'true'
+    if: fromJSON(needs.legs.outputs.plan).run_release
     needs: [legs, bundle]
-    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted) }}
+    runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted || '"ubuntu-latest"') }}
     permissions:
       contents: write
       actions: read
@@ -1123,7 +1160,7 @@ jobs:
       - name: Stage the exact signed Windows 7 candidate accepted in the guest
         env:
           GH_TOKEN: ${{ github.token }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          DEFAULT_BRANCH: ${{ fromJSON(needs.legs.outputs.plan).default_branch }}
         run: |
           python3 -m slim.release_win7 dist --repository "$GITHUB_REPOSITORY" \
             --branch "$DEFAULT_BRANCH" --commit "$(git rev-parse HEAD)" --tag "$GITHUB_REF_NAME"

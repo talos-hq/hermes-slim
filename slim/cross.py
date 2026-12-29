@@ -29,6 +29,20 @@ class TokenKind(Enum):
     WORD = "word"
 
 
+class MarkerKeyword(Enum):
+    AND = "and"
+    OR = "or"
+    IN = "in"
+    NOT = "not"
+
+    @classmethod
+    def try_parse(cls, raw: str) -> MarkerKeyword | None:
+        for member in cls:
+            if member.value == raw:
+                return member
+        return None
+
+
 class MarkerOp(Enum):
     EQ = "=="
     ARBITRARY_EQ = "==="
@@ -188,13 +202,14 @@ def evaluate_marker(marker: str, env: dict[str, str]) -> bool:
             return result
         left, left_version = value()
         op_tok = take()
-        if op_tok.kind is TokenKind.WORD and op_tok.text == "not":
+        op_kw = MarkerKeyword.try_parse(op_tok.text) if op_tok.kind is TokenKind.WORD else None
+        if op_kw is MarkerKeyword.NOT:
             in_tok = take()
-            if in_tok.kind is not TokenKind.WORD or in_tok.text != "in":
+            if in_tok.kind is not TokenKind.WORD or MarkerKeyword.try_parse(in_tok.text) is not MarkerKeyword.IN:
                 raise ValueError(f"expected 'not in' in {marker!r}")
             op = MarkerOp.NOT_IN
         elif op_tok.kind is TokenKind.WORD:
-            if op_tok.text != "in":
+            if op_kw is not MarkerKeyword.IN:
                 raise ValueError(f"bad operator {op_tok.text!r} in {marker!r}")
             op = MarkerOp.IN
         else:
@@ -214,14 +229,22 @@ def evaluate_marker(marker: str, env: dict[str, str]) -> bool:
 
     def conjunction() -> bool:
         result = comparison()
-        while (nxt := peek()) is not None and nxt.kind is TokenKind.WORD and nxt.text == "and":
+        while (
+            (nxt := peek()) is not None
+            and nxt.kind is TokenKind.WORD
+            and MarkerKeyword.try_parse(nxt.text) is MarkerKeyword.AND
+        ):
             take()
             result = comparison() and result
         return result
 
     def disjunction() -> bool:
         result = conjunction()
-        while (nxt := peek()) is not None and nxt.kind is TokenKind.WORD and nxt.text == "or":
+        while (
+            (nxt := peek()) is not None
+            and nxt.kind is TokenKind.WORD
+            and MarkerKeyword.try_parse(nxt.text) is MarkerKeyword.OR
+        ):
             take()
             result = conjunction() or result
         return result

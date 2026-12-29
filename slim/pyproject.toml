@@ -1,0 +1,10 @@
+# Fork-owned Python type-checking configuration for slim/ (talos-hq/clud#3642).
+# Keeps root pyproject.toml untouched (upstream NousResearch/hermes-agent).
+
+[tool.pyrighter]
+typeCheckingMode = "basic"
+pythonVersion = "3.14"
+include = ["."]
+extraPaths = [".", "..", "macos"]
+exclude = ["**/__pycache__", "unpack", "bosn", "warm", ".pyrighter"]
+baselineFile = ".pyrighter/baseline.json"

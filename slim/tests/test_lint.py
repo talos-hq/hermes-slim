@@ -98,6 +98,43 @@ class LintFingerprintTests(unittest.TestCase):
         self.assertEqual(fp_calls, [])
         self.assertEqual(len(ran), 2)
 
+    def test_pyrighter_only_invokes_pinned_v040_wheel(self):
+        ran: list[tuple[tuple[str, ...], Path]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rc = lint.run_lint(
+                root=root,
+                pyrighter_only=True,
+                runner=lambda argv, cwd: ran.append((tuple(argv), cwd)) or 0,
+                which=lambda name: f"/bin/{name}",
+            )
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(ran), 1)
+        cmd, cwd = ran[0]
+        self.assertEqual(cwd, root / "slim")
+        self.assertIn(lint.PYRIGHTER_WHEEL_URL, cmd)
+        self.assertIn("pyrighter", cmd)
+        self.assertIn("--baselinefile", cmd)
+        self.assertIn("--threads", cmd)
+
+    def test_python_only_runs_ruff_and_pyrighter(self):
+        ran: list[tuple[tuple[str, ...], Path]] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            rc = lint.run_lint(
+                root=root,
+                rust=False,
+                python=True,
+                runner=lambda argv, cwd: ran.append((tuple(argv), cwd)) or 0,
+                which=lambda name: f"/bin/{name}",
+            )
+
+        self.assertEqual(rc, 0)
+        self.assertEqual(len(ran), 2)
+        self.assertEqual(ran[0][0][-1], "slim")
+        self.assertIn(lint.PYRIGHTER_WHEEL_URL, ran[1][0])
+
 
 if __name__ == "__main__":
     unittest.main()

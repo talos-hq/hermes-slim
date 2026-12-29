@@ -135,7 +135,7 @@ def acquire_azure_token() -> str:
             "az", "account", "get-access-token", "--resource", AZURE_CODESIGNING_RESOURCE,
             "--query", "accessToken", "-o", "tsv",
         ],
-        capture_output=True, text=True, timeout=60, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
     )
     if proc.returncode != 0 or not proc.stdout.strip():
         raise RuntimeError(f"az account get-access-token failed: {proc.stderr.strip()}")
@@ -158,7 +158,9 @@ def sign_catalog(
     for start in range(0, len(files), batch_size):
         batch = files[start : start + batch_size]
         cmd = build_jsign_command(cfg, batch, jsign_bin=jsign_bin, java_jar=java_jar)
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, check=False,
+        )
         if proc.returncode != 0:
             # Never echo --storepass token in diagnostics.
             raise RuntimeError(
@@ -172,7 +174,7 @@ def sign_catalog(
 def _default_osslsigncode_verify(path: Path) -> tuple[bool, str]:
     proc = subprocess.run(
         ["osslsigncode", "verify", "-in", str(path)],
-        capture_output=True, text=True, timeout=60, check=False,
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
     )
     return proc.returncode == 0, (proc.stderr or proc.stdout).strip()
 

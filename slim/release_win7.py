@@ -123,7 +123,8 @@ class CandidateMismatch(ValueError):
 def github(repository: str, *args: str) -> object:
     options = () if args[0] == "api" else ("--repo", repository)
     result = subprocess.run(
-        ["gh", *args, *options], capture_output=True, text=True, check=True, timeout=600,
+        ["gh", *args, *options],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=600,
     )
     return None if args[:2] == ("run", "download") else json.loads(result.stdout)
 

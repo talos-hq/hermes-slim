@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -81,18 +82,18 @@ def plan(
 
 def _out(argv: Sequence[str], root: Path = ROOT) -> tuple[int, str]:
     res = subprocess.run(
-        list(argv), cwd=root, capture_output=True, text=True, check=False, timeout=60,
+        list(argv), cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60,
     )
     return res.returncode, (res.stdout or "").strip()
 
 
 def _run_step(argv: Sequence[str]) -> int:
-    print(f"./push: $ {' '.join(argv)}", flush=True)
+    print(f"./push: $ {shlex.join(argv)}", flush=True)
     return subprocess.run(list(argv), cwd=ROOT, check=False, timeout=1800).returncode
 
 
 def main(argv: Sequence[str] | None = None, *, run: Callable[[Sequence[str]], int] = _run_step) -> int:
-    ap = argparse.ArgumentParser(prog="./push", description=__doc__.split("\n\n", 1)[0])
+    ap = argparse.ArgumentParser(prog="./push", description=(__doc__ or "").split("\n\n", 1)[0])
     ap.add_argument("--lane", action="append", default=[], help="attest only the named lane(s)")
     ap.add_argument("--no-rebase", action="store_true", help="skip fetch + rebase onto origin/<base>")
     ap.add_argument("--no-attest", action="store_true", help="skip local attestations")
@@ -124,7 +125,7 @@ def main(argv: Sequence[str] | None = None, *, run: Callable[[Sequence[str]], in
     )
     for step in steps:
         if ns.dry_run:
-            print(f"./push: would run {step.name}: {' '.join(step.argv)}")
+            print(f"./push: would run {step.name}: {shlex.join(step.argv)}")
             continue
         if step.name == "pr":
             view_argv = ["gh", "pr", "view", branch, "--json", "url", "-q", ".url"]

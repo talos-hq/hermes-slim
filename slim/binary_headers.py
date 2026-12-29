@@ -251,7 +251,7 @@ def verify_binary(path: Path, target: SlimTarget | str, *, minos: str = "11.0") 
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n", 1)[0])
     ap.add_argument(
         "--target",
         required=True,

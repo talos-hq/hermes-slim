@@ -59,7 +59,7 @@ class DownloadTests(unittest.TestCase):
     def install(self, url, *extra):
         return subprocess.run(
             ["sh", str(INSTALLER), "--archive", url, "--no-setup", *extra],
-            env=self.env, capture_output=True, text=True, timeout=150, check=False,
+            env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=150, check=False,
         )
 
     def requests(self):

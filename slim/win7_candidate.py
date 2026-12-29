@@ -307,7 +307,7 @@ def smoke_native_wheels() -> None:
     class _Sample(BaseModel):
         count: int
 
-    if _Sample(count="7").model_dump() != {"count": 7}:  # type: ignore[arg-type]
+    if _Sample.model_validate({"count": "7"}).model_dump() != {"count": 7}:
         raise AssertionError("pydantic-core validation failed")
     if jiter.from_json(b'{"win7": true}') != {"win7": True}:
         raise AssertionError("jiter JSON parse failed")
