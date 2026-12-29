@@ -215,11 +215,11 @@ impl App {
         self.hooks.dump_state.clone_from(&hooks.dump_state);
         self.hooks.size = hooks.size;
         self.dump_at = None;
-        self.dump_state();
+        self.dump_state(false);
     }
 
     /// `--dump-state`: rewrite the file when the model or the hit map changed.
-    fn dump_state(&mut self) {
+    fn dump_state(&mut self, moving: bool) {
         let Some(path) = self.hooks.dump_state.clone() else {
             return;
         };
@@ -229,9 +229,23 @@ impl App {
         {
             return;
         }
-        let body =
-            serde_json::json!({ "state": self.state, "hit": self.ctx.hits, "press": self.press })
-                .to_string();
+        // A newly opened fit pane can move on the next layout pass. Keep
+        // reporting the model, press receipts and all stable targets meanwhile.
+        let stable;
+        let hits = if moving {
+            stable = self
+                .ctx
+                .hits
+                .iter()
+                .filter(|(name, rect)| self.last_hits.get(*name) == Some(*rect))
+                .map(|(name, rect)| (name.clone(), *rect))
+                .collect();
+            &stable
+        } else {
+            &self.ctx.hits
+        };
+        let body = serde_json::json!({ "state": self.state, "hit": hits, "press": self.press })
+            .to_string();
         if body == self.dump_last {
             return;
         }
@@ -242,7 +256,7 @@ impl App {
             "frame": self.frames,
             "window": { "width": width, "height": height, "scale": 1.0 },
             "state": self.state,
-            "hit": self.ctx.hits,
+            "hit": hits,
             "hit_source": "tracked",
             "press": self.press,
         });
@@ -347,10 +361,16 @@ impl gfx::App for App {
         }
         self.ctx.begin_frame(self.state.theme);
         shell::render(f, &self.state, &mut self.ctx);
+        let moving = live && self.ctx.hits != self.last_hits;
         if live {
             // Publish the model that produced these hit rectangles. A click
             // can replace the entire page before the next layout runs.
-            self.dump_state();
+            // Fit panes need a second pass to place newly opened controls.
+            // The immediate repaint below verifies their final coordinates.
+            self.dump_state(moving);
+            if moving {
+                self.last_hits.clone_from(&self.ctx.hits);
+            }
             if !self.ctx.actions.is_empty() {
                 f.request_repaint();
             }
@@ -377,10 +397,6 @@ impl gfx::App for App {
             // not. While clickable
             // widgets are still moving, draw again at once: otherwise the stale layout
             // stays up until the next event, and a click on it lands on nothing.
-            let moving = self.ctx.hits != self.last_hits;
-            if moving {
-                self.last_hits.clone_from(&self.ctx.hits);
-            }
             let wait = if moving {
                 0
             } else if polled {
@@ -430,9 +446,14 @@ mod tests {
         let release: serde_json::Value = serde_json::from_str(&app.dump_last).unwrap();
         app.dump_at = None;
         h.step(&mut app);
+        let moving: serde_json::Value = serde_json::from_str(&app.dump_last).unwrap();
+        app.dump_at = None;
+        h.run(&mut app, 4);
         let next: serde_json::Value = serde_json::from_str(&app.dump_last).unwrap();
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
+        assert!(moving["hit"].get("composer.input").is_none());
+        assert!(next["hit"]["composer.input"].is_array());
         assert!(next["state"]["active"].is_null());
         assert_ne!(
             release["hit"]["composer.input"],
