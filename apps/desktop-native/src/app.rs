@@ -347,6 +347,14 @@ impl gfx::App for App {
         }
         self.ctx.begin_frame(self.state.theme);
         shell::render(f, &self.state, &mut self.ctx);
+        if live {
+            // Publish the model that produced these hit rectangles. A click
+            // can replace the entire page before the next layout runs.
+            self.dump_state();
+            if !self.ctx.actions.is_empty() {
+                f.request_repaint();
+            }
+        }
         for action in std::mem::take(&mut self.ctx.actions) {
             self.dispatch(action);
         }
@@ -355,7 +363,6 @@ impl gfx::App for App {
             f.set_theme(theme::theme(self.state.theme));
         }
         if live {
-            self.dump_state();
             self.hooks(f);
             // Gateway actions wake the window themselves; the timer only serves the
             // file-based test hooks and the sidebar's clock.
@@ -390,6 +397,49 @@ impl gfx::App for App {
 mod tests {
     use super::*;
     use kernal_api::gfx::{Harness, WindowOptions};
+
+    #[test]
+    fn dump_coordinates_and_session_come_from_the_same_frame() {
+        let state: AppState =
+            serde_json::from_str(include_str!("../fixtures/conversation.json")).unwrap();
+        let options = WindowOptions::new("chat")
+            .size(1280., 800.)
+            .theme(theme::theme(state.theme));
+        let mut h = Harness::new(&options).unwrap();
+        let mut app = App::offline(state, true);
+        h.run(&mut app, 5);
+        let [x, y, w, height] = app.ctx.hits["sidebar.new_session"];
+        let (x, y) = (x + w / 2., y + height / 2.);
+        h.pointer_move(x, y);
+        h.step(&mut app);
+        h.pointer_button(gfx::PointerButton::Primary, true, x, y);
+        h.step(&mut app);
+        let dir = std::env::temp_dir().join(format!(
+            "hermes-frame-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("frame.json");
+        app.hooks.dump_state = Some(path.clone());
+        h.pointer_button(gfx::PointerButton::Primary, false, x, y);
+        h.step(&mut app);
+        let release: serde_json::Value = serde_json::from_str(&app.dump_last).unwrap();
+        app.dump_at = None;
+        h.step(&mut app);
+        let next: serde_json::Value = serde_json::from_str(&app.dump_last).unwrap();
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert!(next["state"]["active"].is_null());
+        assert_ne!(
+            release["hit"]["composer.input"],
+            next["hit"]["composer.input"]
+        );
+        assert!(!release["state"]["active"].is_null());
+    }
 
     #[test]
     fn dense_sidebar_scroll_keeps_the_clicked_session_id() {
