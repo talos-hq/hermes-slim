@@ -6,8 +6,10 @@ use crate::model::pages::Remote;
 use crate::model::{Action, AppState, Page, ThemeChoice};
 use crate::theme;
 use crate::view::widgets::{card, hint, input_sized};
-use crate::view::{nav, FocusOwner, ViewCtx};
-use kernal_api::gfx::{ButtonKind, Edge, Frame, PaneOptions, ScrollOptions, TextRole};
+use crate::view::{FocusOwner, ViewCtx};
+use kernal_api::gfx::{
+    ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextRole,
+};
 use serde_json::json;
 
 const PAGE: Page = Page::Settings;
@@ -16,9 +18,7 @@ const FIELD_W: f32 = 280.0;
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.settings;
     let muted = theme::muted(state.theme);
-    nav::topbar(f, state, ctx);
-    // The open key's field is a strip along the bottom, so it is on screen wherever the
-    // list is scrolled to (the facade cannot scroll a widget into view).
+    let palette = theme::palette(state.theme);
     if page.key_open.is_none() {
         if ctx.key_field_open {
             ctx.secret.clear();
@@ -29,54 +29,247 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     if let Some(key) = &page.key_open {
         f.pane(&PaneOptions::fit("settings.key", Edge::Bottom), |f| {
             f.space(theme::SPACING);
-            card(f, state.theme, |f| key_editor(f, page, key, ctx));
-        });
-    }
-    ctx.scroll(f, &ScrollOptions::fill("settings"), |f, ctx| {
-        f.space(8.0);
-        f.heading("Settings");
-        save_bar(f, state, page, ctx);
-        card(f, state.theme, |f| {
-            f.styled_label("Appearance", theme::strong());
-            f.horizontal(|f| {
-                for (choice, slug, label) in [
-                    (ThemeChoice::Dark, "dark", "Classic dark"),
-                    (ThemeChoice::Light, "light", "Classic light"),
-                ] {
-                    let id = format!("settings.theme.{slug}");
-                    if ctx.track(f, id, |f| f.radio(state.theme == choice, label))
-                        && state.theme != choice
-                    {
-                        ctx.emit(Action::ToggleTheme);
-                    }
-                }
+            f.centered_column(660.0, 24.0, |f| {
+                card(f, state.theme, |f| key_editor(f, page, key, ctx));
             });
         });
-        match (&page.config, &page.fields) {
-            (Remote::Failed(message), _) | (_, Remote::Failed(message)) => {
-                f.status(message, TextRole::Danger)
+    } else if page.dirty() || page.saving {
+        f.pane(
+            &PaneOptions::fit("settings.savebar", Edge::Bottom)
+                .fill(palette.background)
+                .padding(10.0),
+            |f| {
+                f.centered_column(629.0, 20.0, |f| {
+                    save_bar(f, state, page, ctx);
+                });
+            },
+        );
+    }
+    ctx.scroll(f, &ScrollOptions::fill("settings"), |f, ctx| {
+        super::top_controls(f, state);
+        f.centered_column(629.0, 20.0, |f| {
+            // Portal Settings header row: 38px Oswald title + tight subtitle (`y=112`) + 288px search pill right.
+            f.list(|f| {
+                f.list(|f| {
+                    f.horizontal(|f| {
+                        f.space(18.0);
+                        f.sized_label("Settings", 38.0, theme::display(state.theme));
+                        let gap = (f.available_width() - 314.0).max(0.0);
+                        if gap > 0.0 {
+                            f.space(gap);
+                        }
+                        f.vertical(|f| {
+                            f.space(12.0);
+                            let search_pill = RegionStyle::new()
+                                .fill(palette.card)
+                                .border(theme::control_border(state.theme))
+                                .corner_radius(6.0)
+                                .padding_xy(10.0, 8.0)
+                                .width(268.0);
+                            f.region(&search_pill, |f| {
+                                f.horizontal(|f| {
+                                    f.icon_color(Icon::Search, 14.0, palette.muted);
+                                    f.sized_label("Search settings…", 13.0, muted);
+                                    let push = (f.available_width() - 40.0).max(0.0);
+                                    if push > 0.0 {
+                                        f.space(push);
+                                    }
+                                    f.sized_label("Ctrl K", 11.0, theme::mono_muted(state.theme));
+                                });
+                            });
+                        });
+                    });
+                    f.horizontal(|f| {
+                        f.space(18.0);
+                        f.sized_label(
+                            "How Hermes works for you, across every agent. Settings for a single agent live on that\nagent's page.",
+                            13.5,
+                            muted,
+                        );
+                    });
+                });
+            });
+            f.space(30.0);
+
+            // Lavender Portal info banner matching Electron Settings (`y=179..297`, `Got it` + `Go to agent settings`).
+            let banner = RegionStyle::new()
+                .fill(palette.primary_soft)
+                .corner_radius(14.0)
+                .padding_xy(20.0, 21.0)
+                .full_width(true)
+                .min_height(74.0);
+            f.region(&banner, |f| {
+                f.horizontal(|f| {
+                    f.list(|f| {
+                        f.list(|f| {
+                            f.sized_label("These settings apply to every agent", 14.0, theme::strong());
+                            f.sized_label(
+                                "Each agent also has its own settings: its AI model, instructions,\ntools, and when it asks you first. Change those on the agent's\npage.",
+                                12.5,
+                                muted,
+                            );
+                        });
+                    });
+                    let gap = (f.available_width() - 190.0).max(8.0);
+                    f.space(gap);
+                    f.vertical(|f| {
+                        f.space(25.0);
+                        f.horizontal(|f| {
+                            f.sized_label("Got it", 12.5, theme::strong());
+                            f.space(8.0);
+                            let agent_btn = RegionStyle::new()
+                                .fill(palette.primary_soft)
+                                .border(if state.theme == ThemeChoice::Dark {
+                                    palette.border
+                                } else {
+                                    kernal_api::gfx::Color::rgb(0xb8, 0xb8, 0xc8)
+                                })
+                                .corner_radius(6.0)
+                                .padding_xy(10.0, 5.0);
+                            if f.clickable_region(&agent_btn, |f| {
+                                f.sized_label("Go to agent settings", 12.0, theme::strong());
+                            }) {
+                                ctx.emit(Action::Navigate { page: Page::Profiles });
+                            }
+                        });
+                    });
+                });
+            });
+            f.space(31.0);
+
+            // Section 1: Your account and data (`y=340`, card `y=389..593`).
+            f.horizontal(|f| {
+                f.space(18.0);
+                f.list(|f| {
+                    f.list(|f| {
+                        f.sized_label("Your account and data", 14.0, theme::strong());
+                        f.sized_label("Who is signed in, your plan, what you have used, and your past chats.", 13.0, muted);
+                    });
+                });
+            });
+            f.space(8.0);
+            let group_card = RegionStyle::new()
+                .fill(palette.card)
+                .corner_radius(12.0)
+                .padding_xy(18.0, 14.0)
+                .full_width(true);
+            f.region(&group_card, |f| {
+                settings_nav_row(f, state.theme, Icon::Users, "Account & Plan", "Your Nous account, plan and billing");
+                f.space(3.5);
+                f.divider_line(palette.border);
+                f.space(3.5);
+                settings_nav_row(f, state.theme, Icon::Link, "Usage", "How much AI you have used, by model and by agent");
+                f.space(3.5);
+                f.divider_line(palette.border);
+                f.space(3.5);
+                settings_nav_row(f, state.theme, Icon::Archive, "Chats & History", "Archiving old chats, and where new chats start");
+            });
+            f.space(35.0);
+
+            // Section 2: AI models (`y=637`, card `y=685..764`).
+            f.horizontal(|f| {
+                f.space(18.0);
+                f.list(|f| {
+                    f.list(|f| {
+                        f.sized_label("AI models", 14.0, theme::strong());
+                        f.sized_label("The accounts and keys this agent uses to reach AI models.", 13.0, muted);
+                    });
+                });
+            });
+            f.space(10.0);
+            card(f, state.theme, |f| {
+                let row = RegionStyle::new().full_width(true).padding_xy(2.0, 2.0);
+                if f.clickable_region(&row, |f| {
+                    settings_nav_row(f, state.theme, Icon::Bolt, "Providers & Keys", "Manage the accounts and API keys the active agent uses to access AI models.");
+                }) {
+                    ctx.emit(Action::Navigate { page: Page::Models });
+                }
+            });
+            f.space(22.0);
+
+            // Section 3: Appearance & live config controls (below the fold, scrollable for E2E & users).
+            f.sized_label("Look and feel", 14.0, theme::strong());
+            f.space(2.0);
+            f.sized_label("Theme and display preferences.", 12.5, muted);
+            f.space(10.0);
+            card(f, state.theme, |f| {
+                f.horizontal(|f| {
+                    for (choice, slug, label) in [
+                        (ThemeChoice::Light, "light", "Portal light"),
+                        (ThemeChoice::Dark, "dark", "Portal dark"),
+                    ] {
+                        let id = format!("settings.theme.{slug}");
+                        if ctx.track(f, id, |f| f.radio(state.theme == choice, label))
+                            && state.theme != choice
+                        {
+                            ctx.emit(Action::ToggleTheme);
+                        }
+                    }
+                });
+            });
+            f.space(16.0);
+
+            match (&page.config, &page.fields) {
+                (Remote::Failed(message), _) | (_, Remote::Failed(message)) => {
+                    f.status(message, TextRole::Danger)
+                }
+                (Remote::Ready(_), Remote::Ready(fields)) => sections(f, state, page, fields, ctx),
+                (Remote::Idle, _) => {
+                    f.styled_label("Connect to a gateway to edit its settings.", muted)
+                }
+                _ => f.status("Loading settings…", TextRole::Accent),
             }
-            (Remote::Ready(_), Remote::Ready(fields)) => sections(f, state, page, fields, ctx),
-            (Remote::Idle, _) => {
-                f.styled_label("Connect to a gateway to edit its settings.", muted)
+            f.space(16.0);
+            match &page.keys {
+                Remote::Ready(keys) => api_keys(f, state, page, keys, ctx),
+                Remote::Failed(message) => f.status(message, TextRole::Danger),
+                Remote::Loading => f.status("Loading API keys…", TextRole::Accent),
+                Remote::Idle => {}
             }
-            _ => f.status("Loading settings…", TextRole::Accent),
+            f.space(32.0);
+        });
+    });
+}
+
+fn settings_nav_row(
+    f: &mut Frame<'_>,
+    choice: ThemeChoice,
+    icon: Icon,
+    title: &str,
+    subtitle: &str,
+) {
+    let palette = theme::palette(choice);
+    f.horizontal_centered(34.0, |f| {
+        f.space(6.0);
+        f.icon_color(icon, 16.0, palette.muted);
+        f.space(4.0);
+        f.list(|f| {
+            f.list(|f| {
+                f.sized_label(title, 13.5, theme::strong());
+                f.sized_label(subtitle, 12.0, theme::muted(choice));
+            });
+        });
+        let gap = (f.available_width() - 12.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
         }
-        match &page.keys {
-            Remote::Ready(keys) => api_keys(f, state, page, keys, ctx),
-            Remote::Failed(message) => f.status(message, TextRole::Danger),
-            Remote::Loading => f.status("Loading API keys…", TextRole::Accent),
-            Remote::Idle => {}
-        }
+        f.icon_color(Icon::ChevronRight, 13.0, palette.muted);
     });
 }
 
 fn save_bar(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
     f.horizontal(|f| {
         let ready = page.dirty() && !page.saving && state.connection.is_ready();
+        let save_pill = RegionStyle::new()
+            .fill(palette.primary)
+            .corner_radius(6.0)
+            .padding_xy(14.0, 7.0);
         if ctx.track_if(f, ready, "settings.save", |f| {
             f.enabled(ready, |f| {
-                f.button_with("Save changes", ButtonKind::Primary)
+                f.clickable_region(&save_pill, |f| {
+                    f.sized_label("Save changes", 13.0, theme::on_primary());
+                })
             })
         }) {
             ctx.page_ui(PAGE, "save", json!(null));

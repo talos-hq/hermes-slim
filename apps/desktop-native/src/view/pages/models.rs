@@ -19,10 +19,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.models;
     let muted = theme::muted(state.theme);
     page_frame(f, state, ctx, |f, ctx| {
-        f.space(8.0);
-        f.heading("Models");
-        f.styled_label(&current_line(state, page), muted);
+        f.sized_label("Models", 34.0, theme::display(state.theme));
         f.space(4.0);
+        f.styled_label(&current_line(state, page), muted);
+        f.space(14.0);
         f.horizontal(|f| {
             let mut filter = page.filter.clone();
             if ctx.track(f, "models.filter", |f| {

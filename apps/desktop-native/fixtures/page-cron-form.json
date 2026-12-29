@@ -1,6 +1,6 @@
 {
   "now": 1798160000.0,
-  "theme": "dark",
+  "theme": "light",
   "profile": "",
   "connection": {
     "state": "ready"
@@ -271,7 +271,7 @@
             "messages": 2,
             "model": "mock-model",
             "started_at": 1798165273.214906,
-            "title": "Morning brief · Dec 24 18:21"
+            "title": "Morning brief \u00b7 Dec 24 18:21"
           }
         ]
       },

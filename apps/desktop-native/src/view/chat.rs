@@ -1,27 +1,66 @@
-//! The chat page: top bar, transcript (or landing / boot screen), prompt cards, composer.
-//!
-//! The strip under the transcript (connection status, notice, prompt cards, composer) is
-//! a pane as tall as its content; the transcript is a scroll region that fills the rest
-//! and follows its tail until the user scrolls up.
+//! Portal chat stage:
+//! - 48px top tab bar (`Untitled chat` or active session title tab pill + right view icons)
+//! - Landing: vertically centred hero (`Welcome to Hermes Agent` + subtitle + floating
+//!   spectrum-edge composer pill directly underneath — NOT pinned to bottom!)
+//! - Conversation: centered transcript reading column + bottom-docked composer pill.
 
 use super::{boot, composer, nav, prompts, transcript, ViewCtx};
 use crate::model::{Action, AppState, Connection};
 use crate::theme;
-use kernal_api::gfx::{Edge, Frame, PaneOptions, ScrollOptions, TextRole, TextStyle};
+use kernal_api::gfx::{Edge, Frame, PaneOptions, ScrollOptions, TextRole};
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    nav::topbar(f, state, ctx);
+    let palette = theme::palette(state.theme);
+
+    // 48px top tab strip inside the chat stage.
+    nav::chat_tabbar(f, state, ctx);
+
     let jump = state.scroll_epoch != ctx.seen_scroll_epoch;
     if jump {
-        // A new session or a sent prompt: typing continues in the composer.
         ctx.refocus_composer();
     }
     ctx.seen_scroll_epoch = state.scroll_epoch;
-    f.pane(&PaneOptions::fit("chat.bottom", Edge::Bottom), |f| {
-        f.space(theme::SPACING);
-        bottom(f, state, ctx);
-    });
+
     let booting = !state.connection.is_ready() && state.active.is_none();
+    let is_landing = !booting && state.active.is_none();
+
+    if is_landing {
+        // Landing: hero sits at exact Electron y=323..362 (`x=588..1224`, 638px col)
+        // with the 56px floating composer pill directly beneath it (y=412..468).
+        let height = f.available_height();
+        let top_pad = (height * 0.35 - 2.0).clamp(40.0, 253.0);
+        f.space(top_pad);
+        f.centered_column(638.0, 20.0, |f| {
+            f.sized_label("Welcome to Hermes Agent", 39.0, theme::display(state.theme));
+            f.sized_label(
+                "What would you like your agent to work on?",
+                13.5,
+                theme::muted(state.theme),
+            );
+            f.space(10.0);
+            super::widgets::notice(f, state, ctx);
+            composer::render(f, state, ctx);
+        });
+        return;
+    }
+
+    // Conversation or booting: composer docked cleanly at the bottom of the stage (y=692..748).
+    let stage_fill = if state.theme == crate::model::ThemeChoice::Light {
+        kernal_api::gfx::Color::rgb(0xf4, 0xf4, 0xf4)
+    } else {
+        palette.background
+    };
+    f.pane(
+        &PaneOptions::fit("chat.bottom", Edge::Bottom)
+            .fill(stage_fill)
+            .padding(10.0),
+        |f| {
+            f.centered_column(708.0, 2.0, |f| {
+                bottom(f, state, ctx);
+            });
+        },
+    );
+
     let view = ScrollOptions::fill("transcript")
         .stick_to_bottom(true)
         .scroll_to_bottom(jump);
@@ -30,12 +69,12 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         if booting {
             boot::render(f, state, ctx, height);
         } else if let Some(session) = &state.active {
-            transcript::render(f, state, session, ctx);
-        } else {
-            landing(f, state, height);
+            f.space(6.0);
+            f.centered_column(634.0, 20.0, |f| {
+                transcript::render(f, state, session, ctx);
+            });
         }
     });
-    // Scrolling back down to the end re-arms following (wheel-up releases it, in app.rs).
     if scrolled.at_bottom && !state.follow_tail && !jump {
         ctx.emit(Action::JumpToLatest);
     }
@@ -55,26 +94,4 @@ fn bottom(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         prompts::render(f, state, session, ctx);
     }
     composer::render(f, state, ctx);
-}
-
-fn centered(f: &mut Frame<'_>, text: &str, size: f32, style: TextStyle) {
-    f.horizontal(|f| {
-        let pad = (f.available_width() - f.text_width(text, size)) / 2.0 - 8.0;
-        if pad > 0.0 {
-            f.space(pad);
-        }
-        f.sized_label(text, size, style);
-    });
-}
-
-fn landing(f: &mut Frame<'_>, state: &AppState, height: f32) {
-    f.space((height * 0.36).max(0.0));
-    centered(f, "HERMES AGENT", 30.0, theme::strong());
-    f.space(4.0);
-    centered(
-        f,
-        "Ask a question, paste an error, or point me at a repo. I can read code, run tools, and help you ship.",
-        theme::TEXT_SIZE,
-        theme::muted(state.theme),
-    );
 }

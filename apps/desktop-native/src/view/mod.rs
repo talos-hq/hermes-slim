@@ -158,22 +158,6 @@ impl ViewCtx {
         tracked.inner
     }
 
-    /// `scroll` over uniform rows (`Frame::scroll_rows`).
-    pub fn scroll_rows(
-        &mut self,
-        f: &mut Frame<'_>,
-        options: &ScrollOptions<'_>,
-        row_height: f32,
-        rows: usize,
-        mut row: impl FnMut(&mut Frame<'_>, &mut ViewCtx, usize),
-    ) -> Scrolled<()> {
-        let first = self.order.len();
-        let tracked =
-            f.tracked(|f| f.scroll_rows(options, row_height, rows, |f, index| row(f, self, index)));
-        self.clip(first, tracked.rect);
-        tracked.inner
-    }
-
     /// Record hits collected while a region was drawn, cut to its viewport `view`.
     pub fn hits_in(&mut self, view: Rect, hits: Vec<(String, Rect)>) {
         let first = self.order.len();

@@ -6,15 +6,17 @@
 //! grant may use, so another profile is opened with its launch command, which the
 //! action row copies.
 
-use super::kit::{facts, flash, header, state_card, Cursor, BUTTON_ROW_H};
+use super::kit::{facts, flash, state_card, Cursor, BUTTON_ROW_H};
 use super::page_frame;
 use crate::model::pages::profiles::{launch_command, Form, Profile, State};
 use crate::model::pages::Remote;
-use crate::model::{AppState, Page};
+use crate::model::{Action, AppState, Page};
 use crate::theme;
 use crate::view::widgets::{fit, section};
 use crate::view::ViewCtx;
-use kernal_api::gfx::{ButtonKind, Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
+use kernal_api::gfx::{
+    ButtonKind, Column, ColumnAlign, Frame, Icon, RegionStyle, ScrollOptions, TextRole, TextStyle,
+};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Profiles;
@@ -27,31 +29,76 @@ const FORM_FIELD_W: f32 = 290.0;
 const SOUL_ROWS: usize = 14;
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.profiles;
+    let palette = theme::palette(state.theme);
     page_frame(f, state, ctx, |f, ctx| {
-        let mut at = header(
-            f,
-            state.theme,
-            "Profiles",
-            "Separate homes for settings, memory, skills and sessions. A window serves one profile.",
-        );
         let profiles = page.profiles.ready().map_or(&[][..], Vec::as_slice);
-        let reserved = BUTTON_ROW_H
-            + if page.flash.is_some() {
-                BUTTON_ROW_H
-            } else {
-                0.0
-            };
-        // One grid row is the column header.
-        let fit_rows = at.rows_that_fit(reserved).saturating_sub(1).max(3);
-        let offset = page.offset.min(profiles.len().saturating_sub(1));
-        toolbar(
-            f,
-            state,
-            page,
-            ctx,
-            &mut at,
-            (offset, fit_rows, profiles.len()),
-        );
+        // Portal Agents header row: 38px Oswald `Agents` (`x=248`) + 3 right buttons (`x=722..1225`).
+        f.list(|f| {
+            f.list(|f| {
+                f.horizontal(|f| {
+                    f.space(22.0);
+                    f.sized_label("Agents", 38.0, theme::display(state.theme));
+                    let gap = (f.available_width() - 520.0).max(8.0);
+                    f.space(gap);
+                    f.vertical(|f| {
+                        f.space(10.0);
+                        f.horizontal(|f| {
+                            let pill = |w: f32| {
+                                RegionStyle::new()
+                                    .fill(palette.pill)
+                                    .border(theme::control_border(state.theme))
+                                    .corner_radius(6.0)
+                                    .padding_xy(12.0, 7.0)
+                                    .width(w)
+                            };
+                            if f.clickable_region(&pill(110.0), |f| {
+                                f.horizontal(|f| {
+                                    f.icon_color(Icon::Folder, 13.0, palette.foreground);
+                                    f.sized_label("Add section", 12.5, theme::strong());
+                                });
+                            }) {
+                                ctx.page_ui(PAGE, "refresh", Value::Null);
+                            }
+                            f.space(4.0);
+                            f.region(&pill(183.0), |f| {
+                                f.horizontal(|f| {
+                                    f.sized_label("↓", 13.0, theme::strong());
+                                    f.sized_label("Import agent from file…", 12.5, theme::strong());
+                                });
+                            });
+                            f.space(4.0);
+                            let can_new = !page.form.open;
+                            if ctx.track_if(f, can_new, "profiles.action.new", |f| {
+                                f.enabled(can_new, |f| {
+                                    f.clickable_region(&pill(116.0), |f| {
+                                        f.horizontal(|f| {
+                                            f.icon_color(Icon::Plus, 13.0, palette.foreground);
+                                            f.sized_label("Create agent", 12.5, theme::strong());
+                                        });
+                                    })
+                                })
+                            }) {
+                                ctx.page_ui(PAGE, "new", Value::Null);
+                            }
+                        });
+                    });
+                });
+                f.horizontal(|f| {
+                    f.space(22.0);
+                    f.sized_label(
+                        "Every agent on this device and the machines you connect. Open one to see and change its settings.",
+                        13.5,
+                        theme::muted(state.theme),
+                    );
+                });
+            });
+        });
+        f.space(18.0);
+
+        let mut at = Cursor {
+            y: 0.0,
+            bottom: f.available_height() - theme::SPACING,
+        };
         flash(f, ctx, PAGE, page.flash.as_ref(), &mut at);
         if page.unavailable {
             state_card(
@@ -73,16 +120,128 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             Remote::Failed(message) => {
                 state_card(f, state.theme, "Could not load the profiles", message);
             }
-            Remote::Ready(_) if profiles.is_empty() && page.form.open => {
+            Remote::Ready(_) if page.form.open => {
                 side(f, state, page, ctx, &at);
             }
             Remote::Ready(_) if profiles.is_empty() => state_card(
                 f,
                 state.theme,
-                "No profiles",
-                "The gateway listed no profiles. Use New profile to create one.",
+                "No agents",
+                "No agents listed yet. Use Create agent to add one.",
             ),
+            Remote::Ready(_)
+                if profiles.len() == 1
+                    && page.selected.as_deref() == Some(profiles[0].name.as_str())
+                    && page.draft.is_none() =>
+            {
+                // Exact Electron Portal single-agent resting view (`Your agents` card + `All agents` card).
+                let p = &profiles[0];
+                f.horizontal(|f| {
+                    f.space(22.0);
+                    f.sized_label("Your agents", 14.0, theme::strong());
+                    let gap = (f.available_width() - 28.0).max(0.0);
+                    if gap > 0.0 {
+                        f.space(gap);
+                    }
+                    f.sized_label("1", 12.0, theme::mono_muted(state.theme));
+                });
+                f.space(6.0);
+                let agent_card = RegionStyle::new()
+                    .fill(palette.card)
+                    .corner_radius(12.0)
+                    .padding_xy(20.0, 16.0)
+                    .full_width(true)
+                    .min_height(54.0);
+                f.region(&agent_card, |f| {
+                    let row_style = RegionStyle::new().full_width(true).padding_xy(4.0, 4.0);
+                    let id = format!("profiles.row.{}", p.name);
+                    let display_name = if p.name == "default" {
+                        "Hermes"
+                    } else {
+                        p.name.as_str()
+                    };
+                    if ctx.track(f, id, |f| {
+                        f.clickable_region(&row_style, |f| {
+                            f.horizontal_centered(38.0, |f| {
+                                crate::view::widgets::hermes_avatar(f, 36.0);
+                                f.space(2.0);
+                                f.list(|f| {
+                                    f.list(|f| {
+                                        f.sized_label(display_name, 14.0, theme::strong());
+                                        f.sized_label(
+                                            "Default · This device",
+                                            12.0,
+                                            theme::muted(state.theme),
+                                        );
+                                    });
+                                });
+                                let gap = (f.available_width() - 546.0).max(16.0);
+                                f.space(gap);
+                                f.icon_color(Icon::ChevronRight, 13.0, palette.muted);
+                            });
+                        })
+                    }) {
+                        ctx.page_ui(PAGE, "select", json!(p.name));
+                    }
+                });
+                f.space(26.0);
+                f.horizontal(|f| {
+                    f.space(22.0);
+                    f.sized_label("All agents", 14.0, theme::strong());
+                });
+                f.space(6.0);
+                let shared_card = RegionStyle::new()
+                    .fill(palette.card)
+                    .corner_radius(12.0)
+                    .padding_xy(20.0, 14.0)
+                    .full_width(true)
+                    .min_height(46.0);
+                f.region(&shared_card, |f| {
+                    f.horizontal_centered(36.0, |f| {
+                        f.list(|f| {
+                            f.list(|f| {
+                                f.sized_label("AI accounts & keys", 14.0, theme::strong());
+                                f.sized_label(
+                                    "Shared by all your agents. Managed in Settings.",
+                                    12.5,
+                                    theme::muted(state.theme),
+                                );
+                            });
+                        });
+                        let gap = (f.available_width() - 120.0).max(8.0);
+                        f.space(gap);
+                        let link_style = RegionStyle::new().corner_radius(4.0).padding_xy(6.0, 6.0);
+                        if f.clickable_region(&link_style, |f| {
+                            f.sized_label(
+                                "Open in Settings",
+                                13.0,
+                                theme::accent_strong(state.theme),
+                            );
+                        }) {
+                            ctx.emit(Action::Navigate {
+                                page: Page::Settings,
+                            });
+                        }
+                    });
+                });
+            }
             Remote::Ready(_) => {
+                let reserved = BUTTON_ROW_H
+                    + if page.flash.is_some() {
+                        BUTTON_ROW_H
+                    } else {
+                        0.0
+                    };
+                let fit_rows = at.rows_that_fit(reserved).saturating_sub(1).max(3);
+                let offset = page.offset.min(profiles.len().saturating_sub(1));
+                toolbar(
+                    f,
+                    state,
+                    page,
+                    ctx,
+                    &mut at,
+                    (offset, fit_rows, profiles.len()),
+                );
                 let shown = &profiles[offset..(offset + fit_rows).min(profiles.len())];
                 f.horizontal(|f| {
                     list(f, state, page, ctx, shown);
@@ -231,7 +390,7 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
             f.styled_label("Pick a profile.", theme::muted(state.theme));
         }
     });
-    let height = (at.rest() - BUTTON_ROW_H).max(40.0);
+    let height = (at.rest() - BUTTON_ROW_H).max(420.0);
     let view = ScrollOptions::new("profiles.side", height);
     ctx.scroll(f, &view, |f, ctx| {
         if page.form.open {

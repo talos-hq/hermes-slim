@@ -178,13 +178,11 @@ fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out
         }
         "dismiss" => state.flash = None,
         "scroll" => state.offset = value.as_u64().map_or(0, |n| n as usize),
-        "select" => {
-            if state.selected.as_deref() != Some(text) {
-                state.selected = Some(text.to_string());
-                state.confirm_delete = None;
-                state.runs = Remote::Loading;
-                load_runs(state, out);
-            }
+        "select" if state.selected.as_deref() != Some(text) => {
+            state.selected = Some(text.to_string());
+            state.confirm_delete = None;
+            state.runs = Remote::Loading;
+            load_runs(state, out);
         }
         "new" => {
             state.form = Form {

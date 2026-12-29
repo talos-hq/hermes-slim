@@ -1,6 +1,6 @@
 {
   "now": 1798160000.0,
-  "theme": "dark",
+  "theme": "light",
   "profile": "",
   "connection": {
     "state": "ready"
@@ -271,7 +271,7 @@
             "messages": 2,
             "model": "mock-model",
             "started_at": 1798154600.0,
-            "title": "Morning brief · Dec 24 18:21"
+            "title": "Morning brief \u00b7 Dec 24 18:21"
           },
           {
             "active": false,
@@ -281,7 +281,7 @@
             "messages": 6,
             "model": "mock-model",
             "started_at": 1798072400.0,
-            "title": "Morning brief · Dec 23 09:00"
+            "title": "Morning brief \u00b7 Dec 23 09:00"
           },
           {
             "active": false,
@@ -291,7 +291,7 @@
             "messages": 9,
             "model": "mock-model",
             "started_at": 1797986000.0,
-            "title": "Morning brief · Dec 22 09:00"
+            "title": "Morning brief \u00b7 Dec 22 09:00"
           }
         ]
       },

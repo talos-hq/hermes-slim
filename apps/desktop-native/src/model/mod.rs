@@ -28,8 +28,8 @@ pub enum Page {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ThemeChoice {
-    #[default]
     Dark,
+    #[default]
     Light,
 }
 
@@ -276,7 +276,7 @@ impl Default for AppState {
         Self {
             pages: pages::PagesState::default(),
             now: 0.0,
-            theme: ThemeChoice::Dark,
+            theme: ThemeChoice::Light,
             profile: String::new(),
             connection: Connection::Offline,
             backend: Backend::default(),

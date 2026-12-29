@@ -1,101 +1,239 @@
-//! Sidebar: brand, New session, page rows, session search and the session list.
+//! Docked 340px Portal Chats panel (rendered only on `Page::Chat`).
 //!
-//! The pane is drawn by the shell; the session list is a `scroll_rows` region that fills
-//! what the fixed rows above it leave, so it scrolls by itself and only the rows in view
-//! are laid out.
+//! Matches `apps/desktop/src/app/redesign/tokens/sidebar.css`:
+//! - `Chats` 32px Oswald display title + Filter & Search icon buttons
+//! - `New chat` 40px soft-pill button with `CTRL` `N` monospace keycaps
+//! - `Agents ⌄` header with lavender count badge
+//! - `• This device / Connected` machine card + blue-bordered `Hermes` agent card
+//! - Rounded session rows (`Untitled chat` when on landing, or visible sessions)
 
-use super::pages::{Placement, PAGES};
-use super::widgets::{accent_section, age, fit, input, section};
+use super::widgets::{age, fit, input};
 use super::{FocusOwner, ViewCtx};
 use crate::model::{Action, AppState, Page, SessionRow};
 use crate::theme;
-use kernal_api::gfx::{Frame, ScrollOptions};
+use kernal_api::gfx::{Frame, Icon, RegionStyle, ScrollOptions, TextStyle};
 
-/// Height of one row of the session list (a selectable row at the body size).
-const ROW_H: f32 = 20.0;
-
-enum Line<'a> {
-    Header(&'static str),
-    Session(&'a SessionRow),
-}
-
-fn lines<'a>(state: &'a AppState) -> Vec<Line<'a>> {
-    let mut out = Vec::new();
-    let mut group = "";
-    for row in state.visible_sessions() {
-        let name = group_of(state.now, row);
-        if name != group {
-            out.push(Line::Header(name));
-            group = name;
-        }
-        out.push(Line::Session(row));
-    }
-    out
-}
+const ROW_H: f32 = 40.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
+
+    // Header: `Chats` 30px display title (y≈34) + compact square Filter / Search icon buttons.
+    f.space(4.0);
     f.horizontal(|f| {
-        f.sized_label("HERMES", 14.0, theme::strong());
-        if !state.profile.is_empty() {
-            f.styled_label(&state.profile, theme::muted(state.theme));
+        f.space(4.0);
+        f.sized_label("Chats", 30.0, theme::display(state.theme));
+        let gap = (f.available_width() - 68.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
         }
+        let icon_btn = RegionStyle::new()
+            .fill(palette.pill)
+            .corner_radius(6.0)
+            .padding_xy(7.0, 6.0);
+        f.vertical(|f| {
+            f.space(6.0);
+            f.horizontal(|f| {
+                f.region(&icon_btn, |f| {
+                    f.icon_color(Icon::Filter, 15.0, palette.muted);
+                });
+                f.space(4.0);
+                let search_clicked = ctx.track(f, "sidebar.search.toggle", |f| {
+                    f.clickable_region(&icon_btn, |f| {
+                        f.icon_color(Icon::Search, 15.0, palette.muted);
+                    })
+                });
+                if search_clicked {
+                    if state.search_open {
+                        ctx.emit(Action::CloseSearch);
+                    } else {
+                        ctx.emit(Action::OpenSearch);
+                    }
+                }
+            });
+        });
     });
-    f.space(2.0);
-    let landing = state.page == Page::Chat && state.active.is_none();
-    if ctx.track(f, "sidebar.new_session", |f| {
-        f.selectable_row("+  New session", landing)
-    }) {
+
+    f.space(13.0);
+
+    // `New chat` 40px pill button (y=97..137) with right-aligned `CTRL` `N` keycaps.
+    let new_chat_style = RegionStyle::new()
+        .fill(palette.pill)
+        .corner_radius(6.0)
+        .padding_xy(12.0, 9.0)
+        .full_width(true)
+        .min_height(20.0);
+    let new_clicked = ctx.track(f, "sidebar.new_session", |f| {
+        f.clickable_region(&new_chat_style, |f| {
+            f.horizontal(|f| {
+                f.icon_color(Icon::Chat, 15.0, palette.foreground);
+                f.space(4.0);
+                f.sized_label(
+                    "New chat",
+                    13.5,
+                    TextStyle {
+                        color: Some(palette.foreground),
+                        strong: true,
+                        ..Default::default()
+                    },
+                );
+                let gap = (f.available_width() - 66.0).max(0.0);
+                if gap > 0.0 {
+                    f.space(gap);
+                }
+                let keycap = RegionStyle::new()
+                    .fill(palette.nav_active)
+                    .corner_radius(3.0)
+                    .padding_xy(5.0, 2.0);
+                f.region(&keycap, |f| {
+                    f.sized_label("CTRL", 10.5, theme::mono_muted(state.theme));
+                });
+                f.space(3.0);
+                f.region(&keycap, |f| {
+                    f.sized_label("N", 10.5, theme::mono_muted(state.theme));
+                });
+            });
+        })
+    });
+    if new_clicked {
         ctx.emit(Action::NewSession);
     }
-    for def in PAGES
-        .iter()
-        .filter(|def| def.placement == Placement::Sidebar)
-    {
-        let id = format!("nav.{}", super::pages::slug(def.page));
-        if ctx.track(f, id, |f| {
-            f.selectable_row(def.label, state.page == def.page)
-        }) {
-            ctx.emit(Action::Navigate { page: def.page });
-        }
+
+    // Inline search field when search is active (keeps `sidebar.search` reachable).
+    if state.search_open || !state.session_filter.is_empty() {
+        f.space(8.0);
+        search_field(f, state, ctx);
     }
-    f.space(2.0);
-    search(f, state, ctx);
-    let all = lines(state);
-    if all.is_empty() {
-        let text = match (
-            state.sessions_loaded,
-            state.session_filter.trim().is_empty(),
-        ) {
-            (false, _) => "",
-            (true, true) => "No sessions yet.",
-            (true, false) => "No sessions match.",
-        };
-        section(f, state.theme, "SESSIONS");
-        if !text.is_empty() {
-            f.styled_label(text, theme::muted(state.theme));
+
+    f.space(17.0);
+
+    // `Agents ⌄` section header (y=161) + lavender count pill `1` + new chat icon.
+    f.horizontal(|f| {
+        f.space(4.0);
+        f.sized_label("Agents", 12.5, theme::muted(state.theme));
+        f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+        let gap = (f.available_width() - 48.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
         }
-        return;
-    }
-    let view = ScrollOptions::fill("sessions");
-    ctx.scroll_rows(f, &view, ROW_H, all.len(), |f, ctx, index| {
-        match &all[index] {
-            Line::Header(name) => {
-                // Sit the smaller text on the row's lower half, like the rows' baseline.
-                f.space(4.0);
-                if matches!(*name, "PINNED" | "SESSIONS") {
-                    accent_section(f, state.theme, name);
-                } else {
-                    section(f, state.theme, name);
-                }
+        let badge = RegionStyle::new()
+            .fill(palette.primary_soft)
+            .corner_radius(10.0)
+            .padding_xy(7.0, 2.0);
+        f.region(&badge, |f| {
+            f.sized_label("1", 11.5, theme::accent_strong(state.theme));
+        });
+        f.space(4.0);
+        f.icon_color(Icon::Chat, 14.0, palette.muted);
+    });
+
+    f.space(7.0);
+
+    // Machine group + Agent card container (`• This device` / `Connected` / `Hermes`).
+    let visible = state.visible_sessions();
+    let count_label = match visible.len() {
+        0 => "No chats yet".to_string(),
+        1 => "1 chat".to_string(),
+        n => format!("{n} chats"),
+    };
+    let machine_fill = if state.theme == crate::model::ThemeChoice::Light {
+        kernal_api::gfx::Color::rgb(0xf8, 0xf8, 0xf9)
+    } else {
+        palette.pill
+    };
+    let machine_card = RegionStyle::new()
+        .fill(machine_fill)
+        .corner_radius(12.0)
+        .padding_xy(8.0, 6.0)
+        .full_width(true);
+    f.region(&machine_card, |f| {
+        f.horizontal(|f| {
+            f.space(4.0);
+            f.sized_label("•", 14.0, theme::success_text(state.theme));
+            f.sized_label("This device", 12.5, theme::strong());
+            let gap = (f.available_width() - 102.0).max(0.0);
+            if gap > 0.0 {
+                f.space(gap);
             }
-            Line::Session(row) => session(f, state, ctx, row),
+            f.sized_label("Connected", 12.0, theme::success_text(state.theme));
+            f.space(4.0);
+            f.icon_color(Icon::Plus, 12.0, palette.muted);
+            f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+        });
+        f.space(4.0);
+
+        // Active Agent card with 1px royal-blue accent outline & soft lavender diagonal wash matching Electron.
+        let agent_card_light = RegionStyle::new()
+            .border(palette.primary)
+            .border_width(1.0)
+            .corner_radius(9.0)
+            .padding_xy(10.0, 10.5)
+            .full_width(true)
+            .min_height(36.0);
+        let agent_card_dark = agent_card_light.fill(palette.surface);
+        let render_agent_body = |f: &mut Frame<'_>| {
+            f.horizontal_centered(34.0, |f| {
+                super::widgets::hermes_avatar(f, 32.0);
+                f.list(|f| {
+                    f.list(|f| {
+                        let name = if state.profile.is_empty() || state.profile == "default" {
+                            "Hermes"
+                        } else {
+                            state.profile.as_str()
+                        };
+                        f.sized_label(name, 13.5, theme::strong());
+                        f.sized_label(&count_label, 11.5, theme::muted(state.theme));
+                    });
+                });
+                let gap = (f.available_width() - 16.0).max(0.0);
+                if gap > 0.0 {
+                    f.space(gap);
+                }
+                f.icon_color(Icon::ChevronDown, 13.0, palette.muted);
+            });
+        };
+        if state.theme == crate::model::ThemeChoice::Light {
+            let (bg_size, bg_rgba) = super::widgets::agent_card_bg_data();
+            f.image_region(
+                "portal.agent.card.bg",
+                bg_size,
+                bg_rgba,
+                &agent_card_light,
+                render_agent_body,
+            );
+        } else {
+            f.region(&agent_card_dark, render_agent_body);
+        }
+
+        // Session list rows (or `Untitled chat` active pill on landing).
+        if visible.is_empty() && state.active.is_none() {
+            let untitled = RegionStyle::new()
+                .fill(palette.nav_active)
+                .corner_radius(6.0)
+                .padding_xy(12.0, 9.0)
+                .full_width(true);
+            f.region(&untitled, |f| {
+                f.sized_label("Untitled chat", 13.0, theme::strong());
+            });
+        } else if !visible.is_empty() {
+            // Keep the machine card tightly sized to the visible sessions (matching Electron's
+            // white dock floor below the active machine group instead of filling to y=760!).
+            let list_h = if visible.len() <= 1 {
+                ROW_H
+            } else {
+                (visible.len() as f32 * 48.0).clamp(ROW_H, 420.0)
+            };
+            let view = ScrollOptions::new("sessions", list_h);
+            ctx.scroll(f, &view, |f, ctx| {
+                for row in &visible {
+                    session_row(f, state, ctx, row);
+                }
+            });
         }
     });
 }
 
-/// The search field is an input from the start: clicking it opens the search (and gives
-/// it the keyboard), Clear closes it.
-fn search(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+fn search_field(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     if state.search_open {
         ctx.focus_open(FocusOwner::Search);
     } else {
@@ -104,7 +242,7 @@ fn search(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let mut text = state.session_filter.clone();
     ctx.focus_field(f, FocusOwner::Search);
     let edited = ctx.track(f, "sidebar.search", |f| {
-        input(f, state.theme, &mut text, "Search sessions…")
+        input(f, state.theme, &mut text, "Search chats…")
     });
     if edited {
         if !state.search_open {
@@ -113,6 +251,7 @@ fn search(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         ctx.emit(Action::FilterEdited { text });
     }
     if state.search_open
+        && !state.session_filter.is_empty()
         && ctx.track(f, "sidebar.search.clear", |f| {
             f.selectable_row("Clear search", false)
         })
@@ -121,44 +260,57 @@ fn search(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     }
 }
 
-fn session(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &SessionRow) {
-    let width = f.available_width();
+fn session_row(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &SessionRow) {
+    let palette = theme::palette(state.theme);
+    let selected = state.page == Page::Chat && state.active_id() == Some(row.session_id.as_str());
+    let mut style = RegionStyle::new()
+        .corner_radius(6.0)
+        .padding_xy(12.0, 8.0)
+        .full_width(true)
+        .min_height(20.0);
+    if selected {
+        let sel_fill = if state.theme == crate::model::ThemeChoice::Light {
+            kernal_api::gfx::Color::rgb(0xec, 0xec, 0xee)
+        } else {
+            palette.nav_active
+        };
+        style = style.fill(sel_fill);
+    }
     let stamp = age(state.now, row.last_active_at);
     let marker = if row.running { "• " } else { "" };
-    let size = theme::TEXT_SIZE;
-    let reserved = f.text_width(&stamp, size) + f.text_width(marker, size) + 24.0;
-    let label = fit(f, row.label(), size, width - reserved);
-    // The row is one widget, so the age is pushed to the right edge with spaces (the
-    // facade has no per-row trailing column).
-    let gap = width - 12.0 - f.text_width(&format!("{marker}{label}{stamp}"), size);
-    let pad = (gap / f.text_width(" ", size).max(1.0)).floor().max(2.0) as usize;
-    let tail = if stamp.is_empty() {
-        String::new()
-    } else {
-        format!("{}{stamp}", " ".repeat(pad))
-    };
-    let selected = state.page == Page::Chat && state.active_id() == Some(row.session_id.as_str());
     let id = format!("sidebar.session.{}", row.session_id);
-    if ctx.track(f, id, |f| {
-        f.selectable_row(&format!("{marker}{label}{tail}"), selected)
-    }) {
+    let clicked = ctx.track(f, id, |f| {
+        f.clickable_region(&style, |f| {
+            f.horizontal(|f| {
+                let stamp_w = if stamp.is_empty() {
+                    0.0
+                } else {
+                    f.text_width(&stamp, 11.5) + 12.0
+                };
+                let max_label_w = (f.available_width() - stamp_w - 8.0).max(40.0);
+                let title = fit(f, &format!("{marker}{}", row.label()), 13.0, max_label_w);
+                let ts = if selected {
+                    theme::strong()
+                } else {
+                    TextStyle {
+                        color: Some(palette.foreground),
+                        ..Default::default()
+                    }
+                };
+                f.sized_label(&title, 13.0, ts);
+                if !stamp.is_empty() {
+                    let gap = (f.available_width() - f.text_width(&stamp, 11.5) - 2.0).max(0.0);
+                    if gap > 0.0 {
+                        f.space(gap);
+                    }
+                    f.sized_label(&stamp, 11.5, theme::muted(state.theme));
+                }
+            });
+        })
+    });
+    if clicked {
         ctx.emit(Action::SelectSession {
             session_id: row.session_id.clone(),
         });
-    }
-}
-
-fn group_of(now: f64, row: &SessionRow) -> &'static str {
-    if row.pinned {
-        return "PINNED";
-    }
-    if now <= 0.0 || row.last_active_at <= 0.0 {
-        return "SESSIONS";
-    }
-    match (now - row.last_active_at).max(0.0) as u64 / 3600 {
-        0..=23 => "TODAY",
-        24..=47 => "YESTERDAY",
-        48..=167 => "EARLIER THIS WEEK",
-        _ => "OLDER",
     }
 }

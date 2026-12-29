@@ -14,7 +14,9 @@ use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, danger_button, fit, section};
 use crate::view::ViewCtx;
-use kernal_api::gfx::{ButtonKind, Column, ColumnAlign, Frame, ScrollOptions, TextRole};
+use kernal_api::gfx::{
+    ButtonKind, Column, ColumnAlign, Frame, RegionStyle, ScrollOptions, TextRole,
+};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Cron;
@@ -28,20 +30,73 @@ const FORM_FIELD_W: f32 = 290.0;
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.cron;
     page_frame(f, state, ctx, |f, ctx| {
+        let jobs = page.jobs.ready().map_or(&[][..], Vec::as_slice);
+        let empty_rest = matches!(&page.jobs, Remote::Ready(_))
+            && jobs.is_empty()
+            && !page.form.open
+            && !page.unavailable;
+        if empty_rest {
+            // Exact Electron Portal empty Routines screen (`H1 x=249, y=70`, card `y=122..286`, `x=224..1249`).
+            let palette = theme::palette(state.theme);
+            f.horizontal(|f| {
+                f.space(22.0);
+                f.sized_label("Routines", 38.0, theme::display(state.theme));
+            });
+            f.space(9.0);
+            let empty_card = RegionStyle::new()
+                .fill(palette.card)
+                .corner_radius(12.0)
+                .padding_xy(20.0, 11.0)
+                .full_width(true)
+                .min_height(114.0);
+            f.region(&empty_card, |f| {
+                f.centered_column(480.0, 12.0, |f| {
+                    center_line(f, "No routines yet", 14.5, theme::strong());
+                    f.space(2.0);
+                    center_line(
+                        f,
+                        "Let an agent do something on its own at the times you choose, and",
+                        14.0,
+                        theme::muted(state.theme),
+                    );
+                    center_line(f, "send you the results.", 14.0, theme::muted(state.theme));
+                    f.space(8.0);
+                    f.horizontal(|f| {
+                        let pad = ((f.available_width() - 122.0) * 0.5).max(0.0);
+                        if pad > 0.0 {
+                            f.space(pad);
+                        }
+                        let ready = page.profile.is_some();
+                        let cta = RegionStyle::new()
+                            .fill(palette.primary)
+                            .corner_radius(6.0)
+                            .padding_xy(14.0, 8.0);
+                        if ctx.track_if(f, ready, "cron.action.new", |f| {
+                            f.enabled(ready, |f| {
+                                f.clickable_region(&cta, |f| {
+                                    f.sized_label("+  New routine", 13.0, theme::on_primary());
+                                })
+                            })
+                        }) {
+                            ctx.page_ui(PAGE, "new", Value::Null);
+                        }
+                    });
+                });
+            });
+            return;
+        }
         let mut at = header(
             f,
             state.theme,
-            "Scheduled jobs",
-            "Prompts the agent runs on a schedule, in this window's profile.",
+            "Routines",
+            "Let an agent do something on its own at the times you choose, and send you the results.",
         );
-        let jobs = page.jobs.ready().map_or(&[][..], Vec::as_slice);
         let reserved = BUTTON_ROW_H
             + if page.flash.is_some() {
                 BUTTON_ROW_H
             } else {
                 0.0
             };
-        // One grid row is the column header.
         let fit_rows = at.rows_that_fit(reserved).saturating_sub(1).max(3);
         let offset = page.offset.min(jobs.len().saturating_sub(1));
         toolbar(f, state, page, ctx, &mut at, (offset, fit_rows, jobs.len()));
@@ -69,12 +124,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             Remote::Ready(_) if jobs.is_empty() && page.form.open => {
                 side(f, state, page, ctx, &at);
             }
-            Remote::Ready(_) if jobs.is_empty() => state_card(
-                f,
-                state.theme,
-                "No scheduled jobs",
-                "Use New job to have the agent run a prompt on a schedule, such as a morning brief.",
-            ),
             Remote::Ready(_) => {
                 let shown = &jobs[offset..(offset + fit_rows).min(jobs.len())];
                 f.horizontal(|f| {
@@ -83,6 +132,17 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 });
             }
         }
+    });
+}
+
+fn center_line(f: &mut Frame<'_>, text: &str, size: f32, style: kernal_api::gfx::TextStyle) {
+    f.horizontal(|f| {
+        let w = f.text_width(text, size).min(f.available_width());
+        let pad = ((f.available_width() - w) * 0.5).max(0.0);
+        if pad > 0.0 {
+            f.space(pad);
+        }
+        f.sized_label(text, size, style);
     });
 }
 
@@ -236,7 +296,7 @@ fn side(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, at
             f.styled_label("Pick a job to see its runs and actions.", muted);
         }
     });
-    let height = (at.rest() - BUTTON_ROW_H).max(40.0);
+    let height = (at.rest() - BUTTON_ROW_H).max(420.0);
     let view = ScrollOptions::new("cron.side", height);
     ctx.scroll(f, &view, |f, ctx| {
         if page.form.open {

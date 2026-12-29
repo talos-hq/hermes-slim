@@ -1,13 +1,14 @@
-//! Transcript rendering: assistant text is the facade's markdown widget (which caches
-//! parsed blocks and skips the ones scrolled out of view), tool calls are cards.
+//! Transcript rendering in Portal style:
+//! - User messages: compact right-aligned soft-grey rounded bubbles (NOT full-width!)
+//! - Assistant messages: clean left-aligned markdown directly on the stage
+//! - Tool calls: sleek soft rounded cards with compact status line
 
 use super::widgets::{card, hint};
 use super::ViewCtx;
 use crate::model::{Action, ActiveSession, AppState, Item, ToolStatus};
 use crate::theme;
-use kernal_api::gfx::{ButtonKind, Frame, MarkdownOptions, TextRole};
+use kernal_api::gfx::{Frame, MarkdownOptions, TextRole};
 
-/// The facade has no virtualized list: cap what is laid out per frame.
 const MAX_ITEMS: usize = 300;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx: &mut ViewCtx) {
@@ -24,15 +25,29 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
     for item in &session.items[skipped..] {
         match item {
             Item::User { text, pending, .. } => {
-                f.space(4.0);
-                f.region(&theme::bubble(state.theme), |f| {
-                    f.label(text);
-                    if *pending {
-                        hint(f, state.theme, "sending…");
+                let avail = f.available_width();
+                let est = (f.text_width(text, theme::TEXT_SIZE) + 28.0)
+                    .clamp(140.0, (avail * 0.58).min(376.0));
+                let push = (avail - est - 24.0).max(0.0);
+                f.horizontal(|f| {
+                    if push > 0.0 {
+                        f.space(push);
                     }
+                    f.region(&theme::bubble(state.theme, est), |f| {
+                        f.vertical(|f| {
+                            f.label(text);
+                            if *pending {
+                                hint(f, state.theme, "sending…");
+                            }
+                        });
+                    });
                 });
+                f.space(21.0);
             }
-            Item::Assistant { text, streaming } => assistant(f, text, *streaming, ctx),
+            Item::Assistant { text, streaming } => {
+                assistant(f, text, *streaming, ctx);
+                f.space(10.0);
+            }
             Item::Tool {
                 name,
                 context,
@@ -58,6 +73,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                         f.code_box(context.trim());
                     }
                 });
+                f.space(6.0);
             }
             Item::Notice { text, error } => {
                 f.status(
@@ -87,17 +103,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
 }
 
 fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool, ctx: &mut ViewCtx) {
-    f.horizontal(|f| {
-        f.space(4.0);
-        f.vertical(|f| {
-            // A clicked link is reported, not opened: the model checks its scheme first.
-            let output = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
-            if let Some(url) = output.link {
-                ctx.emit(Action::OpenLink { url });
-            }
-            if !streaming && !text.trim().is_empty() && f.button_with("Copy", ButtonKind::Ghost) {
-                f.copy_text(text);
-            }
-        });
+    f.vertical(|f| {
+        let output = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
+        if let Some(url) = output.link {
+            ctx.emit(Action::OpenLink { url });
+        }
     });
 }

@@ -1203,7 +1203,7 @@ fn navigation_new_session_theme_and_clock() {
     update(&mut state, Action::NewSession);
     assert!(state.page == Page::Chat && state.active.is_none());
     update(&mut state, Action::ToggleTheme);
-    assert_eq!(state.theme, ThemeChoice::Light);
+    assert_eq!(state.theme, ThemeChoice::Dark);
     update(&mut state, Action::Tick { now: 42.0 });
     assert_eq!(state.now, 42.0);
     update(

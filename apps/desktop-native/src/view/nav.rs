@@ -1,56 +1,61 @@
-//! Top bar of the main column: the current title (with session actions on the chat
-//! page) on the left, the page buttons on the right.
+//! Portal chat top tab bar (`48px` tall, 1px bottom hairline):
+//! - Left: active tab pill (`Untitled chat` or truncated session title) + inline
+//!   rename/delete controls when an active session is open.
+//! - Right: subtle view/sidebar icons matching Electron Portal.
 
-use super::pages::{Placement, PAGES};
-use super::widgets::{danger_button, fit, hint, push_right};
+use super::widgets::{danger_button, fit, hint};
 use super::{FocusOwner, ViewCtx};
-use crate::model::{Action, AppState, Page};
+use crate::model::{Action, AppState};
 use crate::theme;
-use kernal_api::gfx::{ButtonKind, Frame};
+use kernal_api::gfx::{ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle};
 
-pub fn topbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    let top: Vec<_> = PAGES
-        .iter()
-        .filter(|def| def.placement == Placement::TopBar)
-        .collect();
-    f.horizontal(|f| {
-        let nav_w: f32 = top
-            .iter()
-            .map(|def| f.text_width(def.label, theme::TEXT_SIZE) + 8.0 + theme::SPACING)
-            .sum::<f32>()
-            + 8.0;
-        let title_w = (f.available_width() - nav_w - 260.0).max(80.0);
-        left(f, state, ctx, title_w);
-        push_right(f, nav_w);
-        for def in top {
-            // The current page reads as a label so the row shows where you are.
-            if state.page == def.page {
-                f.styled_label(def.label, theme::strong());
-                continue;
-            }
-            let id = format!("nav.{}", super::pages::slug(def.page));
-            if ctx.track(f, id, |f| f.button_with(def.label, ButtonKind::Ghost)) {
-                ctx.emit(Action::Navigate { page: def.page });
-            }
-        }
+/// 48px top tab bar for the Chat stage.
+pub fn chat_tabbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
+    let bar = PaneOptions::fixed("chat_tabbar", Edge::Top, theme::TAB_BAR_HEIGHT)
+        .fill(palette.canvas)
+        .padding(0.0)
+        .divider(true);
+    f.pane(&bar, |f| {
+        let inner = RegionStyle::new().padding_xy(10.0, 8.0).full_width(true);
+        f.region(&inner, |f| {
+            f.horizontal(|f| {
+                left_tab(f, state, ctx);
+                let gap = (f.available_width() - 192.0).max(0.0);
+                if gap > 0.0 {
+                    f.space(gap);
+                }
+                f.icon_color(Icon::PanelRight, 15.0, palette.muted);
+                f.space(14.0);
+                f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+                f.space(24.0);
+                let ctrl = theme::muted(state.theme);
+                f.sized_label("−", 14.0, ctrl);
+                f.space(24.0);
+                f.sized_label("□", 12.5, ctrl);
+                f.space(24.0);
+                f.sized_label("×", 14.0, ctrl);
+            });
+        });
     });
-    f.separator();
 }
 
-fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
-    if state.page != Page::Chat {
-        if ctx.track(f, "nav.chat", |f| {
-            f.button_with("< Chat", ButtonKind::Subtle)
-        }) {
-            ctx.emit(Action::Navigate { page: Page::Chat });
-        }
-        f.styled_label(super::pages::lookup(state.page).label, theme::strong());
-        return;
-    }
+fn left_tab(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
+    let tab_pill = RegionStyle::new()
+        .fill(palette.nav_active)
+        .corner_radius(6.0)
+        .padding_xy(12.0, 6.0)
+        .width(142.0)
+        .min_height(18.0);
+
     let Some(session) = state.active.as_ref() else {
-        f.styled_label("NEW SESSION", theme::strong());
+        f.region(&tab_pill, |f| {
+            f.sized_label("Untitled chat", 13.0, theme::strong());
+        });
         return;
     };
+
     let id = &session.session_id;
     let renaming = state
         .rename
@@ -74,6 +79,7 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         return;
     }
     ctx.focus_close(FocusOwner::Rename);
+
     if state.confirm_delete.as_deref() == Some(id.as_str()) {
         f.styled_label(
             "Delete this session and its history?",
@@ -89,26 +95,34 @@ fn left(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, title_w: f32) {
         }
         return;
     }
+
     let title = if session.title.trim().is_empty() {
-        "Untitled session"
+        "Untitled chat"
     } else {
         session.title.trim()
     };
-    let shown = fit(f, &title.to_uppercase(), theme::TEXT_SIZE, title_w);
-    f.styled_label(&shown, theme::strong());
+    let shown = fit(f, title, 13.0, 148.0);
+    // Clicking the active tab pill renames it; trailing subtle × deletes (matches Electron's clean tab pill).
+    let tab_clicked = ctx.track(f, "session.rename", |f| {
+        f.clickable_region(&tab_pill, |f| {
+            f.sized_label(&shown, 13.0, theme::strong());
+        })
+    });
+    if tab_clicked && !session.loading {
+        ctx.emit(Action::BeginRename {
+            session_id: id.clone(),
+        });
+    }
     if session.running {
+        f.space(4.0);
         hint(f, state.theme, "running");
     }
     if !session.loading {
-        if ctx.track(f, "session.rename", |f| {
-            f.button_with("Rename", ButtonKind::Ghost)
-        }) {
-            ctx.emit(Action::BeginRename {
-                session_id: id.clone(),
-            });
-        }
+        let close_style = RegionStyle::new().corner_radius(4.0).padding_xy(4.0, 4.0);
         if ctx.track(f, "session.delete", |f| {
-            f.button_with("Delete", ButtonKind::Ghost)
+            f.clickable_region(&close_style, |f| {
+                f.sized_label("", 11.0, theme::muted(state.theme));
+            })
         }) {
             ctx.emit(Action::RequestDelete {
                 session_id: id.clone(),

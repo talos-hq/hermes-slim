@@ -13,7 +13,7 @@ use crate::model::pages::messaging::{Gateway, Load};
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
-use crate::view::{nav, ViewCtx};
+use crate::view::ViewCtx;
 use kernal_api::gfx::{Column, ColumnAlign, Frame, ScrollOptions, TextRole, TextStyle};
 use serde_json::{json, Value};
 
@@ -21,26 +21,41 @@ const PAGE: Page = Page::Logs;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.logs;
-    nav::topbar(f, state, ctx);
     let mut head = Lay::new(ctx);
-    head.line(f, |f, row| tabs(f, state, ctx, row));
-    if page.tab == Tab::Logs {
-        filters(f, state, ctx, &mut head);
-    }
+    f.space(28.0);
+    f.centered_column(960.0, 36.0, |f| {
+        f.sized_label("Notifications", 34.0, theme::display(state.theme));
+        f.space(4.0);
+        f.sized_label(
+            "Gateway activity, diagnostic logs, and system health.",
+            13.0,
+            theme::muted(state.theme),
+        );
+        f.space(12.0);
+        head.line(f, |f, row| tabs(f, state, ctx, row));
+        if page.tab == Tab::Logs {
+            filters(f, state, ctx, &mut head);
+        }
+    });
     head.commit(ctx);
     notice(f, state, ctx);
     match page.tab {
         Tab::Logs => {
             poll(state, ctx);
-            // A new identity starts the region at its newest line (see `State::jump`).
             let id = format!("logs.{}", page.jump);
             let view = ScrollOptions::fill(&id).stick_to_bottom(page.follow);
-            f.scroll_with(&view, |f| lines(f, state));
+            f.scroll_with(&view, |f| {
+                f.centered_column(960.0, 36.0, |f| lines(f, state));
+            });
         }
         Tab::System => {
             let mut lay = Lay::new(ctx);
             let view = ScrollOptions::fill("logs.system");
-            let region = f.tracked(|f| f.scroll_with(&view, |f| system(f, state, ctx, &mut lay)));
+            let region = f.tracked(|f| {
+                f.scroll_with(&view, |f| {
+                    f.centered_column(960.0, 36.0, |f| system(f, state, ctx, &mut lay));
+                })
+            });
             lay.commit_in(ctx, region.rect);
         }
     }

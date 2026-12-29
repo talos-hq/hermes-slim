@@ -220,7 +220,14 @@ def settings_config(app: App, ctx: dict) -> None:
         and dump["state"]["pages"]["settings"]["fields"]["state"] == "ready"))
     if app.state()["pages"]["settings"]["config"]["value"]["approvals"]["mode"] != "manual":
         raise ScenarioFailed("the test home should start with approvals.mode manual")
-    app.click("settings.option.approvals.mode.smart")
+    # Portal Settings places Account & AI model cards above the fold; scroll to Approvals.
+    smart = app.scroll_until(
+        "approvals.mode smart",
+        lambda dump: "settings.option.approvals.mode.smart"
+        if "settings.option.approvals.mode.smart" in dump["hit"]
+        else None,
+    )
+    app.click(smart)
     app.wait("the unsaved edit",
              lambda dump: dump["state"]["pages"]["settings"]["edits"].get("approvals.mode") == "smart", 10)
     app.click("settings.save")

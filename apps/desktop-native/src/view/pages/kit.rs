@@ -36,6 +36,17 @@ impl Lay {
         f.horizontal(|f| body(f, &mut row));
     }
 
+    /// A vertically centered horizontal row of at least `min_height` logical pixels.
+    pub fn line_centered(
+        &mut self,
+        f: &mut Frame<'_>,
+        min_height: f32,
+        body: impl FnOnce(&mut Frame<'_>, &mut Row<'_>),
+    ) {
+        let mut row = Row { lay: self };
+        f.horizontal_centered(min_height, |f| body(f, &mut row));
+    }
+
     pub fn space(&mut self, f: &mut Frame<'_>, amount: f32) {
         f.space(amount);
     }
@@ -182,15 +193,15 @@ impl Cursor {
     }
 }
 
-/// Page title and one-line summary; returns the cursor below them.
+/// Portal page title (40px condensed Oswald at y=62) and optional subtitle; returns cursor below.
 pub fn header(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, summary: &str) -> Cursor {
-    f.space(8.0);
-    f.heading(title);
-    f.styled_label(summary, theme::muted(choice));
-    f.space(8.0);
+    f.sized_label(title, 38.0, theme::display(choice));
+    if !summary.is_empty() {
+        f.sized_label(summary, 13.5, theme::muted(choice));
+    }
+    f.space(10.0);
     Cursor {
         y: 0.0,
-        // Leave a spacing free at the bottom so nothing touches the status bar.
         bottom: f.available_height() - theme::SPACING,
     }
 }
@@ -224,11 +235,30 @@ pub fn flash(
     at.y += BUTTON_ROW_H;
 }
 
-/// The card a page shows instead of its list: not connected, failed, empty, unavailable.
+/// Portal centered empty/state card (soft rounded `#ececef` block).
 pub fn state_card(f: &mut Frame<'_>, choice: ThemeChoice, title: &str, text: &str) {
     crate::view::widgets::card(f, choice, |f| {
-        f.styled_label(title, theme::strong());
-        f.styled_label(text, theme::muted(choice));
+        f.space(4.0);
+        f.centered_column(460.0, 12.0, |f| {
+            f.horizontal(|f| {
+                let w = f.text_width(title, 14.0);
+                let pad = ((f.available_width() - w) * 0.5).max(0.0);
+                if pad > 0.0 {
+                    f.space(pad);
+                }
+                f.sized_label(title, 14.0, theme::strong());
+            });
+            f.space(2.0);
+            f.horizontal(|f| {
+                let w = f.text_width(text, 13.0).min(f.available_width());
+                let pad = ((f.available_width() - w) * 0.5).max(0.0);
+                if pad > 0.0 {
+                    f.space(pad);
+                }
+                f.sized_label(text, 13.0, theme::muted(choice));
+            });
+        });
+        f.space(4.0);
     });
 }
 

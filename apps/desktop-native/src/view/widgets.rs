@@ -6,6 +6,75 @@ use crate::theme;
 use kernal_api::gfx::{
     ButtonKind, Column, ColumnAlign, Frame, RegionStyle, TextAreaOptions, TextRole,
 };
+use std::sync::OnceLock;
+
+const ART_HERMES_AVATAR: &[u8] = include_bytes!("../../assets/art/hermes-avatar.png");
+const ART_AGENT_CARD_BG: &[u8] = include_bytes!("../../assets/art/agent-card-bg.png");
+const ART_HERMES_BRAND: &[u8] = include_bytes!("../../assets/art/hermes-brand.png");
+
+struct DecodedImage {
+    size: [usize; 2],
+    rgba: Vec<u8>,
+}
+
+fn decode_rgba_png(bytes: &'static [u8]) -> DecodedImage {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let Ok(mut reader) = decoder.read_info() else {
+        return DecodedImage {
+            size: [0, 0],
+            rgba: Vec::new(),
+        };
+    };
+    let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
+    let Ok(info) = reader.next_frame(&mut buf) else {
+        return DecodedImage {
+            size: [0, 0],
+            rgba: Vec::new(),
+        };
+    };
+    DecodedImage {
+        size: [info.width as usize, info.height as usize],
+        rgba: buf[..info.buffer_size()].to_vec(),
+    }
+}
+
+fn hermes_avatar_data() -> &'static DecodedImage {
+    static CACHE: OnceLock<DecodedImage> = OnceLock::new();
+    CACHE.get_or_init(|| decode_rgba_png(ART_HERMES_AVATAR))
+}
+
+pub fn agent_card_bg_data() -> ([usize; 2], &'static [u8]) {
+    static CACHE: OnceLock<DecodedImage> = OnceLock::new();
+    let img = CACHE.get_or_init(|| decode_rgba_png(ART_AGENT_CARD_BG));
+    (img.size, &img.rgba)
+}
+
+/// Portal left-rail winged Hermes brand mark (20x28 logical px matching Electron).
+pub fn hermes_brand_mark(f: &mut Frame<'_>) {
+    static CACHE: OnceLock<DecodedImage> = OnceLock::new();
+    let img = CACHE.get_or_init(|| decode_rgba_png(ART_HERMES_BRAND));
+    if img.rgba.is_empty() {
+        return;
+    }
+    f.image_rgba("portal.brand.mark", img.size, &img.rgba, 20.0, 28.0, 4.0);
+}
+
+/// Circular Portal Hermes agent avatar artwork (32px in Chats dock, 36px on Agents page).
+pub fn hermes_avatar(f: &mut Frame<'_>, px: f32) {
+    let img = hermes_avatar_data();
+    if img.rgba.is_empty() {
+        return;
+    }
+    f.image_rgba(
+        "portal.hermes.avatar",
+        img.size,
+        &img.rgba,
+        px,
+        px,
+        px * 0.5,
+    );
+}
 
 /// `text` cut with an ellipsis so it fits `width` on one line at `size`.
 pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {

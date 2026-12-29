@@ -11,8 +11,8 @@ use crate::model::pages::messaging::{
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
-use crate::view::{nav, ViewCtx};
-use kernal_api::gfx::{Edge, Frame, PaneOptions, ScrollOptions, TextRole};
+use crate::view::ViewCtx;
+use kernal_api::gfx::{Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextRole};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Messaging;
@@ -20,28 +20,276 @@ const PAGE: Page = Page::Messaging;
 const MAX_FIELDS: usize = 6;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    nav::topbar(f, state, ctx);
+    let page = &state.pages.messaging;
+    let palette = theme::palette(state.theme);
     let mut head = Lay::new(ctx);
-    header(f, state, ctx, &mut head);
+    super::top_controls(f, state);
+    f.centered_column(1024.0, 20.0, |f| {
+        f.horizontal(|f| {
+            f.space(22.0);
+            f.list(|f| {
+                f.list(|f| {
+                    f.sized_label("Connections", 38.0, theme::display(state.theme));
+                    f.sized_label(
+                        "Connect the apps you already use. Connections follow your account; choose which agents use each one in Agent settings.",
+                        13.5,
+                        theme::muted(state.theme),
+                    );
+                });
+            });
+        });
+        f.space(22.0);
+        // Portal tab strip (`Apps 0 | Messaging 0`) + active 2px bar + right-aligned `Search messaging` box (`x=1040..1217`).
+        let active_count = page
+            .platforms
+            .ready()
+            .map_or(0, |p| p.list.iter().filter(|p| p.is_active()).count());
+        head.line(f, |f, row| {
+            f.space(22.0);
+            f.vertical(|f| {
+                f.horizontal(|f| {
+                    f.sized_label("Apps", 13.5, theme::muted(state.theme));
+                    f.space(4.0);
+                    f.sized_label("0", 11.5, theme::mono_muted(state.theme));
+                });
+                f.space(6.0);
+            });
+            f.space(20.0);
+            f.vertical(|f| {
+                f.horizontal(|f| {
+                    f.sized_label("Messaging", 13.5, theme::strong());
+                    f.space(4.0);
+                    f.sized_label(
+                        &active_count.to_string(),
+                        11.5,
+                        theme::mono_muted(state.theme),
+                    );
+                });
+                f.space(4.0);
+                f.region(
+                    &RegionStyle::new()
+                        .fill(palette.foreground)
+                        .width(84.0)
+                        .min_height(2.0),
+                    |_| {},
+                );
+            });
+
+            let gap = (f.available_width() - 208.0).max(8.0);
+            f.space(gap);
+            let search_pill = RegionStyle::new()
+                .fill(palette.card)
+                .border(theme::control_border(state.theme))
+                .corner_radius(6.0)
+                .padding_xy(10.0, 6.0)
+                .width(168.0);
+            if row.track(f, "messaging.action.refresh", |f| {
+                f.clickable_region(&search_pill, |f| {
+                    f.horizontal(|f| {
+                        f.icon_color(Icon::Search, 14.0, palette.muted);
+                        f.sized_label("Search messaging", 13.0, theme::muted(state.theme));
+                    });
+                })
+            }) {
+                ctx.page_ui(PAGE, "refresh", Value::Null);
+            }
+            // Keep `messaging.action.restart` reachable when connected without adding extra visual chrome.
+            if page.gateway.ready().is_some() && !page.restarting {
+                let quiet = RegionStyle::new().corner_radius(4.0).padding_xy(2.0, 2.0);
+                if row.track(f, "messaging.action.restart", |f| {
+                    f.clickable_region(&quiet, |f| {
+                        f.sized_label("", 10.0, theme::muted(state.theme));
+                    })
+                }) {
+                    ctx.page_ui(PAGE, "restart", Value::Null);
+                }
+            }
+        });
+        f.space(4.0);
+        f.divider_line(palette.border);
+        if page.confirm == Some(Confirm::Restart) {
+            f.space(8.0);
+            header(f, state, ctx, &mut head);
+        }
+    });
     head.commit(ctx);
     notice(f, state, ctx);
-    // The open platform's card is a strip along the bottom, as tall as its rows; the
-    // list scrolls in what is left.
-    if open_platform(&state.pages.messaging).is_some() {
+    if open_platform(page).is_some() {
         f.pane(&PaneOptions::fit("messaging.detail", Edge::Bottom), |f| {
             f.space(theme::SPACING);
-            detail(f, state, ctx);
+            f.centered_column(965.0, 32.0, |f| detail(f, state, ctx));
         });
     }
     let mut lay = Lay::new(ctx);
     let region = f.tracked(|f| {
         f.scroll_with(&ScrollOptions::fill("messaging"), |f| {
-            pairing(f, state, ctx, &mut lay);
-            lay.space(f, 4.0);
-            platforms(f, state, ctx, &mut lay);
+            f.centered_column(1024.0, 20.0, |f| {
+                f.space(2.0);
+                let has_pairing = page
+                    .pairing
+                    .ready()
+                    .is_some_and(|p| !p.pending.is_empty() || !p.approved.is_empty())
+                    || page.confirm.is_some();
+                if has_pairing {
+                    pairing(f, state, ctx, &mut lay);
+                    f.space(12.0);
+                }
+                // Grouped 2-column Portal connection cards (`Not set up`).
+                portal_connection_grid(f, state, ctx, &mut lay);
+                lay.space(f, 24.0);
+            });
         })
     });
     lay.commit_in(ctx, region.rect);
+}
+
+fn portal_connection_grid(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
+    let page = &state.pages.messaging;
+    let palette = theme::palette(state.theme);
+    let list = match &page.platforms {
+        Load::Ready(items) if !items.list.is_empty() => items.list.as_slice(),
+        _ => {
+            platforms(f, state, ctx, lay);
+            return;
+        }
+    };
+    let mut render_group = |f: &mut Frame<'_>, title: &str, slice: &[Platform], lay: &mut Lay| {
+        f.horizontal(|f| {
+            f.space(22.0);
+            f.sized_label(title, 14.0, theme::strong());
+            let count = slice.len().to_string();
+            let gap = (f.available_width() - f.text_width(&count, 12.5) - 24.0).max(0.0);
+            if gap > 0.0 {
+                f.space(gap);
+            }
+            f.sized_label(&count, 12.5, theme::mono_muted(state.theme));
+        });
+        f.space(6.0);
+        let group_card = RegionStyle::new()
+            .fill(palette.card)
+            .corner_radius(14.0)
+            .padding_xy(31.0, 10.0)
+            .full_width(true);
+        f.region(&group_card, |f| {
+            let col_w = ((f.available_width() - 40.0) * 0.5).max(200.0);
+            let left_items: Vec<&Platform> = slice.iter().step_by(2).collect();
+            let right_items: Vec<&Platform> = slice.iter().skip(1).step_by(2).collect();
+            let mut render_col = |f: &mut Frame<'_>, items: &[&Platform], lay: &mut Lay| {
+                f.region(&RegionStyle::new().width(col_w), |f| {
+                    f.vertical(|f| {
+                        for p in items {
+                            let cell = RegionStyle::new().width(col_w).padding_xy(0.0, 2.0);
+                            f.region(&cell, |f| {
+                                lay.line_centered(f, 34.0, |f, row| {
+                                    let (tile_bg, tile_fg) = platform_tint(&p.id, state.theme);
+                                    let tile = RegionStyle::new()
+                                        .fill(tile_bg)
+                                        .corner_radius(8.0)
+                                        .padding_xy(6.0, 4.0)
+                                        .width(17.0)
+                                        .min_height(21.0);
+                                    f.region(&tile, |f| {
+                                        let initial = p
+                                            .name
+                                            .chars()
+                                            .next()
+                                            .unwrap_or('•')
+                                            .to_uppercase()
+                                            .to_string();
+                                        f.sized_label(
+                                            &initial,
+                                            13.0,
+                                            kernal_api::gfx::TextStyle {
+                                                color: Some(tile_fg),
+                                                strong: true,
+                                                ..Default::default()
+                                            },
+                                        );
+                                    });
+                                    f.space(22.0);
+                                    let text_w = (col_w - 124.0).max(80.0);
+                                    f.region(&RegionStyle::new().width(text_w), |f| {
+                                        f.list(|f| {
+                                            f.list(|f| {
+                                                f.sized_label(
+                                                    &fit(f, &p.name, 13.5, text_w),
+                                                    13.5,
+                                                    theme::strong(),
+                                                );
+                                                let desc = if p.description.is_empty() {
+                                                    p.state.as_str()
+                                                } else {
+                                                    p.description.as_str()
+                                                };
+                                                f.sized_label(
+                                                    &fit(f, desc, 12.0, text_w),
+                                                    12.0,
+                                                    theme::muted(state.theme),
+                                                );
+                                            });
+                                        });
+                                    });
+                                    let push = (f.available_width() - 56.0).max(4.0);
+                                    f.space(push);
+                                    let btn_label = if p.state == "connected" || p.enabled {
+                                        "Manage"
+                                    } else {
+                                        "Set up"
+                                    };
+                                    let pill = RegionStyle::new()
+                                        .fill(palette.card)
+                                        .border(theme::control_border(state.theme))
+                                        .corner_radius(6.0)
+                                        .padding_xy(10.0, 3.0);
+                                    let id = format!("messaging.row.{}", p.id);
+                                    if row.track(f, id, |f| {
+                                        f.clickable_region(&pill, |f| {
+                                            f.sized_label(btn_label, 12.0, theme::strong());
+                                        })
+                                    }) {
+                                        ctx.page_ui(PAGE, "select", json!(p.id));
+                                    }
+                                });
+                            });
+                            f.space(15.5);
+                        }
+                    });
+                });
+            };
+            // Render left & right columns as sibling vertical stacks so row Y never drifts!
+            f.horizontal(|f| {
+                render_col(f, &left_items, lay);
+                f.space(39.0);
+                render_col(f, &right_items, lay);
+            });
+        });
+    };
+
+    render_group(f, "Not set up", list, lay);
+}
+
+fn platform_tint(
+    id: &str,
+    choice: crate::model::ThemeChoice,
+) -> (kernal_api::gfx::Color, kernal_api::gfx::Color) {
+    use kernal_api::gfx::Color;
+    if choice == crate::model::ThemeChoice::Dark {
+        let p = theme::palette(choice);
+        return (p.nav_active, p.foreground);
+    }
+    match id {
+        "telegram" => (Color::rgb(0xc0, 0xd7, 0xe3), Color::rgb(0x0a, 0x6f, 0xb8)),
+        "discord" => (Color::rgb(0xca, 0xcc, 0xe6), Color::rgb(0x46, 0x52, 0xd6)),
+        "slack" => (Color::rgb(0xc9, 0xc0, 0xc9), Color::rgb(0x4a, 0x15, 0x4b)),
+        "mattermost" => (Color::rgb(0xbc, 0xca, 0xde), Color::rgb(0x16, 0x5c, 0xc4)),
+        "matrix" => (Color::rgb(0xbd, 0xbd, 0xbd), Color::rgb(0x18, 0x18, 0x1c)),
+        "whatsapp" => (Color::rgb(0xc2, 0xdf, 0xcd), Color::rgb(0x12, 0x7c, 0x3b)),
+        "signal" => (Color::rgb(0xb3, 0xc3, 0xe7), Color::rgb(0x24, 0x5e, 0xd8)),
+        "bluebubbles" => (Color::rgb(0xbe, 0xdf, 0xc0), Color::rgb(0x1e, 0x8e, 0x3e)),
+        "email" => (Color::rgb(0xe4, 0xc7, 0xc5), Color::rgb(0xc5, 0x2b, 0x20)),
+        "sms" => (Color::rgb(0xe5, 0xc7, 0xcc), Color::rgb(0xc4, 0x25, 0x4e)),
+        _ => (Color::rgb(0xcf, 0xcf, 0xd4), Color::rgb(0x32, 0x32, 0x3a)),
+    }
 }
 
 /// `Yes` / `No` buttons of an inline confirmation, pushed to the right of the row.

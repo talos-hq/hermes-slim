@@ -392,12 +392,10 @@ fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out
 fn fetched(state: &mut State, tag: &str, result: Result<Value, FetchError>, out: &mut Out) {
     let (kind, key) = tag.split_once(':').unwrap_or((tag, ""));
     match kind {
-        "logs" => {
-            // Only the newest read counts: an answer to an older filter is dropped.
-            if key.parse() == Ok(state.read_seq) {
-                state.reading = false;
-                lines_read(state, result, out);
-            }
+        // Only the newest read counts: an answer to an older filter is dropped.
+        "logs" if key.parse() == Ok(state.read_seq) => {
+            state.reading = false;
+            lines_read(state, result, out);
         }
         "status" => {
             state.refreshing = state.refreshing.saturating_sub(1);

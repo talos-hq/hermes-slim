@@ -1,5 +1,7 @@
-//! Page registry. Adding a page is one `Page` variant, one file here and one table row;
-//! the shell and both navs are driven from `PAGES`.
+//! Page registry and unified Portal page frame.
+//!
+//! Global navigation lives in the 200px left rail (`shell.rs`), so secondary pages render
+//! cleanly inside the full floating workspace frame with a centered content column.
 
 pub mod capabilities;
 pub mod cron;
@@ -11,83 +13,52 @@ pub mod models;
 pub mod profiles;
 pub mod settings;
 
-use super::{chat, nav, ViewCtx};
+use super::{chat, ViewCtx};
 use crate::model::{AppState, Page};
 use kernal_api::gfx::{Frame, ScrollOptions};
-
-/// Where a page's entry point is drawn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// A row under "New session" in the sidebar.
-    Sidebar,
-    /// A button at the right of the top bar.
-    TopBar,
-    /// Reached some other way (the chat page: New session / a session row).
-    Hidden,
-}
 
 pub type Render = fn(&mut Frame<'_>, &AppState, &mut ViewCtx);
 
 pub struct PageDef {
     pub page: Page,
-    pub label: &'static str,
-    pub placement: Placement,
     pub render: Render,
 }
 
 pub const PAGES: &[PageDef] = &[
     PageDef {
         page: Page::Chat,
-        label: "Chat",
-        placement: Placement::Hidden,
         render: chat::render,
     },
     PageDef {
         page: Page::Capabilities,
-        label: "Capabilities",
-        placement: Placement::Sidebar,
         render: capabilities::render,
     },
     PageDef {
         page: Page::Messaging,
-        label: "Messaging",
-        placement: Placement::Sidebar,
         render: messaging::render,
     },
     PageDef {
         page: Page::Cron,
-        label: "Scheduled jobs",
-        placement: Placement::Sidebar,
         render: cron::render,
     },
     PageDef {
         page: Page::Models,
-        label: "Models",
-        placement: Placement::TopBar,
         render: models::render,
     },
     PageDef {
         page: Page::Memory,
-        label: "Memory",
-        placement: Placement::TopBar,
         render: memory::render,
     },
     PageDef {
         page: Page::Profiles,
-        label: "Profiles",
-        placement: Placement::TopBar,
         render: profiles::render,
     },
     PageDef {
         page: Page::Logs,
-        label: "Logs",
-        placement: Placement::TopBar,
         render: logs::render,
     },
     PageDef {
         page: Page::Settings,
-        label: "Settings",
-        placement: Placement::TopBar,
         render: settings::render,
     },
 ];
@@ -107,15 +78,37 @@ pub fn lookup(page: Page) -> &'static PageDef {
         .unwrap_or(&PAGES[0])
 }
 
-/// Standard page chrome: the top bar, then `body` in a scroll region that fills the rest
-/// of the main column (one per page, so each keeps its own scroll position).
+/// Subtle right-aligned frameless window controls (`−`, `□`, `×`) at the top of secondary Portal pages.
+pub fn top_controls(f: &mut Frame<'_>, state: &AppState) {
+    let ctrl = crate::theme::muted(state.theme);
+    f.space(5.0);
+    f.horizontal(|f| {
+        let gap = (f.available_width() - 116.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
+        }
+        f.sized_label("−", 13.0, ctrl);
+        f.space(26.0);
+        f.sized_label("□", 11.5, ctrl);
+        f.space(26.0);
+        f.sized_label("×", 13.0, ctrl);
+    });
+}
+
+/// Standard Portal page chrome: full-width scroller with a centered content column
+/// (`1024px` max width matching Electron `x=224..1249`) and exact Electron top offset (`H1 y=62..94`).
 pub fn page_frame(
     f: &mut Frame<'_>,
     state: &AppState,
     ctx: &mut ViewCtx,
     body: impl FnOnce(&mut Frame<'_>, &mut ViewCtx),
 ) {
-    nav::topbar(f, state, ctx);
     let id = slug(state.page);
-    ctx.scroll(f, &ScrollOptions::fill(&id), body);
+    ctx.scroll(f, &ScrollOptions::fill(&id), |f, ctx| {
+        top_controls(f, state);
+        f.centered_column(1024.0, 20.0, |f| {
+            body(f, ctx);
+            f.space(32.0);
+        });
+    });
 }

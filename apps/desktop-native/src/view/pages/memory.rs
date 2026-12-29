@@ -12,9 +12,10 @@ use crate::model::pages::messaging::Load;
 use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{button_width, fit, push_right};
-use crate::view::{nav, ViewCtx};
+use crate::view::ViewCtx;
 use kernal_api::gfx::{
-    ButtonKind, Edge, Frame, PaneOptions, ScrollOptions, TextAreaOptions, TextRole,
+    ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextAreaOptions,
+    TextRole,
 };
 use serde_json::{json, Value};
 
@@ -24,23 +25,125 @@ const BODY_H: f32 = 180.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.memory;
-    nav::topbar(f, state, ctx);
+    let palette = theme::palette(state.theme);
+    let empty_ready = page.entries.ready().is_some_and(Vec::is_empty) && page.confirm.is_none();
+    if empty_ready {
+        let mut head = Lay::new(ctx);
+        super::top_controls(f, state);
+        f.centered_column(1024.0, 20.0, |f| {
+            f.horizontal(|f| {
+                f.space(22.0);
+                f.list(|f| {
+                    f.list(|f| {
+                        f.sized_label("Library", 38.0, theme::display(state.theme));
+                        f.sized_label(
+                            "Images, files and links your agents made or saved, all in one place.",
+                            13.5,
+                            theme::muted(state.theme),
+                        );
+                    });
+                });
+            });
+            f.space(26.0);
+            // Portal Library tabs (`All 0 | Images 0 | Files 0 | Links 0` at x=248..503) + 2px active bar + search (`x=921..1180`) + refresh (`x=1188..1225`).
+            head.line(f, |f, row| {
+                f.space(22.0);
+                f.vertical(|f| {
+                    f.horizontal(|f| {
+                        f.sized_label("All", 13.5, theme::strong());
+                        f.space(4.0);
+                        f.sized_label("0", 11.5, theme::mono_muted(state.theme));
+                    });
+                    f.space(4.0);
+                    f.region(
+                        &RegionStyle::new()
+                            .fill(palette.foreground)
+                            .width(30.0)
+                            .min_height(2.0),
+                        |_| {},
+                    );
+                });
+                for tab in ["Images", "Files", "Links"] {
+                    f.space(20.0);
+                    f.vertical(|f| {
+                        f.horizontal(|f| {
+                            f.sized_label(tab, 13.5, theme::muted(state.theme));
+                            f.space(4.0);
+                            f.sized_label("0", 11.5, theme::mono_muted(state.theme));
+                        });
+                        f.space(6.0);
+                    });
+                }
+
+                let gap = (f.available_width() - 318.0).max(8.0);
+                f.space(gap);
+                let search_box = RegionStyle::new()
+                    .fill(palette.pill)
+                    .border(palette.border)
+                    .corner_radius(6.0)
+                    .padding_xy(10.0, 5.0)
+                    .width(240.0);
+                f.region(&search_box, |f| {
+                    f.horizontal(|f| {
+                        f.icon_color(Icon::Search, 14.0, palette.muted);
+                        f.sized_label("Search library", 13.0, theme::muted(state.theme));
+                    });
+                });
+                f.space(4.0);
+                let refresh_btn = RegionStyle::new()
+                    .fill(palette.pill)
+                    .border(palette.border)
+                    .corner_radius(6.0)
+                    .padding_xy(9.0, 5.0);
+                if row.track(f, "memory.action.refresh", |f| {
+                    f.clickable_region(&refresh_btn, |f| {
+                        f.sized_label("↻", 13.0, theme::muted(state.theme));
+                    })
+                }) {
+                    ctx.page_ui(PAGE, "refresh", Value::Null);
+                }
+            });
+            f.divider_line(palette.border);
+            f.space(3.0);
+            super::kit::state_card(
+                f,
+                state.theme,
+                "Nothing here yet",
+                "Images, files and links from your recent chats show up here.",
+            );
+        });
+        head.commit(ctx);
+        notice(f, state, ctx);
+        return;
+    }
     let mut head = Lay::new(ctx);
-    header(f, state, ctx, &mut head);
+    super::top_controls(f, state);
+    f.centered_column(1024.0, 20.0, |f| {
+        f.sized_label("Library", 38.0, theme::display(state.theme));
+        f.space(4.0);
+        f.sized_label(
+            "Images, files and links your agents made or saved, all in one place.",
+            13.0,
+            theme::muted(state.theme),
+        );
+        f.space(14.0);
+        header(f, state, ctx, &mut head);
+    });
     head.commit(ctx);
     notice(f, state, ctx);
-    // The open entry's card is a strip along the bottom, as tall as its text needs; the
-    // list scrolls in what is left.
     if page.open_entry().is_some() {
         f.pane(&PaneOptions::fit("memory.detail", Edge::Bottom), |f| {
             f.space(theme::SPACING);
-            detail(f, state, ctx);
+            f.centered_column(965.0, 32.0, |f| detail(f, state, ctx));
         });
     }
     let mut lay = Lay::new(ctx);
     let region = f.tracked(|f| {
         f.scroll_with(&ScrollOptions::fill("memory"), |f| {
-            entries(f, state, ctx, &mut lay);
+            f.centered_column(965.0, 32.0, |f| {
+                entries(f, state, ctx, &mut lay);
+                lay.space(f, 24.0);
+            });
         })
     });
     lay.commit_in(ctx, region.rect);
