@@ -40,7 +40,7 @@ def make_handler(root: Path, drop_after: int | None, delay: float = 0.0, *, stal
     failed: set[str] = set()
     outage_from: list[float] = []
     lock = threading.Lock()
-    stop = stop or threading.Event()
+    stop_event = stop if stop is not None else threading.Event()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -123,7 +123,7 @@ def make_handler(root: Path, drop_after: int | None, delay: float = 0.0, *, stal
             if stall:
                 self.wfile.write(chunk[:stall_after])
                 self.wfile.flush()
-                stop.wait(300)  # silent until the client gives up or the server shuts down
+                stop_event.wait(300)  # silent until the client gives up or the server shuts down
                 self.close_connection = True
                 return
             if drop:

@@ -75,11 +75,14 @@ class MacosPkgLinuxTests(unittest.TestCase):
             p_off = int(pinfo_node.findtext("data/offset"))
             p_len = int(pinfo_node.findtext("data/length"))
             pinfo_bytes = heap[p_off : p_off + p_len]
-            if pinfo_node.find("data/encoding").attrib.get("style") == "application/x-gzip":
+            pinfo_enc = pinfo_node.find("data/encoding")
+            assert pinfo_enc is not None
+            if pinfo_enc.attrib.get("style") == "application/x-gzip":
                 pinfo_bytes = zlib.decompress(pinfo_bytes)
             pinfo_xml = ET.fromstring(pinfo_bytes)  # noqa: S314 -- test parses PackageInfo it just generated
             payload_elem = pinfo_xml.find("payload")
             self.assertIsNotNone(payload_elem)
+            assert payload_elem is not None
             self.assertEqual(payload_elem.attrib["numberOfFiles"], "3")  # ".", zstd-darwin-arm64, zstd-darwin-x64
             self.assertGreaterEqual(int(payload_elem.attrib["installKBytes"]), 1)
 
@@ -121,7 +124,9 @@ class MacosPkgLinuxTests(unittest.TestCase):
             offset = int(dist_node.findtext("data/offset"))
             length = int(dist_node.findtext("data/length"))
             dist_bytes = heap[offset : offset + length]
-            if dist_node.find("data/encoding").attrib.get("style") == "application/x-gzip":
+            dist_enc = dist_node.find("data/encoding")
+            assert dist_enc is not None
+            if dist_enc.attrib.get("style") == "application/x-gzip":
                 dist_bytes = zlib.decompress(dist_bytes)
             dist_text = dist_bytes.decode("utf-8")
             self.assertIn('hostArchitectures="arm64,x86_64"', dist_text)

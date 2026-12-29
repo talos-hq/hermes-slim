@@ -186,7 +186,7 @@ def main() -> int:
                     shutil.copyfile(f, served / f.name)
             server = subprocess.Popen(
                 [sys.executable, str(here / "tests" / "range_server.py"), str(served)],
-                stdout=subprocess.PIPE, text=True,
+                stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
             )
             assert server.stdout is not None
             source = f"http://127.0.0.1:{int(server.stdout.readline())}/{args.archive.name}"

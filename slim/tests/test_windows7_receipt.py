@@ -31,7 +31,9 @@ class Windows7ReceiptTests(unittest.TestCase):
             subprocess.run(command, check=True, capture_output=True, timeout=10)
             evidence["installed_archive_sha256"] = "0" * 64
             receipt.write_text(json.dumps({**GUEST, "mode": "candidate", "evidence": evidence}))
-            rejected = subprocess.run(command, check=False, capture_output=True, text=True, timeout=10)
+            rejected = subprocess.run(
+                command, check=False, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10,
+            )
             self.assertEqual(rejected.returncode, 1)
             self.assertIn("evidence does not match", rejected.stderr)
 

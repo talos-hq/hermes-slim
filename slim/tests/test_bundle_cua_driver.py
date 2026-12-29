@@ -68,6 +68,8 @@ class StageCuaDriver(unittest.TestCase):
             "ComputerUse.app/Contents/MacOS/cua-driver": b"\xcf\xfa", "ComputerUse.app/Contents/Info.plist": b"x",
             "ComputerUse.app/Contents/_CodeSignature/CodeResources": b"x"})
         binary = self._stage("darwin-arm64", archive)
+        self.assertIsNotNone(binary)
+        assert binary is not None
         self.assertEqual(binary, self.bundle / "tools" / "cua-driver" / "ComputerUse.app" / "Contents" / "MacOS" / "cua-driver")
         self.assertTrue((binary.parents[1] / "_CodeSignature" / "CodeResources").is_file())
 

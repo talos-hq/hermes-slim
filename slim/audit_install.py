@@ -41,6 +41,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import NewType
 
 SLIM = Path(__file__).resolve().parent
 if str(SLIM) not in sys.path:
@@ -120,21 +121,36 @@ class DownloadEvent:
     byte_range: str
 
 
+RawStatusText = NewType("RawStatusText", str)
+
+
+class PeSignatureStatus(Enum):
+    VALID = "Valid"
+    OTHER = "Other"
+
+    @classmethod
+    def parse(cls, raw: str) -> PeSignatureStatus:
+        return cls.VALID if raw == cls.VALID.value else cls.OTHER
+
+
 @dataclass(frozen=True)
 class PeSignatureRecord:
     path: str
-    status: str
+    status: PeSignatureStatus
+    raw_status: RawStatusText
     signer: str
 
     @property
     def is_valid(self) -> bool:
-        return self.status == "Valid"
+        return self.status is PeSignatureStatus.VALID
 
     @classmethod
     def from_json(cls, raw: Mapping[str, object]) -> PeSignatureRecord:
+        raw_status = str(raw.get("Status") or "")
         return cls(
             path=str(raw.get("Path") or ""),
-            status=str(raw.get("Status") or ""),
+            status=PeSignatureStatus.parse(raw_status),
+            raw_status=RawStatusText(raw_status),
             signer=str(raw.get("Signer") or ""),
         )
 
@@ -221,7 +237,7 @@ def machine_target() -> tuple[PlatformTarget, PlatformTarget]:
         # Under Rosetta platform.machine() says x86_64; sysctl tells the truth.
         native_arm = subprocess.run(
             ["sysctl", "-n", "hw.optional.arm64"],
-            capture_output=True, text=True, timeout=30, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, check=False,
         ).stdout.strip() == "1"
         target = PlatformTarget.DARWIN_ARM64 if native_arm else PlatformTarget.DARWIN_X64
         return target, target
@@ -379,7 +395,7 @@ def check_signatures(report: Report, tree: Path, label: str) -> None:
         if bad:
             report.details.append(
                 f"<details><summary>{label}: {len(bad)} PE files not Valid</summary>\n\n```\n"
-                + "\n".join(f"{item.status:>14}  {Path(item.path).relative_to(tree)}" for item in bad[:300])
+                + "\n".join(f"{item.raw_status:>14}  {Path(item.path).relative_to(tree)}" for item in bad[:300])
                 + "\n```\n</details>"
             )
         return
@@ -388,11 +404,11 @@ def check_signatures(report: Report, tree: Path, label: str) -> None:
     for path, kind in found.items():
         info = subprocess.run(
             ["codesign", "-dv", "--verbose=2", str(path)],
-            capture_output=True, text=True, timeout=60, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
         ).stderr
         verify = subprocess.run(
             ["codesign", "--verify", "--strict", str(path)],
-            capture_output=True, text=True, timeout=60, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
         )
         authority = re.search(r"^Authority=(.*)$", info, re.MULTILINE)
         if not (authority and authority.group(1).startswith("Developer ID Application") and verify.returncode == 0):
@@ -455,7 +471,7 @@ def check_contents(
     if python.exists():
         ver = subprocess.run(
             [str(python), "-c", "import sys; print(sys.version.split()[0])"],
-            capture_output=True, text=True, timeout=120, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
         )
         report.add(
             AuditArea.BUNDLED,
@@ -471,7 +487,10 @@ def check_contents(
         hit = resolved.get(spec.package)
         inside = hit is not None and Path(hit).resolve().is_relative_to(tree.resolve())
         if inside and hit is not None:
-            ver = subprocess.run([hit, "--version"], capture_output=True, text=True, timeout=120, check=False)
+            ver = subprocess.run(
+                [hit, "--version"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+            )
             detail = (
                 f"{Path(hit).relative_to(tree)}: "
                 f"{(ver.stdout or ver.stderr).strip().splitlines()[0] if ver.returncode == 0 else f'exit {ver.returncode}'}"
@@ -610,7 +629,7 @@ def main() -> int:
             check_signatures(report, work / "helpers", "zstd and unpack helpers")
     server = subprocess.Popen(
         [sys.executable, str(SLIM / "tests" / "range_server.py"), str(mirror)],
-        stdout=subprocess.PIPE, text=True,
+        stdout=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
     )
     try:
         assert server.stdout is not None

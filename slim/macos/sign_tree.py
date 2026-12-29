@@ -115,11 +115,11 @@ def verify_kept(kept: list[Path]) -> None:
     for path in kept:
         check = subprocess.run(
             ["codesign", "--verify", "--deep", "--strict", str(path)],
-            capture_output=True, text=True, timeout=300, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False,
         )
         info = subprocess.run(
             ["codesign", "-dv", "--verbose=2", str(path)],
-            capture_output=True, text=True, timeout=60, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False,
         ).stderr
         if check.returncode or "Authority=Developer ID Application" not in info:
             raise SystemExit(f"{path} is not intact and Developer ID signed: {check.stderr.strip()}")
@@ -159,7 +159,7 @@ def notarize(files: list[Path], auth: list[str]) -> None:
                 "xcrun", "notarytool", "submit", str(archive), *auth, "--wait",
                 "--timeout", "30m", "--output-format", "json",
             ],
-            capture_output=True, text=True, timeout=2400, check=False,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=2400, check=False,
         )
         result = NotaryResult.parse_json(out.stdout)
         print(f"notarization {result.submission_id}: {result.raw_status}", flush=True)
@@ -167,7 +167,7 @@ def notarize(files: list[Path], auth: list[str]) -> None:
             if result.submission_id:
                 log = subprocess.run(
                     ["xcrun", "notarytool", "log", result.submission_id, *auth],
-                    capture_output=True, text=True, timeout=300, check=False,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300, check=False,
                 )
                 print(log.stdout, log.stderr, sep="\n")
             raise SystemExit(f"notarization failed: {out.stderr.strip() or result.raw}")

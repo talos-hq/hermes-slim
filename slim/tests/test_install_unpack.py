@@ -69,8 +69,10 @@ class UnpackerTests(unittest.TestCase):
         (self.release / f"{self.name}.sha256").write_text(f"{digest}  {self.name}\n")
 
     def install(self, archive):
-        return subprocess.run(["sh", str(INSTALLER), "--archive", str(archive), "--no-setup"],
-                              env=self.env, capture_output=True, text=True, timeout=120, check=False)
+        return subprocess.run(
+            ["sh", str(INSTALLER), "--archive", str(archive), "--no-setup"],
+            env=self.env, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, check=False,
+        )
 
     def installed(self):
         return (self.home / ".hermes-slim" / "current" / "bin" / "hermes").exists()

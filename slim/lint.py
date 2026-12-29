@@ -1,10 +1,11 @@
-"""`./lint`: unified fork-owned lint (`soldr lint` Rust + `ruff` Python) with `zccache fp`.
+"""`./lint`: unified fork-owned lint (`soldr lint` Rust + `pyrighter v0.4.0` + `ruff` Python) with `zccache fp`.
 
-    ./lint                  run Rust (slim/unpack) + Python (slim/) lint with zccache fp cache
+    ./lint                  run Rust (slim/unpack) + pyrighter v0.4.0 + ruff (slim/) with zccache fp cache
     ./lint --no-cache       ignore zccache fp cache and run every check
     ./lint --fix            allow auto-formatting / auto-fixes (skips fp cache write)
-    ./lint --rust-only      run only `soldr lint rust` on slim/unpack
-    ./lint --python-only    run only `ruff check` on slim/
+    ./lint --rust-only      run only `soldr lint rust` on slim/unpack (includes declared pyrighter check)
+    ./lint --python-only    run only `ruff check` + `pyrighter v0.4.0` on slim/
+    ./lint --pyrighter-only run only `pyrighter v0.4.0` on slim/ (used by soldr lint check)
 
 Exit codes: 0 clean (or fp cache hit), 1 lint failure, 2 usage/missing tool.
 """
@@ -12,6 +13,7 @@ Exit codes: 0 clean (or fp cache hit), 1 lint failure, 2 usage/missing tool.
 from __future__ import annotations
 
 import argparse
+import shlex
 import shutil
 import subprocess
 import sys
@@ -21,8 +23,15 @@ from typing import Callable, Sequence
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CACHE = Path(".cache/soldr-lint-fp.json")
+PYRIGHTER_WHEEL_URL = (
+    "https://github.com/forge-ci/pyrighter/releases/download/v0.4.0/pyrighter-0.4.0-py3-none-any.whl"
+)
+PYRIGHTER_PROJECT = Path("slim/pyproject.toml")
+PYRIGHTER_BASELINE = Path("slim/.pyrighter/baseline.json")
 FP_INCLUDES = (
     "slim/**/*.py",
+    "slim/pyproject.toml",
+    "slim/.pyrighter/baseline.json",
     "slim/unpack/**/*.rs",
     "slim/unpack/Cargo.toml",
     "slim/unpack/Cargo.lock",
@@ -45,6 +54,59 @@ def _ruff_cmd(root: Path = ROOT) -> list[str] | None:
     return None
 
 
+def pyrighter_cmd(
+    root: Path = ROOT,
+    *,
+    which: Callable[[str], str | None] = shutil.which,
+) -> list[str] | None:
+    project = str(root / PYRIGHTER_PROJECT)
+    baseline = str(root / PYRIGHTER_BASELINE)
+    uv = which("uv")
+    if uv:
+        return [
+            uv,
+            "run",
+            "--no-project",
+            "--with",
+            PYRIGHTER_WHEEL_URL,
+            "pyrighter",
+            "-p",
+            project,
+            "--baselinefile",
+            baseline,
+            "--threads",
+            "8",
+        ]
+    found = which("pyrighter")
+    if found:
+        return [found, "-p", project, "--baselinefile", baseline, "--threads", "8"]
+    return None
+
+
+def _ensure_pip_pyrighter(root: Path) -> list[str] | None:
+    target = root / ".cache" / "pyrighter-0.4.0"
+    exe = target / "bin" / ("pyrighter.exe" if sys.platform == "win32" else "pyrighter")
+    if not exe.is_file():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        install = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "--quiet", "--target", str(target), PYRIGHTER_WHEEL_URL],
+            cwd=root,
+            check=False,
+            timeout=300,
+        )
+        if install.returncode != 0 or not exe.is_file():
+            return None
+    return [
+        str(exe),
+        "-p",
+        str(root / PYRIGHTER_PROJECT),
+        "--baselinefile",
+        str(root / PYRIGHTER_BASELINE),
+        "--threads",
+        "8",
+    ]
+
+
 def fp_check_argv(cache_file: Path, root: Path = ROOT) -> list[str]:
     argv = ["zccache", "fp", "--cache-file", str(cache_file), "check", "--root", str(root)]
     for pattern in FP_INCLUDES:
@@ -60,7 +122,7 @@ def fp_mark_argv(cache_file: Path, ok: bool) -> list[str]:
 
 
 def _run_cmd(argv: Sequence[str], cwd: Path) -> int:
-    print(f"./lint: ({cwd.relative_to(ROOT) if cwd != ROOT else '.'}) {' '.join(argv)}", flush=True)
+    print(f"./lint: ({cwd.relative_to(ROOT) if cwd != ROOT else '.'}) {shlex.join(argv)}", flush=True)
     return subprocess.run(list(argv), cwd=cwd, check=False, timeout=900).returncode
 
 
@@ -83,11 +145,21 @@ def run_lint(
     fix: bool = False,
     rust: bool = True,
     python: bool = True,
+    pyrighter_only: bool = False,
     runner: Callable[[Sequence[str], Path], int] = _run_cmd,
     fp_runner: Callable[[Sequence[str], Path], int] = _run_quiet,
     which: Callable[[str], str | None] = shutil.which,
 ) -> int:
     started = time.monotonic()
+    if pyrighter_only:
+        cmd = pyrighter_cmd(root, which=which)
+        if cmd is None and which is shutil.which:
+            cmd = _ensure_pip_pyrighter(root)
+        if cmd is None:
+            print("./lint: pyrighter v0.4.0 not available (install uv or pyrighter)", file=sys.stderr)
+            return 2
+        return runner(cmd, root / "slim")
+
     resolved_cache = (root / DEFAULT_CACHE) if cache_file is None else cache_file
     if not resolved_cache.is_absolute():
         resolved_cache = root / resolved_cache
@@ -122,6 +194,18 @@ def run_lint(
             py_cmd.append("slim")
             rc = runner(py_cmd, root)
 
+        # When rust=True, `soldr lint rust` already executes the declared `pyrighter` check in
+        # slim/unpack/Cargo.toml. Run pyrighter directly only in `--python-only` mode.
+        if rc == 0 and not rust:
+            pr_cmd = pyrighter_cmd(root, which=which)
+            if pr_cmd is None and which is shutil.which:
+                pr_cmd = _ensure_pip_pyrighter(root)
+            if pr_cmd is None:
+                print("./lint: pyrighter v0.4.0 not available (install uv or pyrighter)", file=sys.stderr)
+                rc = 2
+            else:
+                rc = runner(pr_cmd, root / "slim")
+
     if use_fp:
         fp_runner(fp_mark_argv(resolved_cache, rc == 0), root)
 
@@ -132,21 +216,23 @@ def run_lint(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="./lint", description=__doc__.split("\n\n", 1)[0])
+    ap = argparse.ArgumentParser(prog="./lint", description=(__doc__ or "").split("\n\n", 1)[0])
     ap.add_argument("--no-cache", action="store_true", help="skip zccache fp cache check")
     ap.add_argument("--fix", action="store_true", help="apply safe auto-fixes (rustfmt + ruff --fix)")
     ap.add_argument("--rust-only", action="store_true", help="run only Rust lint (slim/unpack)")
     ap.add_argument("--python-only", action="store_true", help="run only Python lint (slim/)")
+    ap.add_argument("--pyrighter-only", action="store_true", help="run only pyrighter v0.4.0 on slim/")
     ap.add_argument("--cache-file", type=Path, default=None, help="override zccache fp cache file path")
     ns = ap.parse_args(argv)
-    if ns.rust_only and ns.python_only:
-        ap.error("--rust-only and --python-only are mutually exclusive")
+    if sum(bool(x) for x in (ns.rust_only, ns.python_only, ns.pyrighter_only)) > 1:
+        ap.error("--rust-only, --python-only, and --pyrighter-only are mutually exclusive")
     return run_lint(
         cache_file=ns.cache_file,
         no_cache=ns.no_cache,
         fix=ns.fix,
         rust=not ns.python_only,
         python=not ns.rust_only,
+        pyrighter_only=ns.pyrighter_only,
     )
 
 

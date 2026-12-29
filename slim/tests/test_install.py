@@ -41,7 +41,9 @@ class InstallTests(unittest.TestCase):
                 args = ["sh", str(INSTALLER), "--archive", str(archive)]
                 if no_setup:
                     args.append("--no-setup")
-                subprocess.run(args, env=env, check=True, capture_output=True, text=True)
+                subprocess.run(
+                    args, env=env, check=True, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                )
                 for command in ("hermes", "hermes-slim-setup"):
                     link = home / ".local" / "bin" / command
                     self.assertTrue(link.is_symlink())
@@ -182,10 +184,11 @@ class StandaloneZstdTests(unittest.TestCase):
                     'command() { if [ "${1:-}" = -v ] && [ "${2:-}" = zstd ]; '
                     'then return 1; fi; builtin command "$@"; }; source "$@"'
                 )
+                bash_bin = shutil.which("bash") or "bash"
                 result = subprocess.run(
-                    [shutil.which("bash"), "-c", shell, "install-test", str(INSTALLER),
+                    [bash_bin, "-c", shell, "install-test", str(INSTALLER),
                      "--version", "v-fixture", "--no-setup"],
-                    env=env, capture_output=True, text=True, check=False,
+                    env=env, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
                 )
                 downloads = (home / "downloads").read_text().splitlines()
                 base = "https://github.com/talos-hq/hermes-slim/releases/download/v-fixture"

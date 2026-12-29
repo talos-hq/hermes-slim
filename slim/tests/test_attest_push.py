@@ -79,7 +79,7 @@ class PushPlanTests(unittest.TestCase):
             self.skipTest("prooft CLI not installed")
         res = subprocess.run(
             [prooft, "-C", str(REPO), "lanes"],
-            capture_output=True, text=True, check=False, timeout=30,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=30,
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         for lane in attest.lanes():

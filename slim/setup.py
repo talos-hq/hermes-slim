@@ -27,6 +27,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Mapping
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
@@ -77,9 +78,13 @@ class ComputerUseStatus:
         return out
 
 
+class GatewayHealthStatus(Enum):
+    OK = "ok"
+
+
 @dataclass(frozen=True)
 class GatewayHealth:
-    status: str
+    status: GatewayHealthStatus
     payload: Mapping[str, object]
 
 
@@ -238,11 +243,13 @@ def write_config(first: str, last: str, key: str, model: str, api_port: int) -> 
     hc.save_env_value("HERMES_SLIM", "1")
 
     cfg = hc.load_config()
-    m = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    raw_model = cfg.get("model")
+    m: dict[str, object] = raw_model if isinstance(raw_model, dict) else {}
     m.update(default=model, provider="openrouter", base_url=OPENROUTER_BASE_URL, api_mode="chat_completions")
     m.pop("api_key", None)
     cfg["model"] = m
-    nous = cfg.get("nous") if isinstance(cfg.get("nous"), dict) else {}
+    raw_nous = cfg.get("nous")
+    nous: dict[str, object] = raw_nous if isinstance(raw_nous, dict) else {}
     nous["guest"] = False
     cfg["nous"] = nous
     cfg["slim"] = {"first_name": first, "last_name": last}
@@ -309,7 +316,7 @@ def health(port: int, key: str | None = None, timeout: float = 3) -> GatewayHeal
             req = urllib.request.Request(f"{base}/v1/models", headers={"Authorization": f"Bearer {key}"})
             with urllib.request.urlopen(req, timeout=timeout):
                 pass
-        return GatewayHealth(status="ok", payload=dict(data))
+        return GatewayHealth(status=GatewayHealthStatus.OK, payload=dict(data))
     except (OSError, ValueError):
         return None
 

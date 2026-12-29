@@ -21,6 +21,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from typing import TypedDict
 
 try:
     from slim import _env
@@ -35,6 +36,8 @@ except ImportError:
 DEFAULT_ARM_IMAGE = "macos-26"
 OPT_IN_LABEL = "ci:bundle-macos"
 NOT_ACQUIRED = "not acquired by Runner"
+SUPERSEDED_MARKER = "higher priority waiting request"
+RUNNER_CAPACITY_CANCELLED = "RUNNER_CAPACITY_CANCELLED"
 HOSTED_LINUX_RUNNER = "ubuntu-latest"
 FORGE_QUICK_RUNNER: tuple[str, ...] = ("self-hosted", "forge-quick")
 DELL_LINUX_X64_RUNNER: tuple[str, ...] = ("self-hosted", "Linux", "X64", "forge-pool")
@@ -116,6 +119,7 @@ class LegSpec:
     os: str | tuple[str, ...]
     container: str | None = None
     sign_windows: bool = False
+    soft_capacity: bool = False
 
     @property
     def build_unpack(self) -> bool:
@@ -132,6 +136,7 @@ class LegSpec:
             "build_unpack": self.build_unpack,
             "install_xvfb": self.install_xvfb,
             "sign_windows": self.sign_windows,
+            "soft_capacity": self.soft_capacity,
         }
         if self.container is not None:
             entry["container"] = self.container
@@ -203,6 +208,9 @@ class WorkflowInputs:
     default_branch: str
     repository: str
     pr_head_repo: str = ""
+    pr_base_sha: str = ""
+    pr_head_sha: str = ""
+    pr_title: str = ""
     labels: tuple[str, ...] = ()
     arm_image: str = ""
     runner_mode: RunnerMode = RunnerMode.SELF_HOSTED
@@ -217,11 +225,76 @@ class WorkflowInputs:
     sign_windows_linux_var: bool = False
 
 
+class BundlePlanWire(TypedDict):
+    is_same_repo_pr: bool
+    is_pr: bool
+    run_bundle: bool
+    run_win7_python: bool
+    run_win7_python_sign: bool
+    run_win7_pydantic: bool
+    run_win7_candidate: bool
+    run_win7_candidate_sign: bool
+    run_parity_gate: bool
+    run_sign_windows_linux: bool
+    run_release: bool
+    win7_runtime_run_id: str
+    win7_wheel_run_id: str
+    pr_base_sha: str
+    pr_head_sha: str
+    pr_title: str
+    default_branch: str
+
+
+@dataclass(frozen=True)
+class BundlePlan:
+    """Typed JSON plan emitted by the Stage-1 `legs` job (`# ci-plan: slim/ci_legs.py::BundlePlan`)."""
+
+    is_same_repo_pr: bool
+    is_pr: bool
+    run_bundle: bool
+    run_win7_python: bool
+    run_win7_python_sign: bool
+    run_win7_pydantic: bool
+    run_win7_candidate: bool
+    run_win7_candidate_sign: bool
+    run_parity_gate: bool
+    run_sign_windows_linux: bool
+    run_release: bool
+    win7_runtime_run_id: str
+    win7_wheel_run_id: str
+    pr_base_sha: str
+    pr_head_sha: str
+    pr_title: str
+    default_branch: str
+
+    def to_wire(self) -> BundlePlanWire:
+        return {
+            "is_same_repo_pr": self.is_same_repo_pr,
+            "is_pr": self.is_pr,
+            "run_bundle": self.run_bundle,
+            "run_win7_python": self.run_win7_python,
+            "run_win7_python_sign": self.run_win7_python_sign,
+            "run_win7_pydantic": self.run_win7_pydantic,
+            "run_win7_candidate": self.run_win7_candidate,
+            "run_win7_candidate_sign": self.run_win7_candidate_sign,
+            "run_parity_gate": self.run_parity_gate,
+            "run_sign_windows_linux": self.run_sign_windows_linux,
+            "run_release": self.run_release,
+            "win7_runtime_run_id": self.win7_runtime_run_id,
+            "win7_wheel_run_id": self.win7_wheel_run_id,
+            "pr_base_sha": self.pr_base_sha,
+            "pr_head_sha": self.pr_head_sha,
+            "pr_title": self.pr_title,
+            "default_branch": self.default_branch,
+        }
+
+
 @dataclass(frozen=True)
 class WorkflowPlan:
     legs: tuple[LegSpec, ...]
     skipped: tuple[SkippedLeg, ...]
     is_same_repo_pr: bool
+    is_pr: bool
     run_bundle: bool
     run_win7_python: bool
     run_win7_python_sign: bool
@@ -236,31 +309,42 @@ class WorkflowPlan:
     runner_pool_trusted: str | tuple[str, ...]
     win7_runtime_run_id: str
     win7_wheel_run_id: str
+    pr_base_sha: str = ""
+    pr_head_sha: str = ""
+    pr_title: str = ""
+    default_branch: str = ""
+
+    def to_bundle_plan(self) -> BundlePlan:
+        return BundlePlan(
+            is_same_repo_pr=self.is_same_repo_pr,
+            is_pr=self.is_pr,
+            run_bundle=self.run_bundle,
+            run_win7_python=self.run_win7_python,
+            run_win7_python_sign=self.run_win7_python_sign,
+            run_win7_pydantic=self.run_win7_pydantic,
+            run_win7_candidate=self.run_win7_candidate,
+            run_win7_candidate_sign=self.run_win7_candidate_sign,
+            run_parity_gate=self.run_parity_gate,
+            run_sign_windows_linux=self.run_sign_windows_linux,
+            run_release=self.run_release,
+            win7_runtime_run_id=self.win7_runtime_run_id,
+            win7_wheel_run_id=self.win7_wheel_run_id,
+            pr_base_sha=self.pr_base_sha,
+            pr_head_sha=self.pr_head_sha,
+            pr_title=self.pr_title,
+            default_branch=self.default_branch,
+        )
 
     def to_github_outputs(self) -> dict[str, str]:
-        def _bool(val: bool) -> str:
-            return "true" if val else "false"
-
         def _runner_json(runner: str | tuple[str, ...]) -> str:
             return json.dumps(list(runner) if isinstance(runner, tuple) else runner)
 
         return {
+            "plan": json.dumps(self.to_bundle_plan().to_wire(), separators=(",", ":")),
             "include": json.dumps([leg.to_matrix_dict() for leg in self.legs]),
-            "is_same_repo_pr": _bool(self.is_same_repo_pr),
-            "run_bundle": _bool(self.run_bundle),
-            "run_win7_python": _bool(self.run_win7_python),
-            "run_win7_python_sign": _bool(self.run_win7_python_sign),
-            "run_win7_pydantic": _bool(self.run_win7_pydantic),
-            "run_win7_candidate": _bool(self.run_win7_candidate),
-            "run_win7_candidate_sign": _bool(self.run_win7_candidate_sign),
-            "run_parity_gate": _bool(self.run_parity_gate),
-            "run_sign_windows_linux": _bool(self.run_sign_windows_linux),
-            "run_release": _bool(self.run_release),
             "runner_quick": _runner_json(self.runner_quick),
             "runner_pool": _runner_json(self.runner_pool),
             "runner_pool_trusted": _runner_json(self.runner_pool_trusted),
-            "win7_runtime_run_id": self.win7_runtime_run_id,
-            "win7_wheel_run_id": self.win7_wheel_run_id,
         }
 
 
@@ -281,6 +365,7 @@ def select_legs(
     arm_image: str,
     *,
     use_dell_linux: bool = False,
+    is_release: bool = False,
 ) -> tuple[list[LegSpec], list[SkippedLeg]]:
     """Return (legs, skipped). Unlabelled PRs skip darwin-arm64, and the reason is returned."""
     parsed_event = event if isinstance(event, EventName) else EventName.parse(event)
@@ -299,6 +384,11 @@ def select_legs(
                 os=runner_os,
                 container=leg.container,
                 sign_windows=leg.target.is_windows and is_non_pr,
+                # GitHub's hosted macOS arm64 pool regularly cancels jobs after ~15m with
+                # empty runner_name (zero runner acquired). Allow non-release runs to mark
+                # darwin-arm64 soft_capacity while bundle-report fails closed on any real
+                # step failure or on release tag runs.
+                soft_capacity=leg.target is Target.DARWIN_ARM64 and not is_release,
             )
         )
     if parsed_event is EventName.PULL_REQUEST and OPT_IN_LABEL not in labels:
@@ -372,16 +462,19 @@ def plan_workflow(inputs: WorkflowInputs) -> WorkflowPlan:
     )
     run_win7_candidate_sign = inputs.win7_candidate_sign and on_default
 
+    run_release = run_bundle and inputs.ref.startswith("refs/tags/v")
     legs, skipped = select_legs(
         inputs.event,
         inputs.labels,
         inputs.arm_image,
         use_dell_linux=can_use_self_hosted,
+        is_release=run_release,
     )
     return WorkflowPlan(
         legs=tuple(legs),
         skipped=tuple(skipped),
         is_same_repo_pr=same_repo_pr,
+        is_pr=is_pr,
         run_bundle=run_bundle,
         run_win7_python=run_win7_python,
         run_win7_python_sign=run_win7_python_sign,
@@ -392,13 +485,26 @@ def plan_workflow(inputs: WorkflowInputs) -> WorkflowPlan:
         run_sign_windows_linux=run_bundle and not is_pr and (
             inputs.sign_windows_linux_input or inputs.sign_windows_linux_var
         ),
-        run_release=run_bundle and inputs.ref.startswith("refs/tags/v"),
+        run_release=run_release,
         runner_quick=FORGE_QUICK_RUNNER if can_use_self_hosted else HOSTED_LINUX_RUNNER,
         runner_pool=DELL_LINUX_X64_RUNNER if can_use_self_hosted else HOSTED_LINUX_RUNNER,
         runner_pool_trusted=DELL_LINUX_X64_RUNNER if trusted_self_hosted else HOSTED_LINUX_RUNNER,
         win7_runtime_run_id=inputs.run_id if inputs.win7_candidate_sign else inputs.win7_runtime_run,
         win7_wheel_run_id=inputs.run_id if inputs.win7_candidate_sign else inputs.win7_wheel_run,
+        pr_base_sha=inputs.pr_base_sha,
+        pr_head_sha=inputs.pr_head_sha,
+        pr_title=inputs.pr_title,
+        default_branch=inputs.default_branch,
     )
+
+
+def _is_hosted_macos_leg(name: str) -> bool:
+    lower = name.lower()
+    return "darwin-arm64" in lower or "macos-" in lower
+
+
+def _is_superseded_annotation(msgs: Sequence[str]) -> bool:
+    return any(SUPERSEDED_MARKER in msg for msg in msgs)
 
 
 def classify(
@@ -406,32 +512,59 @@ def classify(
     annotations: Mapping[str, Sequence[str]],
     *,
     check_step_failures: bool = False,
+    soft_capacity_substrings: Sequence[str] = (),
+    strict_capacity: bool = False,
+    required_jobs: Sequence[str] = (),
 ) -> ClassifyReport:
     """Sort finished jobs into failed / not_acquired / superseded. annotations: name -> messages.
 
-    When ``check_step_failures`` is True, a job whose job-level conclusion is ``success``
-    (e.g. masked by job-level ``continue-on-error: true`` on a capacity-starved leg) is still
-    classified as ``failed`` if any step inside it actually failed or timed out.
+    - Unassigned hosted macOS capacity cancellations (`conclusion == cancelled` and empty
+      `runner_name` with zero steps, without a concurrency-superseded annotation) are classified
+      as `not_acquired` (`RUNNER_CAPACITY_CANCELLED`) on non-release runs, and fail closed when
+      `strict_capacity=True` (e.g., release tags).
+    - When `check_step_failures` is True or a job name matches `soft_capacity_substrings`, a job
+      whose job-level conclusion is `success` (masked by job-level `continue-on-error: true`) is
+      still classified as `failed` if any step inside it failed or timed out.
+    - Every job listed in `required_jobs` must appear in `jobs` with `conclusion == success`.
     """
     failed: list[str] = []
     not_acquired: list[str] = []
     superseded: list[str] = []
+    by_name = {job.name: job for job in jobs}
+    for req in required_jobs:
+        req_job = by_name.get(req)
+        if req_job is None or req_job.conclusion is not JobConclusion.SUCCESS:
+            failed.append(req)
+    req_set = set(required_jobs)
     for job in jobs:
+        if job.name in req_set:
+            continue
         msgs = annotations.get(job.name, ())
         has_not_acquired = any(NOT_ACQUIRED in msg for msg in msgs)
+        is_macos_unassigned_cancel = (
+            job.conclusion is JobConclusion.CANCELLED
+            and job.never_ran
+            and _is_hosted_macos_leg(job.name)
+            and not _is_superseded_annotation(msgs)
+        )
         if job.conclusion in (JobConclusion.FAILURE, JobConclusion.TIMED_OUT):
-            if job.never_ran and has_not_acquired:
+            if not strict_capacity and job.never_ran and has_not_acquired:
                 not_acquired.append(job.name)
             else:
                 failed.append(job.name)
         elif job.conclusion is JobConclusion.CANCELLED:
             if not job.never_ran:
                 failed.append(job.name)
-            elif has_not_acquired:
-                not_acquired.append(job.name)
+            elif has_not_acquired or is_macos_unassigned_cancel:
+                if strict_capacity:
+                    failed.append(job.name)
+                else:
+                    not_acquired.append(job.name)
             else:
                 superseded.append(job.name)
-        elif check_step_failures and job.conclusion is JobConclusion.SUCCESS:
+        elif job.conclusion is JobConclusion.SUCCESS and (
+            check_step_failures or any(sub in job.name for sub in soft_capacity_substrings)
+        ):
             if any(
                 step.conclusion in (JobConclusion.FAILURE, JobConclusion.TIMED_OUT)
                 for step in job.steps
@@ -450,6 +583,8 @@ def _gh_lines(path: str, jq: str) -> list[object]:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
     ).stdout
     return [json.loads(line) for line in out.splitlines() if line.strip()]
@@ -468,6 +603,9 @@ def _plan(_argv: Sequence[str] = ()) -> int:
         default_branch=_env.get_str(EnvKey.DEFAULT_BRANCH),
         repository=_env.get_str(EnvKey.GITHUB_REPOSITORY),
         pr_head_repo=_env.get_str(EnvKey.PR_HEAD_REPO),
+        pr_base_sha=_env.get_str(EnvKey.PR_BASE_SHA),
+        pr_head_sha=_env.get_str(EnvKey.PR_HEAD_SHA),
+        pr_title=_env.get_str(EnvKey.PR_TITLE),
         labels=labels,
         arm_image=_env.get_str(EnvKey.ARM_IMAGE),
         runner_mode=RunnerMode.parse(_env.get_str(EnvKey.SLIM_RUNNER_MODE)),
@@ -513,9 +651,9 @@ def format_report(report: ClassifyReport, *, heading: str = "Bundle & verify leg
     lines = [f"## {heading}", ""]
     for name in report.not_acquired:
         if name.startswith("verify ("):
-            lines.append(f"- VERIFY MISS (GitHub capacity, no step ran): {name}")
+            lines.append(f"- VERIFY MISS ({RUNNER_CAPACITY_CANCELLED}, GitHub capacity, no step ran): {name}")
         else:
-            lines.append(f"- RUNNER NOT ACQUIRED (GitHub capacity, no step ran): {name}")
+            lines.append(f"- {RUNNER_CAPACITY_CANCELLED} (GitHub capacity, runner_name empty, no step ran): {name}")
     lines.extend(f"- superseded before start: {n}" for n in report.superseded)
     lines.extend(f"- BUILD FAILURE: {n}" for n in report.failed)
     if not report.has_issues:
@@ -541,28 +679,68 @@ def _report(argv: Sequence[str] = ()) -> int:
         action="store_true",
         help="Fail jobs whose steps failed even when job-level continue-on-error masked the conclusion",
     )
+    ap.add_argument(
+        "--soft-capacity-match",
+        action="append",
+        default=[],
+        help="Check step-level failures on jobs whose name contains this substring (repeatable)",
+    )
+    ap.add_argument(
+        "--require-job",
+        action="append",
+        default=[],
+        help="Exact job name that must exist in the run attempt with conclusion == success (repeatable)",
+    )
+    ap.add_argument(
+        "--strict-capacity",
+        default="false",
+        help="Boolean flag ('true'/'false'): when true (e.g. release tags), capacity cancellations fail closed",
+    )
     ns = ap.parse_args(list(argv))
     prefixes = tuple(ns.prefix) if ns.prefix else ("bundle (", "verify (")
+    required_jobs = tuple(ns.require_job)
+    strict_capacity = _env.flag_value(str(ns.strict_capacity))
 
     repo, run = _env.require(EnvKey.GH_REPO), _env.require(EnvKey.RUN_ID)
-    raw_jobs = _gh_lines(f"repos/{repo}/actions/runs/{run}/jobs?per_page=100", ".jobs[] | tojson")
+    attempt = _env.get_str(EnvKey.GITHUB_RUN_ATTEMPT).strip()
+    jobs_path = (
+        f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100"
+        if attempt
+        else f"repos/{repo}/actions/runs/{run}/jobs?per_page=100"
+    )
+    raw_jobs = _gh_lines(jobs_path, ".jobs[] | tojson")
+    required_set = set(required_jobs)
     jobs = [
         JobRecord.from_github_json(raw)
         for raw in raw_jobs
-        if isinstance(raw, Mapping) and str(raw.get("name") or "").startswith(prefixes)
+        if isinstance(raw, Mapping)
+        and (
+            str(raw.get("name") or "").startswith(prefixes)
+            or str(raw.get("name") or "") in required_set
+        )
     ]
     annotations: dict[str, list[str]] = {}
     for job in jobs:
+        if job.name in required_set:
+            continue
         if job.conclusion in (JobConclusion.CANCELLED, JobConclusion.FAILURE, JobConclusion.TIMED_OUT):
             raw_msgs = _gh_lines(f"repos/{repo}/check-runs/{job.job_id}/annotations", ".[].message | tojson")
             annotations[job.name] = [str(m) for m in raw_msgs]
-    report = classify(jobs, annotations, check_step_failures=ns.check_step_failures)
+    report = classify(
+        jobs,
+        annotations,
+        check_step_failures=ns.check_step_failures,
+        soft_capacity_substrings=tuple(ns.soft_capacity_match),
+        strict_capacity=strict_capacity,
+        required_jobs=required_jobs,
+    )
     for name in report.not_acquired:
-        label = "Verify miss (runner not acquired)" if name.startswith("verify (") else "Runner not acquired"
         print(
-            f"::warning title={label}::{name} never got a GitHub-hosted runner "
-            "(cancelled with zero steps). This is GitHub capacity, not a build failure."
+            f"::warning title={RUNNER_CAPACITY_CANCELLED}::{name} was cancelled with empty runner_name "
+            "(zero runner acquired, zero steps). Hosted macOS capacity miss, not a build failure."
         )
+    for name in report.failed:
+        print(f"::error title=Required job failed::{name}")
     lines = format_report(report, heading=ns.heading)
     summary = _env.get(EnvKey.GITHUB_STEP_SUMMARY)
     if summary:

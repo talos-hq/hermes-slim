@@ -80,6 +80,7 @@ def read_guest_file(connection: socket.socket, source: str, destination: Path) -
             remaining = 32 * 1024 * 1024
             while remaining > 0:
                 chunk = guest_command(connection, "guest-file-read", handle=handle, count=128 * 1024)
+                assert isinstance(chunk, dict)
                 data = base64.b64decode(chunk.get("buf-b64", ""), validate=True)
                 if len(data) > remaining or (not data and not chunk["eof"]):
                     raise ValueError(f"invalid data for guest log {source}")
@@ -97,6 +98,7 @@ def write_guest_file(connection: socket.socket, path: str, data: bytes) -> None:
         result = guest_command(connection, "guest-file-write", handle=handle, **{
             "buf-b64": base64.b64encode(data).decode(),
         })
+        assert isinstance(result, dict)
         if result["count"] != len(data):
             raise RuntimeError(f"incomplete guest script write: {path}")
     finally:
@@ -105,9 +107,11 @@ def write_guest_file(connection: socket.socket, path: str, data: bytes) -> None:
 
 def guest_process(connection: socket.socket, path: str, arguments: list[str]) -> bytes:
     job = guest_command(connection, "guest-exec", path=path, arg=arguments, **{"capture-output": True})
+    assert isinstance(job, dict)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         status = guest_command(connection, "guest-exec-status", pid=job["pid"])
+        assert isinstance(status, dict)
         if status["exited"]:
             output = base64.b64decode(status.get("out-data", ""))
             if status.get("exitcode") != 0:

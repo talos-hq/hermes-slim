@@ -86,7 +86,10 @@ def asset_name(target: UnpackTarget | str) -> str:
 
 
 def macos_minimum(binary: Path) -> str:
-    out = subprocess.run(["otool", "-l", str(binary)], capture_output=True, text=True, check=True, timeout=60).stdout
+    out = subprocess.run(
+        ["otool", "-l", str(binary)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=60,
+    ).stdout
     m = re.search(r"LC_BUILD_VERSION.*?\n\s*minos (\S+)", out, re.DOTALL)
     return m.group(1) if m else ""
 
@@ -119,9 +122,17 @@ def main() -> int:
         if parsed is UnpackTarget.LINUX_ARM64 and platform.machine() not in ("aarch64", "arm64")
         else []
     )
-    print(subprocess.run([*runner, str(dest), "--version"], capture_output=True, text=True, check=True, timeout=60).stdout.strip())
+    print(
+        subprocess.run(
+            [*runner, str(dest), "--version"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=60,
+        ).stdout.strip()
+    )
     if parsed.is_linux:
-        linked = subprocess.run(["file", "-L", str(dest)], capture_output=True, text=True, check=True, timeout=60).stdout
+        linked = subprocess.run(
+            ["file", "-L", str(dest)],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=60,
+        ).stdout
         if "statically linked" not in linked and "static-pie linked" not in linked:
             raise SystemExit(f"{dest.name} is not static: {linked.strip()}")
     if parsed.is_darwin:
