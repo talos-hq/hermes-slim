@@ -69,6 +69,23 @@ class ParityMetrics:
     cand_edge_density: float
 
 
+@dataclass
+class LayoutAudit:
+    name: str
+    width: int
+    height: int
+    stage_x: int
+    right_clip_rows: int
+    right_clip_pct: float
+    median_left_frac: float
+    sidebar_bottom_gap: int
+    failures: list[str]
+
+    @property
+    def ok(self) -> bool:
+        return not self.failures
+
+
 def load_rgb_array(path: Path, target_size: tuple[int, int] | None = None) -> np.ndarray:
     img = Image.open(path).convert("RGB")
     if target_size is not None and img.size != target_size:
@@ -444,6 +461,202 @@ def print_table(results: list[ParityMetrics]) -> float:
     return round(mean_comp, 2)
 
 
+def detect_chats_divider_x(rgb: np.ndarray) -> int:
+    """Locate the vertical Chats dock divider around 36%..54% of window width (DPI-independent)."""
+    h, w, _ = rgb.shape
+    lo, hi = max(120, int(w * 0.36)), min(w - 120, int(w * 0.54))
+    if hi <= lo + 4:
+        return max(0, w // 3)
+    band = rgb[h // 4 : (3 * h) // 4, lo:hi].mean(axis=2)
+    # A crisp 1px vertical hairline has low column mean relative to its neighbors.
+    col_mean = band.mean(axis=0)
+    local_bg = np.median(col_mean)
+    dips = local_bg - col_mean
+    best = int(np.argmax(dips))
+    return lo + best if dips[best] >= 6.0 else int(w * 0.42)
+
+
+def audit_chat_screenshot(
+    path: Path,
+    name: str | None = None,
+    expect_dense_sidebar: bool = False,
+) -> LayoutAudit:
+    """Detect real-world layout regressions missed by sterile reference fixtures:
+    1. Right-edge clipping of transcript bubbles/cards past the frame border.
+    2. Severe horizontal shift / dead left negative-space void in the chat stage.
+    3. Hardcoded sidebar session-list truncation leaving a dead bottom void on tall windows.
+    """
+    rgb = np.asarray(Image.open(path).convert("RGB"), dtype=np.float32)
+    h, w, _ = rgb.shape
+    stage_x = detect_chats_divider_x(rgb)
+    y0, y1 = min(68, h // 6), max(h - 125, h // 2)
+    x0, x1 = min(stage_x + 12, w - 30), max(w - 10, stage_x + 20)
+    band = rgb[y0:y1, x0:x1]
+    bg = np.median(band.reshape(-1, 3), axis=0)
+    fg = np.max(np.abs(band - bg), axis=2) > 14.0
+
+    # Check 1: content pixels slamming into the rightmost 6px interior edge of the stage.
+    clip_strip = fg[:, -6:].any(axis=1)
+    active_rows = fg.any(axis=1)
+    active_count = int(active_rows.sum())
+    right_clip_rows = int(clip_strip.sum())
+    right_clip_pct = (right_clip_rows / max(1, active_count)) * 100.0
+
+    # Check 2: horizontal placement / left negative-space void across active transcript rows.
+    stage_w = max(1, x1 - x0)
+    left_fracs = [int(np.argmax(fg[r])) / stage_w for r in range(fg.shape[0]) if active_rows[r]]
+    median_left_frac = float(np.median(left_fracs)) if left_fracs else 0.0
+
+    # Check 3: on tall windows with dense sessions, sidebar rows should fill toward the bottom.
+    sidebar_bottom_gap = 0
+    if expect_dense_sidebar and h >= 840 and stage_x > 260:
+        sb_y0, sb_y1 = 300, h - 55
+        sb = rgb[sb_y0:sb_y1, 215 : stage_x - 16].mean(axis=2)
+        dark_rows = (sb < 175.0).any(axis=1)
+        last_rel = int(np.where(dark_rows)[0][-1]) if dark_rows.any() else 0
+        sidebar_bottom_gap = (sb_y1 - sb_y0) - last_rel
+
+    failures: list[str] = []
+    if right_clip_rows >= 20 or (active_count >= 40 and right_clip_pct >= 5.0):
+        failures.append(f"right_edge_clip ({right_clip_rows} rows, {right_clip_pct:.1f}%)")
+    if median_left_frac > 0.62:
+        failures.append(f"left_negative_space_void (median_left={median_left_frac * 100:.1f}%)")
+    if expect_dense_sidebar and sidebar_bottom_gap > 110:
+        failures.append(f"sidebar_bottom_void ({sidebar_bottom_gap}px dead space)")
+
+    return LayoutAudit(
+        name=name or path.stem,
+        width=w,
+        height=h,
+        stage_x=stage_x,
+        right_clip_rows=right_clip_rows,
+        right_clip_pct=round(right_clip_pct, 1),
+        median_left_frac=round(median_left_frac, 3),
+        sidebar_bottom_gap=sidebar_bottom_gap,
+        failures=failures,
+    )
+
+
+def build_stress_fixtures(base_fixture: Path) -> list[tuple[str, str, bool, dict]]:
+    """Build realistic stress fixtures covering wide tool names, cron bubbles, tables, and 25+ chats."""
+    base = json.loads(base_fixture.read_text(encoding="utf-8"))
+    cron_msg = (
+        "Cronjob Response (job_id: 6f3b2d2a)\n------------\n\n"
+        "Cron 'zae-guest-archive' failed: path resolves outside workspace "
+        "(/home/niteris/.hermes/cron/output/6f3b2d2a-long-filename-without-spaces-overflow.log).\n"
+        "See full output under ~/dev/hermes/logs/cron/6f3b2d2a.log with `hermes cron pause 6f3b2d2a`.\n\n"
+        'To stop or manage this reminder, reply "stop reminder".'
+    )
+    sessions = [
+        {
+            "session_id": f"stress-s-{i}",
+            "title": f"fbuild-work · Dec 28 {20 - i % 12:02d}:{(i * 7) % 60:02d}",
+            "last_active_at": 1700000000 - i * 3600,
+            "running": i == 0,
+        }
+        for i in range(25)
+    ]
+
+    def make(items: list[dict], title: str) -> dict:
+        fx = json.loads(json.dumps(base))
+        fx["theme"] = "light"
+        fx["page"] = "chat"
+        fx["sessions"] = json.loads(json.dumps(sessions))
+        fx["sessions"][2]["session_id"] = fx["active"]["session_id"]
+        fx["sessions"][2]["title"] = title
+        fx["active"]["title"] = title
+        fx["active"]["running"] = False
+        fx["active"]["items"] = items
+        return fx
+
+    tool_cron = make(
+        [
+            {
+                "kind": "tool",
+                "id": "t-long",
+                "name": "mcp_very_long_tool_name_" + "x" * 90,
+                "context": "aws s3 cp /home/niteris/videos/archive-master-4k-h265-final.mp4 s3://bucket/" + "y" * 160,
+                "status": "done",
+                "duration_s": 4.2,
+            },
+            {"kind": "user", "text": cron_msg, "pending": False},
+            {"kind": "user", "text": cron_msg, "pending": False},
+        ],
+        "Archive Ben Swanson video to S3",
+    )
+    wide_table = make(
+        [
+            {
+                "kind": "assistant",
+                "text": (
+                    "| " + " | ".join(f"Col{i}" for i in range(9)) + " |\n|"
+                    + "---|" * 9 + "\n| "
+                    + " | ".join(f"longvalue_{i}_abcdef" for i in range(9)) + " |\n\n"
+                    "```\n" + "A" * 220 + "\n```"
+                ),
+                "streaming": False,
+            },
+            {"kind": "user", "text": cron_msg, "pending": False},
+        ],
+        "Wide table and code block",
+    )
+    compact_url = make(
+        [
+            {
+                "kind": "user",
+                "text": "Inspect https://example.com/" + "segment/" * 28 + "report.json and summarize.",
+                "pending": False,
+            },
+            {
+                "kind": "assistant",
+                "text": "Checked the long URL cleanly without overflowing the transcript column.",
+                "streaming": False,
+            },
+        ],
+        "Compact viewport long URL",
+    )
+    return [
+        ("long_tool_and_cron", "1280x908", True, tool_cron),
+        ("wide_table_and_code", "1280x908", True, wide_table),
+        ("compact_long_url", "1024x700", False, compact_url),
+        ("wide_viewport_dense", "1600x960", True, tool_cron),
+    ]
+
+
+def run_stress_audit(binary: Path, base_fixture: Path, out_dir: Path | None = None) -> int:
+    import subprocess
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        work = out_dir if out_dir is not None else Path(td)
+        work.mkdir(parents=True, exist_ok=True)
+        audits: list[LayoutAudit] = []
+        for name, size, dense_sb, fx in build_stress_fixtures(base_fixture):
+            fx_path = work / f"{name}.json"
+            png_path = work / f"{name}.png"
+            fx_path.write_text(json.dumps(fx, indent=2), encoding="utf-8")
+            subprocess.run(
+                [str(binary), "--fixture", str(fx_path), "--screenshot", str(png_path), "--size", size],
+                check=True,
+                timeout=30,
+                capture_output=True,
+            )
+            audits.append(audit_chat_screenshot(png_path, name=name, expect_dense_sidebar=dense_sb))
+
+    print(f"{'stress_case':22} {'SIZE':>9} {'CLIP':>6} {'LVOID':>6} {'SBGAP':>6}  STATUS")
+    print("-" * 72)
+    failed = 0
+    for a in audits:
+        status = "PASS" if a.ok else "FAIL: " + "; ".join(a.failures)
+        if not a.ok:
+            failed += 1
+        print(
+            f"{a.name:22} {a.width}x{a.height:<4} "
+            f"{a.right_clip_rows:5d}r {a.median_left_frac * 100:5.1f}% {a.sidebar_bottom_gap:4d}px  {status}"
+        )
+    return 1 if failed else 0
+
+
 def run_selftest() -> int:
     import tempfile
     with tempfile.TemporaryDirectory() as td:
@@ -484,6 +697,24 @@ def run_selftest() -> int:
         assert m_sh.composite >= 92.0, f"3px shift should be >= 92%, got {m_sh.composite}"
         assert m_wr.composite < 45.0, f"wrong layout should be < 45%, got {m_wr.composite}"
         assert m_bl.composite < 35.0, f"blank should be < 35%, got {m_bl.composite}"
+
+        # Audit selftest: right-clipped shifted bubble must FAIL; centered bubble must PASS.
+        clipped = np.full((900, 1280, 3), (244, 244, 244), dtype=np.uint8)
+        clipped[:, 540:542] = (210, 210, 210)
+        clipped[120:420, 1140:1278] = (220, 220, 224)  # bubble pushed off right edge
+        clipped[140:400, 1160:1276] = (40, 40, 48)
+        Image.fromarray(clipped).save(p / "clipped.png")
+        a_bad = audit_chat_screenshot(p / "clipped.png", name="clipped")
+        assert not a_bad.ok, f"clipped layout must fail audit, got {a_bad}"
+
+        clean = np.full((900, 1280, 3), (244, 244, 244), dtype=np.uint8)
+        clean[:, 540:542] = (210, 210, 210)
+        clean[120:260, 620:1180] = (225, 225, 230)
+        clean[320:820, 230:480] = (40, 40, 48)
+        Image.fromarray(clean).save(p / "clean.png")
+        a_ok = audit_chat_screenshot(p / "clean.png", name="clean", expect_dense_sidebar=True)
+        assert a_ok.ok, f"clean layout must pass audit, got {a_ok}"
+
         print("SELFTEST PASSED")
         return 0
 
@@ -511,11 +742,26 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--out", type=Path, required=True)
     st.add_argument("--title", default="Milestone Comparison")
 
+    au = sub.add_parser("audit")
+    au.add_argument("image", type=Path)
+    au.add_argument("--dense-sidebar", action="store_true")
+
+    sa = sub.add_parser("stress-audit")
+    sa.add_argument("--bin", dest="binary", type=Path, required=True)
+    sa.add_argument("--base-fixture", type=Path, required=True)
+    sa.add_argument("--out", type=Path, default=None)
+
     sub.add_parser("selftest")
 
     args = parser.parse_args(argv)
     if args.cmd == "selftest":
         return run_selftest()
+    if args.cmd == "audit":
+        res = audit_chat_screenshot(args.image, expect_dense_sidebar=args.dense_sidebar)
+        print(json.dumps(asdict(res), indent=2))
+        return 0 if res.ok else 1
+    if args.cmd == "stress-audit":
+        return run_stress_audit(args.binary, args.base_fixture, args.out)
     if args.cmd == "compare":
         m = compare_pair(args.ref, args.cand, name=args.name, diff_path=args.diff)
         print_table([m])

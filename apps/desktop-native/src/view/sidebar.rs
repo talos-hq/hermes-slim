@@ -216,12 +216,13 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 f.sized_label("Untitled chat", 13.0, theme::strong());
             });
         } else if !visible.is_empty() {
-            // Keep the machine card tightly sized to the visible sessions (matching Electron's
-            // white dock floor below the active machine group instead of filling to y=760!).
+            // Keep the machine card tightly sized when only 1 session exists, and expand smoothly
+            // to fill the full available sidebar height when many sessions exist (no dead bottom void).
             let list_h = if visible.len() <= 1 {
                 ROW_H
             } else {
-                (visible.len() as f32 * 48.0).clamp(ROW_H, 420.0)
+                let max_h = (f.available_height() - 16.0).max(ROW_H);
+                (visible.len() as f32 * 48.0).clamp(ROW_H, max_h)
             };
             let view = ScrollOptions::new("sessions", list_h);
             ctx.scroll(f, &view, |f, ctx| {

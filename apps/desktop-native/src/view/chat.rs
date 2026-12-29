@@ -7,7 +7,7 @@
 use super::{boot, composer, nav, prompts, transcript, ViewCtx};
 use crate::model::{Action, AppState, Connection};
 use crate::theme;
-use kernal_api::gfx::{Edge, Frame, PaneOptions, ScrollOptions, TextRole};
+use kernal_api::gfx::{Edge, Frame, PaneOptions, RegionStyle, ScrollOptions, TextRole};
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let palette = theme::palette(state.theme);
@@ -44,6 +44,15 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         return;
     }
 
+    // Capture the real stage viewport width BEFORE entering ScrollArea so wide transcript items
+    // can never inflate `available_width()` and push the reading column off the right edge.
+    let stage_w = f.available_width();
+    let max_fit = (stage_w - 32.0).max(240.0);
+    let col_w = (stage_w - 102.0)
+        .max((stage_w - 40.0).min(634.0))
+        .clamp(240.0, max_fit.min(960.0));
+    let composer_w = col_w.max(708.0).min((stage_w - 16.0).max(240.0));
+
     // Conversation or booting: composer docked cleanly at the bottom of the stage (y=692..748).
     let stage_fill = if state.theme == crate::model::ThemeChoice::Light {
         kernal_api::gfx::Color::rgb(0xf4, 0xf4, 0xf4)
@@ -55,7 +64,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             .fill(stage_fill)
             .padding(10.0),
         |f| {
-            f.centered_column(708.0, 2.0, |f| {
+            f.centered_column(composer_w, 2.0, |f| {
                 bottom(f, state, ctx);
             });
         },
@@ -70,8 +79,12 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             boot::render(f, state, ctx, height);
         } else if let Some(session) = &state.active {
             f.space(6.0);
-            f.centered_column(634.0, 20.0, |f| {
-                transcript::render(f, state, session, ctx);
+            // Pin the inner scroll width to `stage_w` (captured outside ScrollArea) so
+            // `centered_column` always centers against the viewport, never expanded content.
+            f.region(&RegionStyle::new().width(stage_w).padding(0.0), |f| {
+                f.centered_column(col_w, 20.0, |f| {
+                    transcript::render(f, state, session, col_w, ctx);
+                });
             });
         }
     });

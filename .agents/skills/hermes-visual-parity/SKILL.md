@@ -53,14 +53,39 @@ Naive pixel match `%` is printed alongside for reference only (never in the comp
 (cd "$WT" && nix develop --command python3 apps/desktop-native/e2e/visual_parity.py \
   suite "$REF_DIR" "$CAND_DIR" --out "$REPORT_DIR")
 
-# 5. Generate Before | After | Target milestone strip
+# 5. Mandatory Stress & Geometric Defect Audit Gate (MUST PASS — catches clipping, scroll drift, negative-space voids)
+(cd "$WT" && nix develop --command python3 apps/desktop-native/e2e/visual_parity.py \
+  stress-audit --bin apps/desktop-native/target/debug/hermes-desktop \
+  --base-fixture apps/desktop-native/fixtures/conversation.json)
+
+# 6. Audit any individual live or golden screenshot for right-edge clipping / left void / sidebar truncation
+(cd "$WT" && nix develop --command python3 apps/desktop-native/e2e/visual_parity.py \
+  audit --dense-sidebar "$SCREENSHOT.png")
+
+# 7. Generate Before | After | Target milestone strip
 (cd "$WT" && nix develop --command python3 apps/desktop-native/e2e/visual_parity.py \
   strip "$BEFORE.png" "$AFTER.png" "$REF.png" --out "$STRIP.png" --title "Round N")
 ```
 
+## Mandatory Stress & Defect Audit Gate (Why Sterile Fixtures Alone Are Not Enough)
+
+Pairwise similarity against clean single-message / empty-state fixtures at `1280×800` **can score ≥ 95% while hiding catastrophic real-world regressions**:
+- A single long tool name, wide markdown table, or unbroken path inside `ScrollArea::vertical` expands `ScrollArea`'s `content_size.x`; on the next frame `f.available_width()` inside the scroll area inflates past the viewport and `centered_column` shoves every bubble/reply hundreds of pixels off the right edge, leaving a massive left negative-space desert.
+- Hardcoded scroll height ceilings (e.g. `420px`) look fine with 1 chat at `1280×800` but leave dead whitespace on tall windows (`908px+`) with 20–200 chats.
+
+Therefore **every milestone and closeout MUST pass `visual_parity.py stress-audit`** across dense real-world fixtures (`long_tool_and_cron`, `wide_table_and_code`, `compact_long_url`, `wide_viewport_dense`) at `1024×700`, `1280×908`, and `1600×960`:
+1. **`right_edge_clip`**: fails if foreground ink/cards slam into the right interior border of the chat frame (`>= 20` rows or `>= 5%` of active rows).
+2. **`left_negative_space_void`**: fails if median row left-offset exceeds `62%` of stage width.
+3. **`sidebar_bottom_void`**: fails if a dense (`>= 15` sessions) sidebar leaves `> 110px` of dead bottom void on tall windows (`H >= 840`).
+
+### Native Layout Invariants (`kernal_api::gfx` / `egui`)
+- **Viewport-lock scroll columns**: Always capture `stage_w = f.available_width()` **before** entering `ctx.scroll(...)`, compute `col_w` and `gutter` from `stage_w`, and render inside `RegionStyle::new().width(col_w)` — NEVER call `f.centered_column(...)` inside a `ScrollArea`.
+- **Bound every horizontal row inside transcripts**: Always truncate horizontal headers (`fit(f, name, ...)`) and cap cards/bubbles against explicit `col_w` (`max-width: min(100%, max(376px, 60%))` matching Electron Portal).
+- **Dynamic tall-window scroll heights**: Size multi-item scroll containers against `(f.available_height() - margin).max(ROW_H)`, never a hardcoded pixel cap like `420.0`.
+
 ## Coarse-to-Fine Top-5 Parity Loop
 
-Repeat until mean composite similarity across all core surfaces reaches **≥ 95.0%**:
+Repeat until mean composite similarity across all core surfaces reaches **≥ 95.0%** **AND** `visual_parity.py stress-audit` passes 100%:
 
 1. **Explore**: Run `visual_parity.py suite`, visually inspect every 4-panel diff PNG (`*.diff.png`) — RED = missing from Rust, CYAN = extra in Rust, WHITE = matched. Rank the **top 5 highest-impact structural/visual deltas** (coarse shell/chrome/palette first, then chat/sidebar/composer geometry, then secondary pages, then fine spacing/typography/icons).
 2. **Track**: File **5 native GitHub sub-issues** under the parity Meta Issue (`gh issue create --parent <META>` + verify `sub_issues`).
