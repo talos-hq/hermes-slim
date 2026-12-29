@@ -137,3 +137,9 @@ and streaming (one token per frame, up to 60 Hz). The scroll and resize tests
 are uncapped. FPS measures completed work, independent of monitor refresh.
 Phase means split layout, tessellation and draw submission, and presentation.
 The middle phase also includes resize setup. Debug denotes the dev profile.
+
+For a separate correctness run, set `KERNAL_VERIFY_DAMAGE=1` when running
+`python3 e2e/bench.py release`. Each partial GPU redraw is read back and
+compared byte for byte against a complete GPU redraw of the same frame.
+Check stderr for `verified partial redraw` to confirm coverage. Readback
+and the second render distort timings, so unset the variable for benchmarks.

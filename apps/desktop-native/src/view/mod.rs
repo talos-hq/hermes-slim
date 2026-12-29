@@ -22,6 +22,7 @@ use kernal_api::gfx::{Frame, Rect, ScrollOptions, Scrolled};
 #[derive(Debug)]
 pub struct ViewCtx {
     text: widgets::TextCache,
+    transcript: transcript::Rows,
     /// A real window (timers, pulses) rather than an offscreen snapshot.
     pub live: bool,
     pub theme: ThemeChoice,
@@ -72,6 +73,7 @@ impl ViewCtx {
         Self {
             live,
             text: Default::default(),
+            transcript: Default::default(),
             theme: ThemeChoice::default(),
             seen_scroll_epoch: u64::MAX,
             elapsed_ms: 0,
