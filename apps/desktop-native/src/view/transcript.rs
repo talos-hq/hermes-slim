@@ -3,7 +3,7 @@
 //! - Assistant messages: clean left-aligned markdown directly on the stage
 //! - Tool calls: sleek soft rounded cards with compact status line
 
-use super::widgets::{fit, hint};
+use super::widgets::hint;
 use super::ViewCtx;
 use crate::model::{Action, ActiveSession, AppState, Item, ToolStatus};
 use crate::theme;
@@ -35,10 +35,7 @@ pub fn render(
                 // Match Electron Portal (`max-width: min(100%, max(23.75rem, 60%))`) using the
                 // bounded viewport column width so ScrollArea expansion can never push bubbles right.
                 let max_bubble = (col_w * 0.593).max(376.0).min((col_w - 28.0).max(140.0));
-                let longest_line = text
-                    .lines()
-                    .map(|line| f.text_width(line, theme::TEXT_SIZE))
-                    .fold(0.0_f32, f32::max);
+                let longest_line = ctx.text.longest(f, text, theme::TEXT_SIZE);
                 let est = (longest_line + 28.0).clamp(140.0, max_bubble);
                 let push = (col_w - est - 24.0).max(0.0);
                 f.horizontal(|f| {
@@ -85,7 +82,7 @@ pub fn render(
                     let suffix = format!("{verb}{took}");
                     let max_name_w =
                         (col_w - f.text_width(&suffix, theme::HINT_SIZE) - 72.0).max(80.0);
-                    let shown_name = fit(f, name, theme::TEXT_SIZE, max_name_w);
+                    let shown_name = ctx.text.fit(f, name, theme::TEXT_SIZE, max_name_w);
                     f.horizontal(|f| {
                         f.status(&shown_name, role);
                         hint(f, state.theme, &suffix);

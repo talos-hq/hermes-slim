@@ -337,6 +337,14 @@ impl gfx::App for App {
             self.note_presses(f);
         }
         self.frames += 1;
+        #[cfg(feature = "frame-bench")]
+        if std::env::var("KERNAL_FRAME_BENCH").as_deref() == Ok("streaming_markdown") {
+            if let Some(crate::model::Item::Assistant { text, .. }) =
+                self.state.active.as_mut().and_then(|s| s.items.last_mut())
+            {
+                text.push_str(" token");
+            }
+        }
         self.ctx.begin_frame(self.state.theme);
         shell::render(f, &self.state, &mut self.ctx);
         for action in std::mem::take(&mut self.ctx.actions) {
@@ -375,5 +383,47 @@ impl gfx::App for App {
             };
             f.request_repaint_after(Duration::from_millis(wait));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kernal_api::gfx::{Harness, WindowOptions};
+
+    #[test]
+    fn dense_sidebar_scroll_keeps_the_clicked_session_id() {
+        let mut state: AppState =
+            serde_json::from_str(include_str!("../fixtures/conversation.json")).unwrap();
+        let template = state.sessions[0].clone();
+        state.sessions = (0..201)
+            .map(|i| crate::model::SessionRow {
+                title: format!("Session {i}"),
+                session_id: i.to_string(),
+                ..template.clone()
+            })
+            .collect();
+        let options = WindowOptions::new("chat")
+            .size(1280., 800.)
+            .theme(theme::theme(state.theme));
+        let mut harness = Harness::new(&options).unwrap();
+        let mut app = App::offline(state, true);
+        harness.run(&mut app, 3);
+        harness.pointer_move(300., 500.);
+        harness.step(&mut app);
+        harness.scroll(0., -2200.);
+        harness.run(&mut app, 32);
+        let rows: Vec<_> = app
+            .ctx
+            .hits
+            .iter()
+            .filter_map(|(key, rect)| Some((key.strip_prefix("sidebar.session.")?, *rect)))
+            .collect();
+        assert!((5..=14).contains(&rows.len()));
+        let (id, [x, y, w, h]) = rows[rows.len() / 2];
+        let id = id.to_owned();
+        assert!(id.parse::<usize>().unwrap() > 30);
+        harness.click(&mut app, x + w / 2., y + h / 2.);
+        assert_eq!(app.state.active_id(), Some(id.as_str()));
     }
 }

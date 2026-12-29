@@ -76,6 +76,54 @@ pub fn hermes_avatar(f: &mut Frame<'_>, px: f32) {
     );
 }
 
+/// Per-window cache for hot scroll paths. Exact keys avoid collision-induced truncation.
+#[derive(Default, Debug)]
+pub(super) struct TextCache {
+    fits: std::collections::HashMap<(String, u32, u32, u32), String>,
+    widths: std::collections::HashMap<(String, u32, u32), f32>,
+}
+
+impl TextCache {
+    pub(super) fn fit(&mut self, f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
+        if text.len() > 4096 {
+            return fit(f, text, size, width);
+        }
+        let key = (
+            text.to_owned(),
+            size.to_bits(),
+            width.to_bits(),
+            f.pixels_per_point().to_bits(),
+        );
+        if self.fits.len() >= 512 {
+            self.fits.clear();
+        }
+        self.fits
+            .entry(key)
+            .or_insert_with(|| fit(f, text, size, width))
+            .clone()
+    }
+
+    pub(super) fn longest(&mut self, f: &Frame<'_>, text: &str, size: f32) -> f32 {
+        let measure = || {
+            text.lines()
+                .map(|line| f.text_width(line, size))
+                .fold(0.0_f32, f32::max)
+        };
+        if text.len() > 8192 {
+            return measure();
+        }
+        let key = (
+            text.to_owned(),
+            size.to_bits(),
+            f.pixels_per_point().to_bits(),
+        );
+        if self.widths.len() >= 512 {
+            self.widths.clear();
+        }
+        *self.widths.entry(key).or_insert_with(measure)
+    }
+}
+
 /// `text` cut with an ellipsis so it fits `width` on one line at `size`.
 pub fn fit(f: &Frame<'_>, text: &str, size: f32, width: f32) -> String {
     let text = text.lines().next().unwrap_or_default();

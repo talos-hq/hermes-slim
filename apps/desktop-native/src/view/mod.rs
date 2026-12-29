@@ -21,6 +21,7 @@ use kernal_api::gfx::{Frame, Rect, ScrollOptions, Scrolled};
 /// hand-offs, widget rects and the secret buffer (which must never enter `AppState`).
 #[derive(Debug)]
 pub struct ViewCtx {
+    text: widgets::TextCache,
     /// A real window (timers, pulses) rather than an offscreen snapshot.
     pub live: bool,
     pub theme: ThemeChoice,
@@ -70,6 +71,7 @@ impl ViewCtx {
     pub fn new(live: bool) -> Self {
         Self {
             live,
+            text: Default::default(),
             theme: ThemeChoice::default(),
             seen_scroll_epoch: u64::MAX,
             elapsed_ms: 0,

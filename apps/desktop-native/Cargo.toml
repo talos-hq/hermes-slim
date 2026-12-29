@@ -10,12 +10,15 @@ description = "Native Hermes desktop UI on the kernal-api gfx facade"
 name = "hermes-desktop"
 path = "src/main.rs"
 
+[features]
+frame-bench = ["kernal-api/gfx-bench"]
+
 [dependencies]
 # Only the `kernal_api::gfx` facade and `kernal_api::async_engine`/`http::websocket` are used:
 # no direct egui, winit or tokio dependency (kernal-api's boundary rules).
 # Unreleased chat widgets (markdown, stick-to-bottom scroll, waker, clipboard):
 # forge-ci/kernal-api#782. Return to a crates.io pin once it ships.
-kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "ea16b38ba84cbffe279670b3f47002fffae92b91", default-features = false, features = ["gfx-egui", "websocket-client", "app-catalog"] }
+kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "03f41dc07a6fd24e46f034c5c3767efb64f15f43", default-features = false, features = ["gfx-gl", "websocket-client", "app-catalog"] }
 png = "=0.18.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.151"

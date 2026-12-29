@@ -7,7 +7,7 @@
 //! - `• This device / Connected` machine card + blue-bordered `Hermes` agent card
 //! - Rounded session rows (`Untitled chat` when on landing, or visible sessions)
 
-use super::widgets::{age, fit, input};
+use super::widgets::{age, input};
 use super::{FocusOwner, ViewCtx};
 use crate::model::{Action, AppState, Page, SessionRow};
 use crate::theme;
@@ -225,6 +225,18 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 (visible.len() as f32 * 48.0).clamp(ROW_H, max_h)
             };
             let view = ScrollOptions::new("sessions", list_h);
+            if visible.len() > 16 {
+                // Session cards are 20 points high with 8 points of padding on each side.
+                // scroll_rows adds theme spacing between them.
+                let first = ctx.order.len();
+                let tracked = f.tracked(|f| {
+                    f.scroll_rows(&view, 36., visible.len(), |f, index| {
+                        session_row(f, state, ctx, visible[index]);
+                    })
+                });
+                ctx.clip(first, tracked.rect);
+                return;
+            }
             ctx.scroll(f, &view, |f, ctx| {
                 for row in &visible {
                     session_row(f, state, ctx, row);
@@ -280,16 +292,19 @@ fn session_row(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &Ses
     let stamp = age(state.now, row.last_active_at);
     let marker = if row.running { "• " } else { "" };
     let id = format!("sidebar.session.{}", row.session_id);
-    let clicked = ctx.track(f, id, |f| {
+    let stamp_width = f.text_width(&stamp, 11.5);
+    let stamp_w = if stamp.is_empty() {
+        0.
+    } else {
+        stamp_width + 12.
+    };
+    let clicked = f.tracked(|f| {
         f.clickable_region(&style, |f| {
             f.horizontal(|f| {
-                let stamp_w = if stamp.is_empty() {
-                    0.0
-                } else {
-                    f.text_width(&stamp, 11.5) + 12.0
-                };
                 let max_label_w = (f.available_width() - stamp_w - 8.0).max(40.0);
-                let title = fit(f, &format!("{marker}{}", row.label()), 13.0, max_label_w);
+                let title = ctx
+                    .text
+                    .fit(f, &format!("{marker}{}", row.label()), 13.0, max_label_w);
                 let ts = if selected {
                     theme::strong()
                 } else {
@@ -300,7 +315,7 @@ fn session_row(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &Ses
                 };
                 f.sized_label(&title, 13.0, ts);
                 if !stamp.is_empty() {
-                    let gap = (f.available_width() - f.text_width(&stamp, 11.5) - 2.0).max(0.0);
+                    let gap = (f.available_width() - stamp_width - 2.0).max(0.0);
                     if gap > 0.0 {
                         f.space(gap);
                     }
@@ -309,7 +324,8 @@ fn session_row(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &Ses
             });
         })
     });
-    if clicked {
+    ctx.hit(id, clicked.rect);
+    if clicked.inner {
         ctx.emit(Action::SelectSession {
             session_id: row.session_id.clone(),
         });

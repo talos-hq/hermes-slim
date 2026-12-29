@@ -113,3 +113,27 @@ then `..."name":"apply","value":"session"` (or `"default"`); for Settings
 `"name":"edit","value":{"key":"approvals.mode","value":"smart"}` then `"name":"save"`,
 and `"name":"set_key"` / `"remove_key"` with `{"key":"OPENROUTER_API_KEY","value":"..."}`.
 SIGTERM closes the window and exits 0. Escape does nothing.
+
+### Live graphics benchmark
+
+Linux windows use hardware OpenGL through the optional kernal-api EGL backend.
+The desktop enables it by default. Set `LIBGL_ALWAYS_SOFTWARE=1` to compare
+the CPU path on the same build. Offscreen PNGs always use the CPU renderer.
+
+From this directory on a live X11 or XWayland display, run
+
+```sh
+soldr cargo build --profile dev --features frame-bench
+soldr cargo build --release --features frame-bench
+python3 e2e/bench.py
+```
+
+The driver opens temporary fixture windows, with five warmup frames and 100
+measured frames per workload (10 for idle). It times 1280×800 at 1× and
+1920×1200 at 1.5×. Resize varies the logical dimensions from 1024×700 to
+1600×960. Latencies in milliseconds include a server round trip and a GPU
+completion fence. FPS and process CPU percent include pacing for idle (2 Hz)
+and streaming (one token per frame, up to 60 Hz). The scroll and resize tests
+are uncapped. FPS measures completed work, independent of monitor refresh.
+Phase means split layout, tessellation and draw submission, and presentation.
+The middle phase also includes resize setup. Debug denotes the dev profile.
