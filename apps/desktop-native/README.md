@@ -143,3 +143,25 @@ For a separate correctness run, set `KERNAL_VERIFY_DAMAGE=1` when running
 compared byte for byte against a complete GPU redraw of the same frame.
 Check stderr for `verified partial redraw` to confirm coverage. Readback
 and the second render distort timings, so unset the variable for benchmarks.
+
+The benchmark also writes per-phase percentiles to stderr. Each
+`phase_ms` row contains the case, HiDPI flag and percentile followed by
+these values in milliseconds, in order.
+
+| Field | Interval |
+|---|---|
+| configure | Window configuration and initial X sync, when applicable |
+| layout | egui input handling, widget layout and interaction |
+| tessellation | Shape selection, clipping and tessellation |
+| submission | CPU time submitting GL paint commands, texture updates and any retained-buffer blit |
+| GPU | GL_TIME_ELAPSED query for the submitted paint commands, overlapping CPU time |
+| swap | EGL presentation call |
+| finish | CPU wait for glFinish |
+| sync | Final X server round trip |
+| residual | Other host work including resize storage, damage calculation and partial clear |
+| total | Completed wall-clock frame time |
+
+The GPU query runs only on painted GL frames and returns zero on skipped
+draws. Each percentile is computed separately for its column. Do not sum
+percentiles. Run the same matrix repeatedly to assess scheduling variance.
+Use the first OpenGL results from issue #348 for speedup comparisons.

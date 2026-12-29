@@ -8,7 +8,7 @@
 //! - Rounded session rows (`Untitled chat` when on landing, or visible sessions)
 
 use super::widgets::{age, input};
-use super::{FocusOwner, ViewCtx};
+use super::{retained::Content, FocusOwner, ViewCtx};
 use crate::model::{Action, AppState, Page, SessionRow};
 use crate::theme;
 use kernal_api::gfx::{Frame, Icon, RegionStyle, ScrollOptions, TextStyle};
@@ -18,86 +18,11 @@ const ROW_H: f32 = 40.0;
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let palette = theme::palette(state.theme);
 
-    // Header: `Chats` 30px display title (y≈34) + compact square Filter / Search icon buttons.
-    f.space(4.0);
-    f.horizontal(|f| {
-        f.space(4.0);
-        f.sized_label("Chats", 30.0, theme::display(state.theme));
-        let gap = (f.available_width() - 68.0).max(0.0);
-        if gap > 0.0 {
-            f.space(gap);
-        }
-        let icon_btn = RegionStyle::new()
-            .fill(palette.pill)
-            .corner_radius(6.0)
-            .padding_xy(7.0, 6.0);
-        f.vertical(|f| {
-            f.space(6.0);
-            f.horizontal(|f| {
-                f.region(&icon_btn, |f| {
-                    f.icon_color(Icon::Filter, 15.0, palette.muted);
-                });
-                f.space(4.0);
-                let search_clicked = ctx.track(f, "sidebar.search.toggle", |f| {
-                    f.clickable_region(&icon_btn, |f| {
-                        f.icon_color(Icon::Search, 15.0, palette.muted);
-                    })
-                });
-                if search_clicked {
-                    if state.search_open {
-                        ctx.emit(Action::CloseSearch);
-                    } else {
-                        ctx.emit(Action::OpenSearch);
-                    }
-                }
-            });
+    f.tracked(|f| {
+        ctx.retain(f, Content::Header(state.search_open), |f, ctx| {
+            header(f, state, ctx)
         });
     });
-
-    f.space(13.0);
-
-    // `New chat` 40px pill button (y=97..137) with right-aligned `CTRL` `N` keycaps.
-    let new_chat_style = RegionStyle::new()
-        .fill(palette.pill)
-        .corner_radius(6.0)
-        .padding_xy(12.0, 9.0)
-        .full_width(true)
-        .min_height(20.0);
-    let new_clicked = ctx.track(f, "sidebar.new_session", |f| {
-        f.clickable_region(&new_chat_style, |f| {
-            f.horizontal(|f| {
-                f.icon_color(Icon::Chat, 15.0, palette.foreground);
-                f.space(4.0);
-                f.sized_label(
-                    "New chat",
-                    13.5,
-                    TextStyle {
-                        color: Some(palette.foreground),
-                        strong: true,
-                        ..Default::default()
-                    },
-                );
-                let gap = (f.available_width() - 66.0).max(0.0);
-                if gap > 0.0 {
-                    f.space(gap);
-                }
-                let keycap = RegionStyle::new()
-                    .fill(palette.nav_active)
-                    .corner_radius(3.0)
-                    .padding_xy(5.0, 2.0);
-                f.region(&keycap, |f| {
-                    f.sized_label("CTRL", 10.5, theme::mono_muted(state.theme));
-                });
-                f.space(3.0);
-                f.region(&keycap, |f| {
-                    f.sized_label("N", 10.5, theme::mono_muted(state.theme));
-                });
-            });
-        })
-    });
-    if new_clicked {
-        ctx.emit(Action::NewSession);
-    }
 
     // Inline search field when search is active (keeps `sidebar.search` reachable).
     if state.search_open || !state.session_filter.is_empty() {
@@ -147,64 +72,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         .padding_xy(8.0, 6.0)
         .full_width(true);
     f.region(&machine_card, |f| {
-        f.horizontal(|f| {
-            f.space(4.0);
-            f.sized_label("•", 14.0, theme::success_text(state.theme));
-            f.sized_label("This device", 12.5, theme::strong());
-            let gap = (f.available_width() - 102.0).max(0.0);
-            if gap > 0.0 {
-                f.space(gap);
-            }
-            f.sized_label("Connected", 12.0, theme::success_text(state.theme));
-            f.space(4.0);
-            f.icon_color(Icon::Plus, 12.0, palette.muted);
-            f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+        f.tracked(|f| {
+            let content = Content::Agent(state.profile.clone(), visible.len());
+            ctx.retain(f, content, |f, _| agent(f, state, &count_label));
         });
-        f.space(4.0);
-
-        // Active Agent card with 1px royal-blue accent outline & soft lavender diagonal wash matching Electron.
-        let agent_card_light = RegionStyle::new()
-            .border(palette.primary)
-            .border_width(1.0)
-            .corner_radius(9.0)
-            .padding_xy(10.0, 10.5)
-            .full_width(true)
-            .min_height(36.0);
-        let agent_card_dark = agent_card_light.fill(palette.surface);
-        let render_agent_body = |f: &mut Frame<'_>| {
-            f.horizontal_centered(34.0, |f| {
-                super::widgets::hermes_avatar(f, 32.0);
-                f.list(|f| {
-                    f.list(|f| {
-                        let name = if state.profile.is_empty() || state.profile == "default" {
-                            "Hermes"
-                        } else {
-                            state.profile.as_str()
-                        };
-                        f.sized_label(name, 13.5, theme::strong());
-                        f.sized_label(&count_label, 11.5, theme::muted(state.theme));
-                    });
-                });
-                let gap = (f.available_width() - 16.0).max(0.0);
-                if gap > 0.0 {
-                    f.space(gap);
-                }
-                f.icon_color(Icon::ChevronDown, 13.0, palette.muted);
-            });
-        };
-        if state.theme == crate::model::ThemeChoice::Light {
-            let (bg_size, bg_rgba) = super::widgets::agent_card_bg_data();
-            f.image_region(
-                "portal.agent.card.bg",
-                bg_size,
-                bg_rgba,
-                &agent_card_light,
-                render_agent_body,
-            );
-        } else {
-            f.region(&agent_card_dark, render_agent_body);
-        }
-
         // Session list rows (or `Untitled chat` active pill on landing).
         if visible.is_empty() && state.active.is_none() {
             let untitled = RegionStyle::new()
@@ -238,9 +109,21 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 return;
             }
             ctx.scroll(f, &view, |f, ctx| {
-                for row in &visible {
-                    session_row(f, state, ctx, row);
-                }
+                let labels = visible
+                    .iter()
+                    .map(|row| super::retained::SessionLabel {
+                        id: row.session_id.clone(),
+                        title: row.label().to_owned(),
+                        stamp: age(state.now, row.last_active_at),
+                        running: row.running,
+                        selected: state.active_id() == Some(row.session_id.as_str()),
+                    })
+                    .collect();
+                ctx.retain(f, Content::Sessions(labels), |f, ctx| {
+                    for row in &visible {
+                        session_row(f, state, ctx, row);
+                    }
+                });
             });
         }
     });
@@ -329,5 +212,150 @@ fn session_row(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, row: &Ses
         ctx.emit(Action::SelectSession {
             session_id: row.session_id.clone(),
         });
+    }
+}
+
+fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
+    // Header: `Chats` 30px display title (y≈34) + compact square Filter / Search icon buttons.
+    f.space(4.0);
+    f.horizontal(|f| {
+        f.space(4.0);
+        f.sized_label("Chats", 30.0, theme::display(state.theme));
+        let gap = (f.available_width() - 68.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
+        }
+        let icon_btn = RegionStyle::new()
+            .fill(palette.pill)
+            .corner_radius(6.0)
+            .padding_xy(7.0, 6.0);
+        f.vertical(|f| {
+            f.space(6.0);
+            f.horizontal(|f| {
+                f.region(&icon_btn, |f| {
+                    f.icon_color(Icon::Filter, 15.0, palette.muted);
+                });
+                f.space(4.0);
+                let search_clicked = ctx.track(f, "sidebar.search.toggle", |f| {
+                    f.clickable_region(&icon_btn, |f| {
+                        f.icon_color(Icon::Search, 15.0, palette.muted);
+                    })
+                });
+                if search_clicked {
+                    if state.search_open {
+                        ctx.emit(Action::CloseSearch);
+                    } else {
+                        ctx.emit(Action::OpenSearch);
+                    }
+                }
+            });
+        });
+    });
+
+    f.space(13.0);
+
+    // `New chat` 40px pill button (y=97..137) with right-aligned `CTRL` `N` keycaps.
+    let new_chat_style = RegionStyle::new()
+        .fill(palette.pill)
+        .corner_radius(6.0)
+        .padding_xy(12.0, 9.0)
+        .full_width(true)
+        .min_height(20.0);
+    let new_clicked = ctx.track(f, "sidebar.new_session", |f| {
+        f.clickable_region(&new_chat_style, |f| {
+            f.horizontal(|f| {
+                f.icon_color(Icon::Chat, 15.0, palette.foreground);
+                f.space(4.0);
+                f.sized_label(
+                    "New chat",
+                    13.5,
+                    TextStyle {
+                        color: Some(palette.foreground),
+                        strong: true,
+                        ..Default::default()
+                    },
+                );
+                let gap = (f.available_width() - 66.0).max(0.0);
+                if gap > 0.0 {
+                    f.space(gap);
+                }
+                let keycap = RegionStyle::new()
+                    .fill(palette.nav_active)
+                    .corner_radius(3.0)
+                    .padding_xy(5.0, 2.0);
+                f.region(&keycap, |f| {
+                    f.sized_label("CTRL", 10.5, theme::mono_muted(state.theme));
+                });
+                f.space(3.0);
+                f.region(&keycap, |f| {
+                    f.sized_label("N", 10.5, theme::mono_muted(state.theme));
+                });
+            });
+        })
+    });
+    if new_clicked {
+        ctx.emit(Action::NewSession);
+    }
+}
+
+fn agent(f: &mut Frame<'_>, state: &AppState, count_label: &str) {
+    let palette = theme::palette(state.theme);
+    f.horizontal(|f| {
+        f.space(4.0);
+        f.sized_label("•", 14.0, theme::success_text(state.theme));
+        f.sized_label("This device", 12.5, theme::strong());
+        let gap = (f.available_width() - 102.0).max(0.0);
+        if gap > 0.0 {
+            f.space(gap);
+        }
+        f.sized_label("Connected", 12.0, theme::success_text(state.theme));
+        f.space(4.0);
+        f.icon_color(Icon::Plus, 12.0, palette.muted);
+        f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+    });
+    f.space(4.0);
+
+    // Active Agent card with 1px royal-blue accent outline & soft lavender diagonal wash matching Electron.
+    let agent_card_light = RegionStyle::new()
+        .border(palette.primary)
+        .border_width(1.0)
+        .corner_radius(9.0)
+        .padding_xy(10.0, 10.5)
+        .full_width(true)
+        .min_height(36.0);
+    let agent_card_dark = agent_card_light.fill(palette.surface);
+    let render_agent_body = |f: &mut Frame<'_>| {
+        f.horizontal_centered(34.0, |f| {
+            super::widgets::hermes_avatar(f, 32.0);
+            f.list(|f| {
+                f.list(|f| {
+                    let name = if state.profile.is_empty() || state.profile == "default" {
+                        "Hermes"
+                    } else {
+                        state.profile.as_str()
+                    };
+                    f.sized_label(name, 13.5, theme::strong());
+                    f.sized_label(count_label, 11.5, theme::muted(state.theme));
+                });
+            });
+            let gap = (f.available_width() - 16.0).max(0.0);
+            if gap > 0.0 {
+                f.space(gap);
+            }
+            f.icon_color(Icon::ChevronDown, 13.0, palette.muted);
+        });
+    };
+    if state.theme == crate::model::ThemeChoice::Light {
+        let (bg_size, bg_rgba) = super::widgets::agent_card_bg_data();
+        f.image_region(
+            "portal.agent.card.bg",
+            bg_size,
+            bg_rgba,
+            &agent_card_light,
+            render_agent_body,
+        );
+    } else {
+        f.region(&agent_card_dark, render_agent_body);
     }
 }

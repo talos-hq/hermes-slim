@@ -9,6 +9,7 @@ pub mod composer;
 pub mod nav;
 pub mod pages;
 pub mod prompts;
+mod retained;
 pub mod shell;
 pub mod sidebar;
 pub mod transcript;
@@ -21,6 +22,7 @@ use kernal_api::gfx::{Frame, Rect, ScrollOptions, Scrolled};
 /// hand-offs, widget rects and the secret buffer (which must never enter `AppState`).
 #[derive(Debug)]
 pub struct ViewCtx {
+    retained: retained::Panes,
     text: widgets::TextCache,
     transcript: transcript::Rows,
     /// A real window (timers, pulses) rather than an offscreen snapshot.
@@ -72,6 +74,7 @@ impl ViewCtx {
     pub fn new(live: bool) -> Self {
         Self {
             live,
+            retained: Default::default(),
             text: Default::default(),
             transcript: Default::default(),
             theme: ThemeChoice::default(),

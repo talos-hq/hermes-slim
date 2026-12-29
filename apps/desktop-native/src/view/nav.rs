@@ -4,7 +4,7 @@
 //! - Right: subtle view/sidebar icons matching Electron Portal.
 
 use super::widgets::{danger_button, fit, hint};
-use super::{FocusOwner, ViewCtx};
+use super::{retained::Content, FocusOwner, ViewCtx};
 use crate::model::{Action, AppState};
 use crate::theme;
 use kernal_api::gfx::{ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle};
@@ -17,25 +17,43 @@ pub fn chat_tabbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         .padding(0.0)
         .divider(true);
     f.pane(&bar, |f| {
-        let inner = RegionStyle::new().padding_xy(10.0, 8.0).full_width(true);
-        f.region(&inner, |f| {
-            f.horizontal(|f| {
-                left_tab(f, state, ctx);
-                let gap = (f.available_width() - 192.0).max(0.0);
-                if gap > 0.0 {
-                    f.space(gap);
-                }
-                f.icon_color(Icon::PanelRight, 15.0, palette.muted);
-                f.space(14.0);
-                f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
-                f.space(24.0);
-                let ctrl = theme::muted(state.theme);
-                f.sized_label("−", 14.0, ctrl);
-                f.space(24.0);
-                f.sized_label("□", 12.5, ctrl);
-                f.space(24.0);
-                f.sized_label("×", 14.0, ctrl);
-            });
+        if state.rename.is_some() || state.confirm_delete.is_some() {
+            ctx.invalidate_tab();
+            tab_contents(f, state, ctx);
+            return;
+        }
+        let tab = state.active.as_ref().map(|session| {
+            (
+                session.session_id.clone(),
+                session.title.clone(),
+                session.loading,
+                session.running,
+            )
+        });
+        ctx.retain(f, Content::Tab(tab), |f, ctx| tab_contents(f, state, ctx));
+    });
+}
+
+fn tab_contents(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    let palette = theme::palette(state.theme);
+    let inner = RegionStyle::new().padding_xy(10.0, 8.0).full_width(true);
+    f.region(&inner, |f| {
+        f.horizontal(|f| {
+            left_tab(f, state, ctx);
+            let gap = (f.available_width() - 192.0).max(0.0);
+            if gap > 0.0 {
+                f.space(gap);
+            }
+            f.icon_color(Icon::PanelRight, 15.0, palette.muted);
+            f.space(14.0);
+            f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+            f.space(24.0);
+            let ctrl = theme::muted(state.theme);
+            f.sized_label("−", 14.0, ctrl);
+            f.space(24.0);
+            f.sized_label("□", 12.5, ctrl);
+            f.space(24.0);
+            f.sized_label("×", 14.0, ctrl);
         });
     });
 }

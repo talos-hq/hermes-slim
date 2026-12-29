@@ -6,7 +6,7 @@
 //!    - On `Page::Chat`: docked `340px` Chats panel + Chat stage.
 //!    - On all secondary pages: full-width Portal page stage.
 
-use super::{pages, sidebar, ViewCtx};
+use super::{pages, retained::Content, sidebar, ViewCtx};
 use crate::model::{Action, AppState, Connection, Page};
 use crate::theme;
 use kernal_api::gfx::{Edge, Frame, Icon, PaneOptions, Rect, RegionStyle};
@@ -37,13 +37,24 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let rail = PaneOptions::fixed("global_rail", Edge::Left, theme::RAIL_WIDTH)
         .fill(palette.canvas)
         .padding(12.0);
-    f.pane(&rail, |f| global_rail(f, state, ctx));
+    f.pane(&rail, |f| {
+        ctx.retain(f, Content::Rail(state.page), |f, ctx| {
+            global_rail(f, state, ctx)
+        });
+    });
 
     // 2. Bottom floating status bar (34px on outer canvas floor).
     let footer = PaneOptions::fixed("status_bar", Edge::Bottom, theme::STATUS_BAR_HEIGHT)
         .fill(palette.canvas)
         .padding(6.0);
-    f.pane(&footer, |f| status_bar(f, state, ctx));
+    f.pane(&footer, |f| {
+        let content = Content::Footer {
+            cwd: state.backend.cwd.clone(),
+            version: state.backend.version.clone(),
+            connection: std::mem::discriminant(&state.connection),
+        };
+        ctx.retain(f, content, |f, ctx| status_bar(f, state, ctx));
+    });
 
     // 3. 6px outer canvas gutters at top and right of the floating workspace frame.
     f.pane(
