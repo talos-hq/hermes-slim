@@ -37,6 +37,7 @@ pub struct App {
     dump_at: Option<Instant>,
     control_offset: u64,
     /// The hit map of the frame before, to notice widgets that are still moving.
+    layout_was_moving: bool,
     last_hits: std::collections::BTreeMap<String, [f32; 4]>,
     press: Press,
 }
@@ -81,6 +82,7 @@ impl App {
             dump_last: String::new(),
             dump_at: None,
             control_offset: 0,
+            layout_was_moving: false,
             last_hits: std::collections::BTreeMap::new(),
             press: Press::default(),
         }
@@ -367,7 +369,10 @@ impl gfx::App for App {
             // can replace the entire page before the next layout runs.
             // Fit panes need a second pass to place newly opened controls.
             // The immediate repaint below verifies their final coordinates.
-            self.dump_state(moving);
+            // Filter only the first moving frame. During sustained scrolling
+            // consumers need current coordinates to stop at a visible row.
+            self.dump_state(moving && !self.layout_was_moving);
+            self.layout_was_moving = moving && self.ctx.actions.is_empty();
             if moving {
                 self.last_hits.clone_from(&self.ctx.hits);
             }
