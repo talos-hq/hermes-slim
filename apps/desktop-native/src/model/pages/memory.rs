@@ -184,6 +184,7 @@ pub enum Confirm {
 pub struct State {
     pub status: Load<Status>,
     pub entries: Load<Vec<Entry>>,
+    pub query: String,
     /// Loads still on the wire (a refresh keeps the old data on screen).
     pub refreshing: u32,
     pub open: Option<Open>,
@@ -270,7 +271,11 @@ fn open(state: &mut State, id: &str, out: &mut Out) {
 }
 
 fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out) {
+    if state.open.as_ref().is_some_and(|open| open.saving) {
+        return;
+    }
     match name {
+        "search" => state.query = text(value),
         "refresh" => load(state, env, out),
         "select" => {
             let id = value.as_str().unwrap_or_default();
@@ -400,7 +405,7 @@ fn fetched(
 fn entries_loaded(state: &mut State, result: Result<Value, FetchError>, out: &mut Out) {
     state.refreshing = state.refreshing.saturating_sub(1);
     // An answer that predates an optimistic change still on the wire would undo it.
-    if state.deleting.is_some() || state.resetting.is_some() {
+    if state.busy() {
         return;
     }
     state.entries = Load::settle(result, parse_entries);

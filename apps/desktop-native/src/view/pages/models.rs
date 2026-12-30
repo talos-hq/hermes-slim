@@ -161,7 +161,10 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx) {
                     } else {
                         f.space(MARK_W);
                     }
-                    ctx.track(f, id, |f| f.vertical(|f| f.selectable_row(model, picked)))
+                    let free = page.applying.is_none() && page.confirm.is_none();
+                    ctx.track_if(f, free, id, |f| {
+                        f.enabled(free, |f| f.vertical(|f| f.selectable_row(model, picked)))
+                    })
                 });
                 if clicked {
                     ctx.page_ui(

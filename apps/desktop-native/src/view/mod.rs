@@ -23,12 +23,17 @@ use kernal_api::gfx::{Frame, Rect, ScrollOptions, Scrolled};
 #[derive(Debug)]
 pub struct ViewCtx {
     retained: retained::Panes,
+    sidebar_ui: sidebar::Sidebar,
+    rail_closed: bool,
+    destinations: Option<String>,
+    focus_destinations: bool,
     text: widgets::TextCache,
     transcript: transcript::Rows,
     /// A real window (timers, pulses) rather than an offscreen snapshot.
     pub live: bool,
     pub theme: ThemeChoice,
     pub seen_scroll_epoch: u64,
+    chat_height: f32,
     /// Milliseconds since the app started (0 in snapshots).
     pub elapsed_ms: u64,
     /// The field that should hold the keyboard, and the one it was last handed to.
@@ -39,14 +44,11 @@ pub struct ViewCtx {
     /// Secret prompt input. Cleared the moment it is answered.
     pub secret: String,
     /// A session's secret prompt was on screen last frame.
-    pub secret_prompt_open: bool,
+    pub prompt_id: Option<(String, String)>,
+    pub key_input: String,
     /// The Settings page's key field was open last frame.
     pub key_field_open: bool,
     pub actions: Vec<Action>,
-    /// Where the sidebar pane was drawn (wheel events over it are not the transcript's).
-    pub sidebar: Rect,
-    /// Last pointer position.
-    pub pointer: (f32, f32),
     /// Clickable rects `[x, y, w, h]` in window pixels, by stable id (`--dump-state`):
     /// what `Frame::tracked` reported for each widget this frame.
     pub hits: std::collections::BTreeMap<String, [f32; 4]>,
@@ -63,32 +65,29 @@ pub enum FocusOwner {
     Secret,
 }
 
-const NOWHERE: Rect = Rect {
-    x: 0.0,
-    y: 0.0,
-    width: 0.0,
-    height: 0.0,
-};
-
 impl ViewCtx {
     pub fn new(live: bool) -> Self {
         Self {
             live,
             retained: Default::default(),
+            sidebar_ui: Default::default(),
+            rail_closed: false,
+            destinations: None,
+            focus_destinations: false,
             text: Default::default(),
             transcript: Default::default(),
             theme: ThemeChoice::default(),
             seen_scroll_epoch: u64::MAX,
+            chat_height: 0.0,
             elapsed_ms: 0,
             focus_owner: FocusOwner::Composer,
             focus_given: None,
             focus_configured: false,
             secret: String::new(),
-            secret_prompt_open: false,
+            prompt_id: None,
+            key_input: String::new(),
             key_field_open: false,
             actions: Vec::new(),
-            sidebar: NOWHERE,
-            pointer: (f32::MAX, f32::MAX),
             hits: std::collections::BTreeMap::new(),
             order: Vec::new(),
         }

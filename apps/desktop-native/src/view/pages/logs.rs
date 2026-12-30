@@ -24,7 +24,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let mut head = Lay::new(ctx);
     f.space(28.0);
     f.centered_column(960.0, 36.0, |f| {
-        f.sized_label("Notifications", 34.0, theme::display(state.theme));
+        f.sized_label("Logs", 34.0, theme::display(state.theme));
         f.space(4.0);
         f.sized_label(
             "Gateway activity, diagnostic logs, and system health.",

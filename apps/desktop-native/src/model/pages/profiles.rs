@@ -59,6 +59,7 @@ pub struct State {
     /// The CLI's sticky default (`hermes profile use`), from `/api/profiles/active`.
     pub sticky: Option<String>,
     pub selected: Option<String>,
+    pub details: bool,
     /// The own profile's SOUL.md.
     pub soul: Remote<Soul>,
     /// An unsaved edit of the SOUL.
@@ -171,13 +172,17 @@ fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out
             load(state, env, out);
         }
         "dismiss" => state.flash = None,
-        "select" => state.selected = Some(text.to_string()),
+        "select" => {
+            state.selected = Some(text.to_string());
+            state.details = true;
+        }
+        "back" => state.details = false,
         "scroll" => state.offset = value.as_u64().map_or(0, |n| n as usize),
-        "soul_edit" => {
+        "soul_edit" if !state.saving => {
             let unchanged = state.soul.ready().is_some_and(|soul| soul.content == text);
             state.draft = (!unchanged).then(|| text.to_string());
         }
-        "soul_revert" => state.draft = None,
+        "soul_revert" if !state.saving => state.draft = None,
         // The view put the launch command on the clipboard.
         "copied" => {
             state.flash = Some(Notice {
@@ -497,6 +502,9 @@ mod tests {
             )]
         );
         assert!(state.saving);
+        let pending = state.draft.clone();
+        ui(&mut state, "soul_edit", json!("late change"));
+        assert_eq!(state.draft, pending);
         assert!(ui(&mut state, "soul_save", Value::Null).commands.is_empty());
 
         answer(

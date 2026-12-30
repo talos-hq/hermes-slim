@@ -109,6 +109,11 @@ def capabilities(app: App, ctx: dict) -> None:
         and page_state(dump, "capabilities")["toolsets"]["rows"]["value"]))
     served = rest_ok(app, "/api/tools/toolsets")
     expect(len(served) == len(toolsets), f"the page lists {len(toolsets)} toolsets, the gateway {len(served)}")
+    if len(toolsets) > 3:
+        app.click("capabilities.action.next")
+        app.wait("more toolsets", lambda dump: page_state(dump, "capabilities")["offset"] > 0)
+        app.click("capabilities.action.prev")
+        app.wait("first toolsets", lambda dump: page_state(dump, "capabilities")["offset"] == 0)
     app.click("capabilities.tab.mcp")
     app.wait("the MCP tab", lambda dump: page_state(dump, "capabilities")["tab"] == "mcp", 10)
     app.click("capabilities.tab.skills")
@@ -219,6 +224,11 @@ def profiles(app: App, ctx: dict) -> None:
     open_page(app, "profiles")
     own = app.wait("the profile list", lambda dump: (
         page_state(dump, "profiles")["profiles"]["state"] == "ready" and page_state(dump, "profiles")["own"]))
+    if len(page_state(app.dump(), "profiles")["profiles"]["value"]) == 1:
+        app.click(f"profiles.row.{own}")
+        app.rect("profiles.soul", 10)
+        app.click("profiles.action.back")
+        app.wait("agent directory", lambda dump: not page_state(dump, "profiles")["details"])
     create_profile(app, "research")
     app.wait("research in the list", lambda dump: (
         not page_state(dump, "profiles")["form"]["open"]
@@ -269,6 +279,11 @@ def memory(app: App, ctx: dict) -> None:
     files = rest_ok(app, "/api/memory")["builtin_files"]
     expect(files["memory"] > 0 and files["user"] > 0, f"GET /api/memory: {files}")
 
+    type_into(app, "memory.search", "deploy",
+              lambda dump: page_state(dump, "memory")["query"] == "deploy", "memory search")
+    app.wait("one matching entry", lambda dump: sum(key.startswith("memory.row.") for key in dump["hit"]) == 1)
+    app.click("memory.clear")
+    app.wait("memory search cleared", lambda dump: not page_state(dump, "memory")["query"])
     app.click(hit_ending(app, "memory.row.memory."))
     old = app.wait("the entry open", lambda dump: (
         page_state(dump, "memory")["open"]["content"] and page_state(dump, "memory")["open"]["id"]))
@@ -396,6 +411,12 @@ def messaging(app: App, ctx: dict) -> None:
            f"the header shows pid {shown['pid']}, /api/status has {status.get('gateway_pid')}")
     old_pid = shown["pid"]
 
+    type_into(app, "messaging.search", "TELE",
+              lambda dump: page_state(dump, "messaging")["query"] == "TELE", "platform filter")
+    app.rect("messaging.row.telegram", 10)
+    expect("messaging.row.discord" not in app.dump()["hit"], "Discord survived Telegram search")
+    app.click("messaging.clear")
+    app.wait("platform filter cleared", lambda dump: not page_state(dump, "messaging")["query"])
     app.click("messaging.row.telegram")
     app.wait("the Telegram detail card", lambda dump: page_state(dump, "messaging")["selected"] == "telegram", 10)
     app.rect("messaging.action.check", 10)

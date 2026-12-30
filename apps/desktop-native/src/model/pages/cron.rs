@@ -178,19 +178,20 @@ fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out
         }
         "dismiss" => state.flash = None,
         "scroll" => state.offset = value.as_u64().map_or(0, |n| n as usize),
-        "select" if state.selected.as_deref() != Some(text) => {
+        "select" if !state.form.open && state.selected.as_deref() != Some(text) => {
             state.selected = Some(text.to_string());
             state.confirm_delete = None;
             state.runs = Remote::Loading;
             load_runs(state, out);
         }
-        "new" => {
+        "new" if !state.form.open => {
+            state.confirm_delete = None;
             state.form = Form {
                 open: true,
                 ..Form::default()
             };
         }
-        "cancel_new" => state.form = Form::default(),
+        "cancel_new" if !state.form.saving => state.form = Form::default(),
         "form_name" => state.form.name = text.to_string(),
         "form_schedule" => {
             state.form.schedule = text.to_string();
@@ -210,7 +211,12 @@ fn act(state: &mut State, action: &str, id: &str, env: &PageEnv, out: &mut Out) 
     let Some(profile) = state.profile.clone() else {
         return;
     };
-    if state.is_busy(id) {
+    if state.form.open
+        || (action == "confirm_delete"
+            && (state.confirm_delete.as_deref() != Some(id)
+                || state.selected.as_deref() != Some(id)))
+        || state.is_busy(id)
+    {
         return;
     }
     if !env.connected {
@@ -749,6 +755,15 @@ mod tests {
         assert_eq!(state.confirm_delete.as_deref(), Some(JOB));
         ui(&mut state, "cancel_delete", Value::Null);
         assert_eq!(state.confirm_delete, None);
+        assert!(ui(&mut state, "confirm_delete", json!(JOB))
+            .commands
+            .is_empty());
+        ui(&mut state, "delete", json!(JOB));
+        ui(&mut state, "new", Value::Null);
+        ui(&mut state, "select", json!("another"));
+        assert_eq!(state.selected.as_deref(), Some(JOB));
+        assert!(state.confirm_delete.is_none());
+        ui(&mut state, "cancel_new", Value::Null);
 
         ui(&mut state, "delete", json!(JOB));
         let out = ui(&mut state, "confirm_delete", json!(JOB));

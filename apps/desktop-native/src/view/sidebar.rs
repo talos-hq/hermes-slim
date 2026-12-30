@@ -2,7 +2,7 @@
 //!
 //! Matches `apps/desktop/src/app/redesign/tokens/sidebar.css`:
 //! - `Chats` 32px Oswald display title + Filter & Search icon buttons
-//! - `New chat` 40px soft-pill button with `CTRL` `N` monospace keycaps
+//! - New chat and status filters
 //! - `Agents ⌄` header with lavender count badge
 //! - `• This device / Connected` machine card + blue-bordered `Hermes` agent card
 //! - Rounded session rows (`Untitled chat` when on landing, or visible sessions)
@@ -12,6 +12,19 @@ use super::{retained::Content, FocusOwner, ViewCtx};
 use crate::model::{Action, AppState, Page, SessionRow};
 use crate::theme;
 use kernal_api::gfx::{Frame, Icon, RegionStyle, ScrollOptions, TextStyle};
+
+#[derive(Debug, Default)]
+pub(super) struct Sidebar {
+    filters: bool,
+    status: Option<bool>,
+    closed: bool,
+    device_closed: bool,
+    chats_closed: bool,
+}
+
+fn disclosure(f: &mut Frame<'_>, ctx: &mut ViewCtx, id: &str, closed: bool) -> bool {
+    ctx.track(f, id, |f| f.button(if closed { "›" } else { "⌄" }))
+}
 
 const ROW_H: f32 = 40.0;
 
@@ -30,14 +43,40 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         search_field(f, state, ctx);
     }
 
+    if ctx.sidebar_ui.filters || ctx.sidebar_ui.status.is_some() {
+        f.horizontal(|f| {
+            let ctx_status = ctx.sidebar_ui.status;
+            for (label, status) in [
+                ("All", None),
+                ("Working", Some(true)),
+                ("Idle", Some(false)),
+            ] {
+                if ctx.track(f, format!("sidebar.filter.{label}"), |f| {
+                    f.button_with(
+                        label,
+                        if ctx_status == status {
+                            kernal_api::gfx::ButtonKind::Primary
+                        } else {
+                            kernal_api::gfx::ButtonKind::Subtle
+                        },
+                    )
+                }) {
+                    ctx.sidebar_ui.status = status;
+                    ctx.sidebar_ui.filters = false;
+                }
+            }
+        });
+    }
     f.space(17.0);
 
     // `Agents ⌄` section header (y=161) + lavender count pill `1` + new chat icon.
     f.horizontal(|f| {
         f.space(4.0);
         f.sized_label("Agents", 12.5, theme::muted(state.theme));
-        f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
-        let gap = (f.available_width() - 48.0).max(0.0);
+        if disclosure(f, ctx, "sidebar.agents", ctx.sidebar_ui.closed) {
+            ctx.sidebar_ui.closed ^= true;
+        }
+        let gap = (f.available_width() - 100.0).max(0.0);
         if gap > 0.0 {
             f.space(gap);
         }
@@ -49,14 +88,24 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             f.sized_label("1", 11.5, theme::accent_strong(state.theme));
         });
         f.space(4.0);
-        f.icon_color(Icon::Chat, 14.0, palette.muted);
+        if ctx.track(f, "sidebar.agent.new_chat", |f| f.button("+ Chat")) {
+            ctx.emit(Action::NewSession);
+        }
     });
 
     f.space(7.0);
 
     // Machine group + Agent card container (`• This device` / `Connected` / `Hermes`).
-    let visible = state.visible_sessions();
+    if ctx.sidebar_ui.closed {
+        return;
+    }
+    let mut visible = state.visible_sessions();
+    if let Some(running) = ctx.sidebar_ui.status {
+        visible.retain(|row| row.running == running);
+    }
+    let filtered = ctx.sidebar_ui.status.is_some() || !state.session_filter.trim().is_empty();
     let count_label = match visible.len() {
+        0 if filtered => "No matching chats".to_string(),
         0 => "No chats yet".to_string(),
         1 => "1 chat".to_string(),
         n => format!("{n} chats"),
@@ -73,11 +122,20 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         .full_width(true);
     f.region(&machine_card, |f| {
         f.tracked(|f| {
-            let content = Content::Agent(state.profile.clone(), visible.len());
-            ctx.retain(f, content, |f, _| agent(f, state, &count_label));
+            let content = Content::Agent(
+                state.profile.clone(),
+                count_label.clone(),
+                ctx.sidebar_ui.device_closed,
+                ctx.sidebar_ui.chats_closed,
+                state.connection.is_ready(),
+            );
+            ctx.retain(f, content, |f, ctx| agent(f, state, &count_label, ctx));
         });
         // Session list rows (or `Untitled chat` active pill on landing).
-        if visible.is_empty() && state.active.is_none() {
+        if ctx.sidebar_ui.device_closed || ctx.sidebar_ui.chats_closed {
+            return;
+        }
+        if visible.is_empty() && !filtered && state.active.is_none() {
             let untitled = RegionStyle::new()
                 .fill(palette.nav_active)
                 .corner_radius(6.0)
@@ -222,7 +280,7 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     f.horizontal(|f| {
         f.space(4.0);
         f.sized_label("Chats", 30.0, theme::display(state.theme));
-        let gap = (f.available_width() - 68.0).max(0.0);
+        let gap = (f.available_width() - 77.0).max(0.0);
         if gap > 0.0 {
             f.space(gap);
         }
@@ -233,9 +291,14 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         f.vertical(|f| {
             f.space(6.0);
             f.horizontal(|f| {
-                f.region(&icon_btn, |f| {
-                    f.icon_color(Icon::Filter, 15.0, palette.muted);
-                });
+                if ctx.track(f, "sidebar.filter", |f| {
+                    f.clickable_region(&icon_btn, |f| {
+                        f.icon_color(Icon::Filter, 15.0, palette.muted)
+                    })
+                }) {
+                    ctx.sidebar_ui.filters =
+                        ctx.sidebar_ui.status.take().is_none() && !ctx.sidebar_ui.filters;
+                }
                 f.space(4.0);
                 let search_clicked = ctx.track(f, "sidebar.search.toggle", |f| {
                     f.clickable_region(&icon_btn, |f| {
@@ -255,7 +318,6 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 
     f.space(13.0);
 
-    // `New chat` 40px pill button (y=97..137) with right-aligned `CTRL` `N` keycaps.
     let new_chat_style = RegionStyle::new()
         .fill(palette.pill)
         .corner_radius(6.0)
@@ -276,21 +338,6 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                         ..Default::default()
                     },
                 );
-                let gap = (f.available_width() - 66.0).max(0.0);
-                if gap > 0.0 {
-                    f.space(gap);
-                }
-                let keycap = RegionStyle::new()
-                    .fill(palette.nav_active)
-                    .corner_radius(3.0)
-                    .padding_xy(5.0, 2.0);
-                f.region(&keycap, |f| {
-                    f.sized_label("CTRL", 10.5, theme::mono_muted(state.theme));
-                });
-                f.space(3.0);
-                f.region(&keycap, |f| {
-                    f.sized_label("N", 10.5, theme::mono_muted(state.theme));
-                });
             });
         })
     });
@@ -299,23 +346,31 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     }
 }
 
-fn agent(f: &mut Frame<'_>, state: &AppState, count_label: &str) {
+fn agent(f: &mut Frame<'_>, state: &AppState, count_label: &str, ctx: &mut ViewCtx) {
     let palette = theme::palette(state.theme);
     f.horizontal(|f| {
         f.space(4.0);
         f.sized_label("•", 14.0, theme::success_text(state.theme));
         f.sized_label("This device", 12.5, theme::strong());
-        let gap = (f.available_width() - 102.0).max(0.0);
+        let gap = (f.available_width() - 128.0).max(0.0);
         if gap > 0.0 {
             f.space(gap);
         }
-        f.sized_label("Connected", 12.0, theme::success_text(state.theme));
+        if state.connection.is_ready() {
+            f.sized_label("Connected", 12.0, theme::success_text(state.theme));
+        } else {
+            f.sized_label("Offline", 12.0, theme::muted(state.theme));
+        }
         f.space(4.0);
-        f.icon_color(Icon::Plus, 12.0, palette.muted);
-        f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
+        if disclosure(f, ctx, "sidebar.device", ctx.sidebar_ui.device_closed) {
+            ctx.sidebar_ui.device_closed ^= true;
+        }
     });
     f.space(4.0);
 
+    if ctx.sidebar_ui.device_closed {
+        return;
+    }
     // Active Agent card with 1px royal-blue accent outline & soft lavender diagonal wash matching Electron.
     let agent_card_light = RegionStyle::new()
         .border(palette.primary)
@@ -339,11 +394,13 @@ fn agent(f: &mut Frame<'_>, state: &AppState, count_label: &str) {
                     f.sized_label(count_label, 11.5, theme::muted(state.theme));
                 });
             });
-            let gap = (f.available_width() - 16.0).max(0.0);
+            let gap = (f.available_width() - 42.0).max(0.0);
             if gap > 0.0 {
                 f.space(gap);
             }
-            f.icon_color(Icon::ChevronDown, 13.0, palette.muted);
+            if disclosure(f, ctx, "sidebar.chats", ctx.sidebar_ui.chats_closed) {
+                ctx.sidebar_ui.chats_closed ^= true;
+            }
         });
     };
     if state.theme == crate::model::ThemeChoice::Light {

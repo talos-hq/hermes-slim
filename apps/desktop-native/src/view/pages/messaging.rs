@@ -12,7 +12,7 @@ use crate::model::{AppState, Page};
 use crate::theme;
 use crate::view::widgets::{age, button_width, fit, push_right};
 use crate::view::ViewCtx;
-use kernal_api::gfx::{Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextRole};
+use kernal_api::gfx::{Edge, Frame, PaneOptions, RegionStyle, ScrollOptions, TextRole};
 use serde_json::{json, Value};
 
 const PAGE: Page = Page::Messaging;
@@ -23,7 +23,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.messaging;
     let palette = theme::palette(state.theme);
     let mut head = Lay::new(ctx);
-    super::top_controls(f, state);
+    f.space(24.0);
     f.centered_column(1024.0, 20.0, |f| {
         f.horizontal(|f| {
             f.space(22.0);
@@ -39,21 +39,13 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             });
         });
         f.space(22.0);
-        // Portal tab strip (`Apps 0 | Messaging 0`) + active 2px bar + right-aligned `Search messaging` box (`x=1040..1217`).
+        // Searching this list is local. Only Refresh asks the gateway for new data.
         let active_count = page
             .platforms
             .ready()
             .map_or(0, |p| p.list.iter().filter(|p| p.is_active()).count());
         head.line(f, |f, row| {
             f.space(22.0);
-            f.vertical(|f| {
-                f.horizontal(|f| {
-                    f.sized_label("Apps", 13.5, theme::muted(state.theme));
-                    f.space(4.0);
-                    f.sized_label("0", 11.5, theme::mono_muted(state.theme));
-                });
-                f.space(6.0);
-            });
             f.space(20.0);
             f.vertical(|f| {
                 f.horizontal(|f| {
@@ -75,34 +67,32 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 );
             });
 
-            let gap = (f.available_width() - 208.0).max(8.0);
-            f.space(gap);
-            let search_pill = RegionStyle::new()
-                .fill(palette.card)
-                .border(theme::control_border(state.theme))
-                .corner_radius(6.0)
-                .padding_xy(10.0, 6.0)
-                .width(168.0);
-            if row.track(f, "messaging.action.refresh", |f| {
-                f.clickable_region(&search_pill, |f| {
-                    f.horizontal(|f| {
-                        f.icon_color(Icon::Search, 14.0, palette.muted);
-                        f.sized_label("Search messaging", 13.0, theme::muted(state.theme));
-                    });
-                })
+            f.space((f.available_width() - 460.0).max(0.0));
+            let mut query = page.query.clone();
+            if row.track(f, "messaging.search", |f| {
+                crate::view::widgets::input_sized(
+                    f,
+                    state.theme,
+                    "messaging.query",
+                    180.0,
+                    &mut query,
+                    "Search messaging",
+                )
             }) {
+                ctx.page_ui(PAGE, "search", json!(query));
+            }
+            if !page.query.is_empty() && row.button(f, "messaging.clear", "Clear") {
+                ctx.page_ui(PAGE, "search", json!(""));
+            }
+            if row.button(f, "messaging.action.refresh", "Refresh") {
                 ctx.page_ui(PAGE, "refresh", Value::Null);
             }
-            // Keep `messaging.action.restart` reachable when connected without adding extra visual chrome.
-            if page.gateway.ready().is_some() && !page.restarting {
-                let quiet = RegionStyle::new().corner_radius(4.0).padding_xy(2.0, 2.0);
-                if row.track(f, "messaging.action.restart", |f| {
-                    f.clickable_region(&quiet, |f| {
-                        f.sized_label("", 10.0, theme::muted(state.theme));
-                    })
-                }) {
-                    ctx.page_ui(PAGE, "restart", Value::Null);
-                }
+            if page.gateway.ready().is_some()
+                && !page.restarting
+                && page.confirm.is_none()
+                && row.button(f, "messaging.action.restart", "Restart")
+            {
+                ctx.page_ui(PAGE, "restart", Value::Null);
             }
         });
         f.space(4.0);
@@ -134,7 +124,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                     pairing(f, state, ctx, &mut lay);
                     f.space(12.0);
                 }
-                // Grouped 2-column Portal connection cards (`Not set up`).
+                // Separate configured accounts from platforms awaiting setup.
                 portal_connection_grid(f, state, ctx, &mut lay);
                 lay.space(f, 24.0);
             });
@@ -146,14 +136,14 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 fn portal_connection_grid(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay) {
     let page = &state.pages.messaging;
     let palette = theme::palette(state.theme);
-    let list = match &page.platforms {
-        Load::Ready(items) if !items.list.is_empty() => items.list.as_slice(),
+    match &page.platforms {
+        Load::Ready(items) if !items.list.is_empty() => (),
         _ => {
             platforms(f, state, ctx, lay);
             return;
         }
     };
-    let mut render_group = |f: &mut Frame<'_>, title: &str, slice: &[Platform], lay: &mut Lay| {
+    let mut render_group = |f: &mut Frame<'_>, title: &str, slice: &[&Platform], lay: &mut Lay| {
         f.horizontal(|f| {
             f.space(22.0);
             f.sized_label(title, 14.0, theme::strong());
@@ -172,8 +162,8 @@ fn portal_connection_grid(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx
             .full_width(true);
         f.region(&group_card, |f| {
             let col_w = ((f.available_width() - 40.0) * 0.5).max(200.0);
-            let left_items: Vec<&Platform> = slice.iter().step_by(2).collect();
-            let right_items: Vec<&Platform> = slice.iter().skip(1).step_by(2).collect();
+            let left_items: Vec<&Platform> = slice.iter().copied().step_by(2).collect();
+            let right_items: Vec<&Platform> = slice.iter().copied().skip(1).step_by(2).collect();
             let mut render_col = |f: &mut Frame<'_>, items: &[&Platform], lay: &mut Lay| {
                 f.region(&RegionStyle::new().width(col_w), |f| {
                     f.vertical(|f| {
@@ -265,7 +255,19 @@ fn portal_connection_grid(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx
         });
     };
 
-    render_group(f, "Not set up", list, lay);
+    let (active, other): (Vec<_>, Vec<_>) = page
+        .visible_platforms()
+        .into_iter()
+        .partition(|p| p.is_active() || p.state == "connected");
+    if !active.is_empty() {
+        render_group(f, "Set up", &active, lay);
+    }
+    if !other.is_empty() {
+        render_group(f, "Not set up", &other, lay);
+    }
+    if active.is_empty() && other.is_empty() {
+        f.status("No matching platforms", TextRole::Secondary);
+    }
 }
 
 fn platform_tint(

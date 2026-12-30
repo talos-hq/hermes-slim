@@ -1,8 +1,6 @@
 //! Portal floating composer pill:
 //! - Single-row white rounded container (`radius 12px`, 1px subtle border, soft shadow)
-//! - Left `+` attachment icon, frameless `Ask Hermes anything` text input
-//! - Right-aligned bold model picker trigger, `Med ⌄`, mic icon, and dark circular CTA
-//!   button (`Waveform` / `Send` / red `Stop`)
+//! - Message field, model picker and Send or Stop.
 //! - Signature 2px royal-blue -> red -> yellow spectrum edge flush along the bottom!
 
 use super::widgets::danger_button;
@@ -19,7 +17,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let running = state.active.as_ref().is_some_and(|s| s.running);
     let stopping = state.active.as_ref().is_some_and(|s| s.stopping);
 
-    let jump = running && !state.follow_tail;
+    let jump = state.active.is_some() && !state.follow_tail;
     if jump {
         f.horizontal(|f| {
             let push = ((f.available_width() - 120.0) * 0.5).max(0.0);
@@ -67,20 +65,16 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             f.list(|f| {
                 f.region(&inner, |f| {
                     let total_w = f.available_width();
+                    let model_name = super::widgets::fit(
+                        f,
+                        &model_name,
+                        13.0,
+                        (total_w * 0.35).clamp(52.0, 180.0),
+                    );
                     let model_w = f.text_width(&model_name, 13.0) + 12.0;
-                    // Exact width of trailing cluster matching Electron:
-                    // `Mock Model` + 12px + `Med v` + 12px + `mic v` + 10px + 35px circle.
-                    let right_cluster_w = if running {
-                        model_w + 150.0
-                    } else {
-                        model_w + 128.0
-                    };
-                    let input_w = (total_w - 34.0 - right_cluster_w).max(120.0);
-
+                    let right_cluster_w = model_w + if running { 115.0 } else { 55.0 };
+                    let input_w = (total_w - right_cluster_w - 14.0).max(48.0);
                     f.horizontal_centered(35.0, |f| {
-                        f.icon_color(Icon::Plus, 16.0, palette.foreground);
-                        f.space(4.0);
-
                         // Keep single-line input inline (no ScrollArea wrapper inside horizontal row);
                         // only enable scrolling cap once the user types multiple lines.
                         let mut options = TextAreaOptions::new()
@@ -116,16 +110,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                             ctx.emit(Action::Navigate { page: Page::Models });
                         }
 
-                        // Effort indicator (`Med ⌄`) + mic icon + chevron (exact Electron spacing).
-                        f.space(12.0);
-                        f.sized_label("Med", 12.5, theme::muted(state.theme));
-                        f.icon_color(Icon::ChevronDown, 11.0, palette.muted);
-                        f.space(12.0);
-                        f.icon_color(Icon::Mic, 14.0, palette.muted);
-                        f.icon_color(Icon::ChevronDown, 10.0, palette.muted);
-                        f.space(10.0);
-
-                        // Right-most exact circular 35x35 CTA button (Stop while running, else Send/Talk).
+                        f.space(8.0);
                         if running {
                             let label = if stopping { "Stopping…" } else { "■  Stop" };
                             let clicked = ctx.track_if(f, !stopping, "composer.stop", |f| {
@@ -142,9 +127,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                                 .corner_radius(17.5)
                                 .padding_xy(9.0, 9.0);
                             let clicked = ctx.track_if(f, can_send, "composer.send", |f| {
-                                f.clickable_region(&circle, |f| {
-                                    let glyph = if has_text { Icon::Send } else { Icon::Waveform };
-                                    f.icon_color(glyph, 17.0, palette.cta_fg);
+                                f.enabled(can_send, |f| {
+                                    f.clickable_region(&circle, |f| {
+                                        f.icon_color(Icon::Send, 17.0, palette.cta_fg);
+                                    })
                                 })
                             });
                             submit |= clicked && can_send;

@@ -69,6 +69,7 @@ pub struct State {
     pub selected: Option<Pick>,
     /// A switch is in flight.
     pub applying: Option<Target>,
+    pub session_at_apply: Option<String>,
     pub confirm: Option<Confirm>,
 }
 
@@ -141,7 +142,11 @@ pub fn update(state: &mut State, event: PageEvent, env: &PageEnv) -> Out {
         PageEvent::Ui { name, value } => match parse_ui(&name, value) {
             Some(Ui::Refresh) => load(state, env, true, &mut out),
             Some(Ui::Filter(text)) => state.filter = text,
-            Some(Ui::Select(pick)) => state.selected = Some(pick),
+            Some(Ui::Select(pick)) => {
+                if state.applying.is_none() && state.confirm.is_none() {
+                    state.selected = Some(pick);
+                }
+            }
             Some(Ui::Apply(target)) => {
                 if let Some(pick) = state.selected.clone() {
                     apply(state, env, pick, target, None, &mut out);
@@ -149,6 +154,11 @@ pub fn update(state: &mut State, event: PageEvent, env: &PageEnv) -> Out {
             }
             Some(Ui::Confirm) => {
                 if let Some(confirm) = state.confirm.take() {
+                    if confirm.target == Target::Session && state.session_at_apply != env.session_id
+                    {
+                        out.notice("Chat changed. Select the model again.", true);
+                        return out;
+                    }
                     apply(state, env, confirm.pick, confirm.target, Some(confirm.token), &mut out);
                 }
             }
@@ -190,7 +200,7 @@ fn load(state: &mut State, env: &PageEnv, refresh: bool, out: &mut Out) {
 
 fn apply(state: &mut State, env: &PageEnv, pick: Pick, target: Target, token: Option<String>, out: &mut Out) {
     let confirmed = token.is_some();
-    if state.applying.is_some() || !env.connected {
+    if state.applying.is_some() || state.confirm.is_some() || !env.connected {
         return;
     }
     match (target, &env.session_id) {
@@ -217,10 +227,23 @@ fn apply(state: &mut State, env: &PageEnv, pick: Pick, target: Target, token: Op
     }
     state.selected = Some(pick);
     state.applying = Some(target);
+    state.session_at_apply = env.session_id.clone();
 }
 
-fn applied(state: &mut State, env: &PageEnv, target: Target, result: Result<Value, FetchError>, out: &mut Out) {
-    state.applying = None;
+fn applied(
+    state: &mut State,
+    env: &PageEnv,
+    target: Target,
+    result: Result<Value, FetchError>,
+    out: &mut Out,
+) {
+    if state.applying.take() != Some(target) {
+        return;
+    }
+    if target == Target::Session && state.session_at_apply != env.session_id {
+        out.notice("The model request was for a different chat.", false);
+        return;
+    }
     let Some(pick) = state.selected.clone() else {
         return;
     };
@@ -241,6 +264,10 @@ fn applied(state: &mut State, env: &PageEnv, target: Target, result: Result<Valu
     if value["ok"] == json!(false) {
         let reason = value["error"].as_str().or_else(|| value["message"].as_str()).unwrap_or("the gateway refused the model");
         out.notice(format!("Could not switch model: {reason}"), true);
+        return;
+    }
+    if value["deferred"] == json!(true) || value["status"] == json!("deferred") {
+        out.notice("Model change queued for the next turn.", false);
         return;
     }
     let warning = value["warning"].as_str().filter(|w| !w.is_empty()).map(|w| format!(" {w}")).unwrap_or_default();
@@ -335,6 +362,32 @@ mod tests {
     }
 
     #[test]
+    fn session_confirmation_and_deferred_results_do_not_overwrite_another_chat() {
+        let origin = env(Some("s1"));
+        let mut state = loaded(&origin);
+        for deferred in [true, false] {
+            ui(
+                &mut state,
+                &origin,
+                "select",
+                json!({"provider":"custom","model":"mock-model"}),
+            );
+            ui(&mut state, &origin, "apply", json!("session"));
+            let reply = if deferred {
+                json!({"deferred":true})
+            } else {
+                json!({"status":"confirmation_required","confirm":"cost-token"})
+            };
+            let out = fetched(&mut state, &origin, "set_session", Ok(reply));
+            assert!(out.model.is_none());
+            assert_eq!(state.options.ready().unwrap().model, "sonnet-4.5");
+            assert!(ui(&mut state, &env(Some("other")), "confirm", Value::Null)
+                .commands
+                .is_empty());
+        }
+    }
+
+    #[test]
     fn a_pick_applies_to_the_open_session_through_session_mutate() {
         let env = env(Some("s1"));
         let mut state = loaded(&env);
@@ -345,6 +398,13 @@ mod tests {
         assert_eq!(state.applying, Some(Target::Session));
         assert!(ui(&mut state, &env, "apply", json!("session")).commands.is_empty(), "one switch at a time");
 
+        ui(
+            &mut state,
+            &env,
+            "select",
+            json!({"provider":"other","model":"another"}),
+        );
+        assert_eq!(state.selected.as_ref().unwrap().model, "mock-model");
         // A costly model comes back with a one-time token; confirming resends it.
         let refusal = json!({ "status": "confirmation_required", "confirm": "tok-1", "confirm_message": "costly" });
         fetched(&mut state, &env, "set_session", Ok(refusal));

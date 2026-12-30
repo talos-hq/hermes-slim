@@ -1150,6 +1150,14 @@ fn server_requests_are_answered_or_refused() {
             params: json!({ "prompt": "API key" }),
         },
     );
+    assert!(update(
+        &mut state,
+        Action::SecretAnswer {
+            value: Some(String::new())
+        }
+    )
+    .is_empty());
+    assert!(active(&state).secret.is_some());
     let commands = update(&mut state, Action::SecretAnswer { value: None });
     assert!(matches!(
         commands.as_slice(),

@@ -78,23 +78,6 @@ pub fn lookup(page: Page) -> &'static PageDef {
         .unwrap_or(&PAGES[0])
 }
 
-/// Subtle right-aligned frameless window controls (`−`, `□`, `×`) at the top of secondary Portal pages.
-pub fn top_controls(f: &mut Frame<'_>, state: &AppState) {
-    let ctrl = crate::theme::muted(state.theme);
-    f.space(5.0);
-    f.horizontal(|f| {
-        let gap = (f.available_width() - 116.0).max(0.0);
-        if gap > 0.0 {
-            f.space(gap);
-        }
-        f.sized_label("−", 13.0, ctrl);
-        f.space(26.0);
-        f.sized_label("□", 11.5, ctrl);
-        f.space(26.0);
-        f.sized_label("×", 13.0, ctrl);
-    });
-}
-
 /// Standard Portal page chrome: full-width scroller with a centered content column
 /// (`1024px` max width matching Electron `x=224..1249`) and exact Electron top offset (`H1 y=62..94`).
 pub fn page_frame(
@@ -105,7 +88,7 @@ pub fn page_frame(
 ) {
     let id = slug(state.page);
     ctx.scroll(f, &ScrollOptions::fill(&id), |f, ctx| {
-        top_controls(f, state);
+        f.space(24.0);
         f.centered_column(1024.0, 20.0, |f| {
             body(f, ctx);
             f.space(32.0);

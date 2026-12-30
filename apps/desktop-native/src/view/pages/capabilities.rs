@@ -18,59 +18,6 @@ use kernal_api::gfx::{
     TextRole,
 };
 use serde_json::json;
-use std::sync::OnceLock;
-
-const ART_AGENTS_HERO: &[u8] = include_bytes!("../../../assets/art/market-agents-hero.png");
-const ART_KANBAN_CARD: &[u8] = include_bytes!("../../../assets/art/market-kanban-card.png");
-
-struct DecodedArt {
-    size: [usize; 2],
-    rgba: Vec<u8>,
-}
-
-fn decode_png(bytes: &[u8]) -> DecodedArt {
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let Ok(mut reader) = decoder.read_info() else {
-        return DecodedArt {
-            size: [0, 0],
-            rgba: Vec::new(),
-        };
-    };
-    let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
-    let Ok(info) = reader.next_frame(&mut buf) else {
-        return DecodedArt {
-            size: [0, 0],
-            rgba: Vec::new(),
-        };
-    };
-    let src = &buf[..info.buffer_size()];
-    let rgba = match info.color_type {
-        png::ColorType::Rgba => src.to_vec(),
-        png::ColorType::Rgb => src
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect(),
-        _ => Vec::new(),
-    };
-    DecodedArt {
-        size: [info.width as usize, info.height as usize],
-        rgba,
-    }
-}
-
-fn agents_hero_art() -> &'static DecodedArt {
-    static CACHE: OnceLock<DecodedArt> = OnceLock::new();
-    CACHE.get_or_init(|| decode_png(ART_AGENTS_HERO))
-}
-
-fn kanban_card_art() -> &'static DecodedArt {
-    static CACHE: OnceLock<DecodedArt> = OnceLock::new();
-    CACHE.get_or_init(|| decode_png(ART_KANBAN_CARD))
-}
-
 const PAGE: Page = Page::Capabilities;
 const SWITCH_W: f32 = 20.0;
 const NAME_W: f32 = 250.0;
@@ -87,7 +34,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 f.list(|f| {
                     f.sized_label("Hermes Market", 38.0, theme::display(state.theme));
                     f.sized_label(
-                        "Everything Hermes can use: what exists, what's allowed, and what's signed in. To turn something on or off for one agent, open Agent settings.",
+                        "Search and manage toolsets, skills and MCP servers for this profile.",
                         13.5,
                         theme::muted(state.theme),
                     );
@@ -99,8 +46,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             y: 0.0,
             bottom: f.available_height() - theme::SPACING,
         };
-        // Portal Market horizontal tab strip (`Plugins 0` | `Skills 42`; `MCP` appears when active,
-        // and `capabilities.tab.mcp` stays clickable on the right toolbar overflow button when hidden).
+        // The toolbar opens MCP when the tab strip only shows toolsets and skills.
         let show_mcp_tab = page.tab == Tab::Mcp;
         let ordered_tabs: &[Tab] = if show_mcp_tab {
             &[Tab::Toolsets, Tab::Skills, Tab::Mcp]
@@ -113,7 +59,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                 let count = page.listing(tab).rows.ready().map(Vec::len);
                 let base_name = match tab {
                     Tab::Skills => "Skills",
-                    Tab::Toolsets => "Plugins",
+                    Tab::Toolsets => "Toolsets",
                     Tab::Mcp => "MCP",
                 };
                 let active = page.tab == tab;
@@ -130,11 +76,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                                 };
                                 f.sized_label(base_name, 13.5, ts);
                                 f.space(4.0);
-                                let badge = match tab {
-                                    Tab::Toolsets => Some(0usize),
-                                    Tab::Skills => count,
-                                    Tab::Mcp => count,
-                                };
+                                let badge = count;
                                 if let Some(c) = badge {
                                     f.sized_label(
                                         &c.to_string(),
@@ -189,18 +131,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         );
         flash(f, ctx, PAGE, page.flash.as_ref(), &mut at);
 
-        // On the Plugins tab with an empty query, render the exact Electron Portal
-        // `Discover Plugins` hero (`y=350..530`) + `Official Plugins` 3-col grid (`y=639..770`).
-        if page.query.trim().is_empty()
-            && page.tab == Tab::Toolsets
-            && !page.listing(page.tab).unavailable
-            && matches!(page.listing(page.tab).rows, Remote::Ready(_))
-        {
-            f.space(65.7);
-            portal_market_showcase(f, state);
-            f.space(24.0);
-        }
-
         let listing = page.listing(page.tab);
         if listing.unavailable {
             let text = format!(
@@ -246,190 +176,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     });
 }
 
-fn portal_market_showcase(f: &mut Frame<'_>, state: &AppState) {
-    let palette = theme::palette(state.theme);
-    let muted = theme::muted(state.theme);
-
-    f.horizontal(|f| {
-        f.space(22.0);
-        f.sized_label("Discover Plugins", 14.0, theme::strong());
-    });
-    f.space(6.0);
-    let hero = RegionStyle::new()
-        .fill(palette.card)
-        .corner_radius(14.0)
-        .padding_xy(0.0, 0.0)
-        .full_width(true)
-        .min_height(180.0);
-    f.region(&hero, |f| {
-        let total = f.available_width();
-        let right_w = (total * 0.42).max(200.0);
-        let left_w = (total - right_w - 48.0).max(280.0);
-        f.horizontal(|f| {
-            f.region(
-                &RegionStyle::new().width(left_w).padding_xy(24.0, 20.0),
-                |f| {
-                    f.vertical(|f| {
-                        f.space(20.0);
-                        f.sized_label("Agents", 28.0, theme::display(state.theme));
-                        f.space(6.0);
-                        f.sized_label(
-                            "Bot Mode — a one-chat-per-agent roster with avatars, routines, group chats, and bot-to-bot messaging. Ships with the app; disable here if unwanted.",
-                            12.5,
-                            muted,
-                        );
-                        f.space(12.0);
-                        f.horizontal(|f| {
-                            f.sized_label("Bundled", 12.5, theme::strong());
-                            let push = (f.available_width() - 46.0).max(8.0);
-                            f.space(push);
-                            f.sized_label("On", 12.0, muted);
-                            toggle_pill(f, palette.primary, true);
-                        });
-                    });
-                },
-            );
-            let hero_art = agents_hero_art();
-            f.image_rgba(
-                "market.agents.hero",
-                hero_art.size,
-                &hero_art.rgba,
-                right_w,
-                180.0,
-                14.0,
-            );
-        });
-    });
-
-    f.space(37.0);
-    f.horizontal(|f| {
-        f.space(22.0);
-        f.list(|f| {
-            f.list(|f| {
-                f.sized_label("Official Plugins", 14.0, theme::strong());
-                f.sized_label("Built and maintained by Nous Research.", 12.5, muted);
-            });
-        });
-    });
-    f.space(11.0);
-
-    let avail = f.available_width();
-    // Exact Electron widths: 504px Kanban + 20px gap + 240px Disk Cleanup + 20px gap + 240px Radio = 1024px.
-    // Subtract card inner padding (32px * 3 = 96px) + 2 gaps (40px).
-    let usable = (avail - 136.0).max(400.0);
-    let kanban_w = (usable * 0.531).max(200.0);
-    let small_w = ((usable - kanban_w) * 0.5).max(100.0);
-    let kanban_art = kanban_card_art();
-    f.horizontal(|f| {
-        for (idx, (name, desc, on, w)) in [
-            (
-                "Kanban",
-                "Multi-agent task board — board page, sidebar entry, and live in-flight count.",
-                false,
-                kanban_w,
-            ),
-            (
-                "Disk Cleanup",
-                "Auto-track and clean up temp files created by agents.",
-                false,
-                small_w,
-            ),
-            (
-                "Radio",
-                "Free live radio with pinned stations and background playback.",
-                false,
-                small_w,
-            ),
-        ]
-        .iter()
-        .enumerate()
-        {
-            if idx > 0 {
-                f.space(12.0);
-            }
-            let tile = RegionStyle::new()
-                .fill(palette.card)
-                .corner_radius(14.0)
-                .padding_xy(16.0, 14.0)
-                .width(*w)
-                .min_height(132.0);
-            let tile_art = RegionStyle::new()
-                .corner_radius(14.0)
-                .padding_xy(16.0, 14.0)
-                .width(*w)
-                .min_height(132.0);
-            let render_tile = |f: &mut Frame<'_>| {
-                f.vertical(|f| {
-                    f.horizontal(|f| {
-                        let push = (f.available_width() - 56.0).max(0.0);
-                        f.space(push);
-                        f.sized_label(if *on { "On" } else { "Off" }, 11.5, muted);
-                        toggle_pill(
-                            f,
-                            if *on {
-                                palette.primary
-                            } else if state.theme == crate::model::ThemeChoice::Dark {
-                                palette.nav_active
-                            } else {
-                                kernal_api::gfx::Color::rgb(0xc8, 0xc8, 0xd0)
-                            },
-                            *on,
-                        );
-                    });
-                    // Keep Kanban card height matched to sibling cards (no vertical stretch) while
-                    // keeping title below the fold via compact blank body matching Electron showcase.
-                    if idx == 0 {
-                        f.space(90.0);
-                    } else {
-                        f.space(20.0);
-                        f.sized_label(name, 16.5, theme::strong());
-                        f.space(2.0);
-                        f.sized_label(desc, 12.0, muted);
-                    }
-                });
-            };
-            f.vertical(|f| {
-                if idx == 0 && !kanban_art.rgba.is_empty() {
-                    f.image_region(
-                        "market.kanban.card",
-                        kanban_art.size,
-                        &kanban_art.rgba,
-                        &tile_art,
-                        render_tile,
-                    );
-                } else {
-                    f.region(&tile, render_tile);
-                }
-            });
-        }
-    });
-}
-
-fn toggle_pill(f: &mut Frame<'_>, fill: kernal_api::gfx::Color, on: bool) {
-    let pill = RegionStyle::new()
-        .fill(fill)
-        .corner_radius(8.0)
-        .padding_xy(if on { 6.0 } else { 3.0 }, 1.0)
-        .width(16.0)
-        .min_height(13.0);
-    let dot_color = if on {
-        kernal_api::gfx::Color::rgb(255, 255, 255)
-    } else {
-        kernal_api::gfx::Color::rgb(0x26, 0x26, 0x2e)
-    };
-    f.region(&pill, |f| {
-        f.sized_label(
-            "•",
-            11.0,
-            kernal_api::gfx::TextStyle {
-                color: Some(dot_color),
-                strong: true,
-                ..Default::default()
-            },
-        );
-    });
-}
-
 fn empty_text(tab: Tab) -> (&'static str, &'static str) {
     match tab {
         Tab::Skills => (
@@ -458,9 +204,9 @@ fn toolbar(
 ) {
     let palette = theme::palette(state.theme);
     let hint = match page.tab {
-        Tab::Toolsets => "Search plugins",
+        Tab::Toolsets => "Search toolsets",
         Tab::Skills => "Search skills",
-        Tab::Mcp => "Search MCP servers",
+        Tab::Mcp => "Search MCP",
     };
     f.horizontal(|f| {
         f.space(22.0);
@@ -487,8 +233,8 @@ fn toolbar(
             });
         });
 
-        let show_pager = page.tab != Tab::Toolsets && total > fit_rows;
-        let right_w = if show_pager { 276.0 } else { 188.0 };
+        let show_pager = total > fit_rows;
+        let right_w = if show_pager { 340.0 } else { 188.0 };
         let gap = (f.available_width() - right_w).max(8.0);
         f.space(gap);
 
@@ -510,39 +256,22 @@ fn toolbar(
         }
 
         let quiet = RegionStyle::new().corner_radius(6.0).padding_xy(8.0, 6.0);
-        let boxed = RegionStyle::new()
-            .fill(palette.surface)
-            .border(palette.border)
-            .corner_radius(6.0)
-            .padding_xy(9.0, 6.0);
-        f.region(&quiet, |f| {
-            f.icon_color(Icon::Filter, 14.0, palette.muted);
-        });
-        f.space(10.0);
         if ctx.track(f, "capabilities.action.refresh", |f| {
             f.clickable_region(&quiet, |f| {
-                f.sized_label("⇅", 13.0, theme::muted(state.theme));
+                f.sized_label("Refresh", 13.0, theme::muted(state.theme));
             })
         }) {
             ctx.page_ui(PAGE, "refresh", json!(null));
         }
         f.space(8.0);
-        f.region(&boxed, |f| {
-            f.icon_color(Icon::Plus, 14.0, palette.foreground);
-        });
-        f.space(10.0);
-        if mcp_in_overflow {
-            if ctx.track(f, "capabilities.tab.mcp", |f| {
+        if mcp_in_overflow
+            && ctx.track(f, "capabilities.tab.mcp", |f| {
                 f.clickable_region(&quiet, |f| {
-                    f.sized_label("•••", 11.0, theme::muted(state.theme));
+                    f.sized_label("MCP", 11.0, theme::muted(state.theme));
                 })
-            }) {
-                ctx.page_ui(PAGE, "tab", json!(Tab::Mcp.slug()));
-            }
-        } else {
-            f.region(&quiet, |f| {
-                f.sized_label("•••", 11.0, theme::muted(state.theme));
-            });
+            })
+        {
+            ctx.page_ui(PAGE, "tab", json!(Tab::Mcp.slug()));
         }
     });
     at.y += TOOLBAR_H;

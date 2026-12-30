@@ -80,13 +80,15 @@ pub fn render(
     for (index, item) in items.iter().enumerate() {
         if virtualize {
             let previous = ctx.transcript.height(index, item);
-            let height = f.virtual_row(previous, |f| row(f, state, item, col_w, ctx));
+            let height = f.virtual_row(previous, |f| {
+                row(f, state, item, col_w, ctx, skipped + index)
+            });
             match &mut ctx.transcript.entries[index] {
                 Some((_, measured)) if previous.is_some() => *measured = height,
                 entry => *entry = cacheable(item).then(|| (item.clone(), height)),
             }
         } else {
-            row(f, state, item, col_w, ctx);
+            row(f, state, item, col_w, ctx, skipped + index);
         }
         // Inter-row gaps belong to the parent layout. Measuring them inside
         // the row would count the theme spacing twice.
@@ -112,7 +114,14 @@ pub fn render(
     }
 }
 
-fn row(f: &mut Frame<'_>, state: &AppState, item: &Item, col_w: f32, ctx: &mut ViewCtx) {
+fn row(
+    f: &mut Frame<'_>,
+    state: &AppState,
+    item: &Item,
+    col_w: f32,
+    ctx: &mut ViewCtx,
+    index: usize,
+) {
     let palette = theme::palette(state.theme);
     match item {
         Item::User { text, pending, .. } => {
@@ -137,7 +146,7 @@ fn row(f: &mut Frame<'_>, state: &AppState, item: &Item, col_w: f32, ctx: &mut V
             });
         }
         Item::Assistant { text, streaming } => {
-            assistant(f, text, *streaming, ctx);
+            assistant(f, text, *streaming, ctx, index);
         }
         Item::Tool {
             name,
@@ -186,11 +195,19 @@ fn row(f: &mut Frame<'_>, state: &AppState, item: &Item, col_w: f32, ctx: &mut V
     }
 }
 
-fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool, ctx: &mut ViewCtx) {
+fn assistant(f: &mut Frame<'_>, text: &str, streaming: bool, ctx: &mut ViewCtx, index: usize) {
     f.vertical(|f| {
         let output = f.markdown_with(text, &MarkdownOptions::new().streaming(streaming));
         if let Some(url) = output.link {
             ctx.emit(Action::OpenLink { url });
+        }
+        if !streaming
+            && !text.is_empty()
+            && ctx.track(f, format!("answer.copy.{index}"), |f| {
+                f.button_with("Copy answer", kernal_api::gfx::ButtonKind::Subtle)
+            })
+        {
+            f.copy_text(text);
         }
     });
 }

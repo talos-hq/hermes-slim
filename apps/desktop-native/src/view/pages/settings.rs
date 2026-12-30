@@ -7,10 +7,8 @@ use crate::model::{Action, AppState, Page, ThemeChoice};
 use crate::theme;
 use crate::view::widgets::{card, hint, input_sized};
 use crate::view::{FocusOwner, ViewCtx};
-use kernal_api::gfx::{
-    ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextRole,
-};
-use serde_json::json;
+use kernal_api::gfx::{ButtonKind, Edge, Frame, PaneOptions, RegionStyle, ScrollOptions, TextRole};
+use serde_json::{json, Value};
 
 const PAGE: Page = Page::Settings;
 const FIELD_W: f32 = 280.0;
@@ -21,7 +19,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let palette = theme::palette(state.theme);
     if page.key_open.is_none() {
         if ctx.key_field_open {
-            ctx.secret.clear();
+            ctx.key_input.clear();
         }
         ctx.focus_close(FocusOwner::Secret);
     }
@@ -46,7 +44,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         );
     }
     ctx.scroll(f, &ScrollOptions::fill("settings"), |f, ctx| {
-        super::top_controls(f, state);
+        f.space(24.0);
         f.centered_column(629.0, 20.0, |f| {
             // Portal Settings header row: 38px Oswald title + tight subtitle (`y=112`) + 288px search pill right.
             f.list(|f| {
@@ -60,23 +58,19 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                         }
                         f.vertical(|f| {
                             f.space(12.0);
-                            let search_pill = RegionStyle::new()
-                                .fill(palette.card)
-                                .border(theme::control_border(state.theme))
-                                .corner_radius(6.0)
-                                .padding_xy(10.0, 8.0)
-                                .width(268.0);
-                            f.region(&search_pill, |f| {
-                                f.horizontal(|f| {
-                                    f.icon_color(Icon::Search, 14.0, palette.muted);
-                                    f.sized_label("Search settings…", 13.0, muted);
-                                    let push = (f.available_width() - 40.0).max(0.0);
-                                    if push > 0.0 {
-                                        f.space(push);
-                                    }
-                                    f.sized_label("Ctrl K", 11.0, theme::mono_muted(state.theme));
-                                });
-                            });
+                            let mut query = page.query.clone();
+                            if ctx.track(f, "settings.search", |f| {
+                                input_sized(
+                                    f,
+                                    state.theme,
+                                    "settings.search",
+                                    260.0,
+                                    &mut query,
+                                    "Search settings…",
+                                )
+                            }) {
+                                ctx.page_ui(PAGE, "search", json!(query));
+                            }
                         });
                     });
                     f.horizontal(|f| {
@@ -92,134 +86,132 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             f.space(30.0);
 
             // Lavender Portal info banner matching Electron Settings (`y=179..297`, `Got it` + `Go to agent settings`).
-            let banner = RegionStyle::new()
-                .fill(palette.primary_soft)
-                .corner_radius(14.0)
-                .padding_xy(20.0, 21.0)
-                .full_width(true)
-                .min_height(74.0);
-            f.region(&banner, |f| {
-                f.horizontal(|f| {
-                    f.list(|f| {
+            if !page.dismissed && !page.keys_only && page.query.is_empty() {
+                let banner = RegionStyle::new()
+                    .fill(palette.primary_soft)
+                    .corner_radius(14.0)
+                    .padding_xy(20.0, 21.0)
+                    .full_width(true)
+                    .min_height(74.0);
+                f.region(&banner, |f| {
+                    f.horizontal(|f| {
                         f.list(|f| {
-                            f.sized_label("These settings apply to every agent", 14.0, theme::strong());
-                            f.sized_label(
-                                "Each agent also has its own settings: its AI model, instructions,\ntools, and when it asks you first. Change those on the agent's\npage.",
-                                12.5,
-                                muted,
-                            );
+                            f.list(|f| {
+                                f.sized_label("These settings apply to every agent", 14.0, theme::strong());
+                                f.sized_label(
+                                    "Each agent also has its own settings: its AI model, instructions,\ntools, and when it asks you first. Change those on the agent's\npage.",
+                                    12.5,
+                                    muted,
+                                );
+                            });
+                        });
+                        let gap = (f.available_width() - 190.0).max(8.0);
+                        f.space(gap);
+                        f.vertical(|f| {
+                            f.space(25.0);
+                            f.horizontal(|f| {
+                                if ctx.track(f, "settings.dismiss", |f| f.button("Got it")) {
+                                    ctx.page_ui(PAGE, "dismiss_banner", Value::Null);
+                                }
+                                f.space(8.0);
+                                let agent_btn = RegionStyle::new()
+                                    .fill(palette.primary_soft)
+                                    .border(if state.theme == ThemeChoice::Dark {
+                                        palette.border
+                                    } else {
+                                        kernal_api::gfx::Color::rgb(0xb8, 0xb8, 0xc8)
+                                    })
+                                    .corner_radius(6.0)
+                                    .padding_xy(10.0, 5.0);
+                                if ctx.track(f, "settings.agents", |f| {
+                                    f.clickable_region(&agent_btn, |f| {
+                                        f.sized_label("Go to agent settings", 12.0, theme::strong());
+                                    })
+                                }) {
+                                    ctx.emit(Action::Navigate {
+                                        page: Page::Profiles,
+                                    });
+                                }
+                            });
                         });
                     });
-                    let gap = (f.available_width() - 190.0).max(8.0);
-                    f.space(gap);
-                    f.vertical(|f| {
-                        f.space(25.0);
+                });
+                f.space(31.0);
+
+            }
+            f.horizontal(|f| {
+                if ctx.track(f, "settings.providers", |f| {
+                    f.button(if page.keys_only {
+                        "Back to settings"
+                    } else {
+                        "Providers & Keys"
+                    })
+                }) {
+                    ctx.page_ui(PAGE, "keys_only", Value::Null);
+                }
+                if ctx.track(f, "settings.models", |f| f.button("Models")) {
+                    ctx.emit(Action::Navigate { page: Page::Models });
+                }
+                if !page.query.is_empty() && ctx.track(f, "settings.clear", |f| f.button("Clear search")) {
+                    ctx.page_ui(PAGE, "search", json!(""));
+                }
+            });
+            if !page.keys_only {
+                let needle = page.query.trim().to_lowercase();
+                if "look and feel theme appearance display dark light".contains(&needle) {
+                    f.sized_label("Look and feel", 14.0, theme::strong());
+                    f.space(2.0);
+                    f.sized_label("Theme and display preferences.", 12.5, muted);
+                    f.space(10.0);
+                    card(f, state.theme, |f| {
                         f.horizontal(|f| {
-                            f.sized_label("Got it", 12.5, theme::strong());
-                            f.space(8.0);
-                            let agent_btn = RegionStyle::new()
-                                .fill(palette.primary_soft)
-                                .border(if state.theme == ThemeChoice::Dark {
-                                    palette.border
-                                } else {
-                                    kernal_api::gfx::Color::rgb(0xb8, 0xb8, 0xc8)
-                                })
-                                .corner_radius(6.0)
-                                .padding_xy(10.0, 5.0);
-                            if f.clickable_region(&agent_btn, |f| {
-                                f.sized_label("Go to agent settings", 12.0, theme::strong());
-                            }) {
-                                ctx.emit(Action::Navigate { page: Page::Profiles });
+                            for (choice, slug, label) in [
+                                (ThemeChoice::Light, "light", "Portal light"),
+                                (ThemeChoice::Dark, "dark", "Portal dark"),
+                            ] {
+                                let id = format!("settings.theme.{slug}");
+                                if ctx.track(f, id, |f| f.radio(state.theme == choice, label))
+                                    && state.theme != choice
+                                {
+                                    ctx.emit(Action::ToggleTheme);
+                                }
                             }
                         });
                     });
-                });
-            });
-            f.space(31.0);
-
-            // Section 1: Your account and data (`y=340`, card `y=389..593`).
-            f.horizontal(|f| {
-                f.space(18.0);
-                f.list(|f| {
-                    f.list(|f| {
-                        f.sized_label("Your account and data", 14.0, theme::strong());
-                        f.sized_label("Who is signed in, your plan, what you have used, and your past chats.", 13.0, muted);
-                    });
-                });
-            });
-            f.space(8.0);
-            let group_card = RegionStyle::new()
-                .fill(palette.card)
-                .corner_radius(12.0)
-                .padding_xy(18.0, 14.0)
-                .full_width(true);
-            f.region(&group_card, |f| {
-                settings_nav_row(f, state.theme, Icon::Users, "Account & Plan", "Your Nous account, plan and billing");
-                f.space(3.5);
-                f.divider_line(palette.border);
-                f.space(3.5);
-                settings_nav_row(f, state.theme, Icon::Link, "Usage", "How much AI you have used, by model and by agent");
-                f.space(3.5);
-                f.divider_line(palette.border);
-                f.space(3.5);
-                settings_nav_row(f, state.theme, Icon::Archive, "Chats & History", "Archiving old chats, and where new chats start");
-            });
-            f.space(35.0);
-
-            // Section 2: AI models (`y=637`, card `y=685..764`).
-            f.horizontal(|f| {
-                f.space(18.0);
-                f.list(|f| {
-                    f.list(|f| {
-                        f.sized_label("AI models", 14.0, theme::strong());
-                        f.sized_label("The accounts and keys this agent uses to reach AI models.", 13.0, muted);
-                    });
-                });
-            });
-            f.space(10.0);
-            card(f, state.theme, |f| {
-                let row = RegionStyle::new().full_width(true).padding_xy(2.0, 2.0);
-                if f.clickable_region(&row, |f| {
-                    settings_nav_row(f, state.theme, Icon::Bolt, "Providers & Keys", "Manage the accounts and API keys the active agent uses to access AI models.");
-                }) {
-                    ctx.emit(Action::Navigate { page: Page::Models });
+                    f.space(16.0);
                 }
-            });
-            f.space(22.0);
-
-            // Section 3: Appearance & live config controls (below the fold, scrollable for E2E & users).
-            f.sized_label("Look and feel", 14.0, theme::strong());
-            f.space(2.0);
-            f.sized_label("Theme and display preferences.", 12.5, muted);
-            f.space(10.0);
-            card(f, state.theme, |f| {
-                f.horizontal(|f| {
-                    for (choice, slug, label) in [
-                        (ThemeChoice::Light, "light", "Portal light"),
-                        (ThemeChoice::Dark, "dark", "Portal dark"),
-                    ] {
-                        let id = format!("settings.theme.{slug}");
-                        if ctx.track(f, id, |f| f.radio(state.theme == choice, label))
-                            && state.theme != choice
-                        {
-                            ctx.emit(Action::ToggleTheme);
-                        }
+                match (&page.config, &page.fields) {
+                    (Remote::Failed(message), _) | (_, Remote::Failed(message)) => {
+                        f.status(message, TextRole::Danger)
                     }
-                });
-            });
-            f.space(16.0);
-
-            match (&page.config, &page.fields) {
-                (Remote::Failed(message), _) | (_, Remote::Failed(message)) => {
-                    f.status(message, TextRole::Danger)
+                    (Remote::Ready(_), Remote::Ready(fields)) => {
+                        f.enabled(!page.saving, |f| {
+                            if needle.is_empty() {
+                                sections(f, state, page, fields, ctx);
+                            } else {
+                                let matches: Vec<_> = fields
+                                    .iter()
+                                    .filter(|field| {
+                                        [&field.key, &field.label, &field.section]
+                                            .iter()
+                                            .any(|s| s.to_lowercase().contains(&needle))
+                                    })
+                                    .cloned()
+                                    .collect();
+                                if matches.is_empty() {
+                                    hint(f, state.theme, "No matching configuration fields");
+                                }
+                                sections(f, state, page, &matches, ctx);
+                            }
+                        });
+                    }
+                    (Remote::Idle, _) => {
+                        f.styled_label("Connect to a gateway to edit its settings.", muted)
+                    }
+                    _ => f.status("Loading settings…", TextRole::Accent),
                 }
-                (Remote::Ready(_), Remote::Ready(fields)) => sections(f, state, page, fields, ctx),
-                (Remote::Idle, _) => {
-                    f.styled_label("Connect to a gateway to edit its settings.", muted)
-                }
-                _ => f.status("Loading settings…", TextRole::Accent),
+                f.space(16.0);
             }
-            f.space(16.0);
             match &page.keys {
                 Remote::Ready(keys) => api_keys(f, state, page, keys, ctx),
                 Remote::Failed(message) => f.status(message, TextRole::Danger),
@@ -228,32 +220,6 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             }
             f.space(32.0);
         });
-    });
-}
-
-fn settings_nav_row(
-    f: &mut Frame<'_>,
-    choice: ThemeChoice,
-    icon: Icon,
-    title: &str,
-    subtitle: &str,
-) {
-    let palette = theme::palette(choice);
-    f.horizontal_centered(34.0, |f| {
-        f.space(6.0);
-        f.icon_color(icon, 16.0, palette.muted);
-        f.space(4.0);
-        f.list(|f| {
-            f.list(|f| {
-                f.sized_label(title, 13.5, theme::strong());
-                f.sized_label(subtitle, 12.0, theme::muted(choice));
-            });
-        });
-        let gap = (f.available_width() - 12.0).max(0.0);
-        if gap > 0.0 {
-            f.space(gap);
-        }
-        f.icon_color(Icon::ChevronRight, 13.0, palette.muted);
     });
 }
 
@@ -384,12 +350,15 @@ fn api_keys(f: &mut Frame<'_>, state: &AppState, page: &State, keys: &[EnvVar], 
             muted,
         );
         let needle = page.key_filter.trim().to_lowercase();
+        let search = page.query.trim().to_lowercase();
         let shown: Vec<&EnvVar> = keys
             .iter()
             .filter(|key| {
-                needle.is_empty()
-                    || key.key.to_lowercase().contains(&needle)
-                    || key.provider.to_lowercase().contains(&needle)
+                let matches = |term: &str| {
+                    key.key.to_lowercase().contains(term)
+                        || key.provider.to_lowercase().contains(term)
+                };
+                (matches(&needle) && (matches(&search) || "providers api keys".contains(&search)))
                     // The key being edited stays on screen whatever the filter says.
                     || page.key_open.as_deref() == Some(key.key.as_str())
             })
@@ -441,10 +410,19 @@ fn key_row(f: &mut Frame<'_>, state: &AppState, page: &State, key: &EnvVar, ctx:
         };
         hint(f, state.theme, &detail);
         f.enabled(!page.key_busy, |f| {
+            if page.removing.as_deref() == Some(&key.key) {
+                if ctx.track(f, "settings.key.confirm", |f| f.button("Confirm removal")) {
+                    ctx.page_ui(PAGE, "confirm_remove", Value::Null);
+                }
+                if ctx.track(f, "settings.key.keep", |f| f.button("Keep")) {
+                    ctx.page_ui(PAGE, "cancel_remove", Value::Null);
+                }
+                return;
+            }
             let label = if key.is_set { "Replace" } else { "Add key" };
             let id = format!("settings.key.open.{}", key.key);
             if !open && ctx.track_if(f, free, id, |f| f.button(label)) {
-                ctx.secret.clear();
+                ctx.key_input.clear();
                 ctx.page_ui(PAGE, "key_open", json!({ "key": key.key }));
             }
             let id = format!("settings.key.remove.{}", key.key);
@@ -464,20 +442,20 @@ fn key_editor(f: &mut Frame<'_>, page: &State, key: &str, ctx: &mut ViewCtx) {
     let label = format!("New value for {key}");
     f.styled_label(&label, theme::strong());
     ctx.focus_field(f, FocusOwner::Secret);
-    let tracked = f.tracked(|f| f.secret_input_labelled(&label, &mut ctx.secret, false));
+    let tracked = f.tracked(|f| f.secret_input_labelled(&label, &mut ctx.key_input, false));
     ctx.hit("settings.key.input", tracked.rect);
     let input = tracked.inner;
     f.horizontal(|f| {
-        let filled = !ctx.secret.trim().is_empty() && !page.key_busy;
+        let filled = !ctx.key_input.trim().is_empty() && !page.key_busy;
         let save = ctx.track_if(f, filled, "settings.key.save", |f| {
             f.enabled(filled, |f| f.primary_button("Save key"))
         });
         if (save || input.submitted) && filled {
-            let value = std::mem::take(&mut ctx.secret);
+            let value = std::mem::take(&mut ctx.key_input);
             ctx.page_ui(PAGE, "set_key", json!({ "key": key, "value": value }));
         }
         if ctx.track(f, "settings.key.cancel", |f| f.secondary_button("Cancel")) {
-            ctx.secret.clear();
+            ctx.key_input.clear();
             ctx.page_ui(PAGE, "key_close", json!(null));
         }
     });

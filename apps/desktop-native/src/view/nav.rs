@@ -1,13 +1,14 @@
 //! Portal chat top tab bar (`48px` tall, 1px bottom hairline):
 //! - Left: active tab pill (`Untitled chat` or truncated session title) + inline
 //!   rename/delete controls when an active session is open.
-//! - Right: subtle view/sidebar icons matching Electron Portal.
+//!
+//! Window management belongs to the native title bar.
 
 use super::widgets::{danger_button, fit, hint};
 use super::{retained::Content, FocusOwner, ViewCtx};
 use crate::model::{Action, AppState};
 use crate::theme;
-use kernal_api::gfx::{ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle};
+use kernal_api::gfx::{ButtonKind, Edge, Frame, PaneOptions, RegionStyle};
 
 /// 48px top tab bar for the Chat stage.
 pub fn chat_tabbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
@@ -35,27 +36,8 @@ pub fn chat_tabbar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
 }
 
 fn tab_contents(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
-    let palette = theme::palette(state.theme);
     let inner = RegionStyle::new().padding_xy(10.0, 8.0).full_width(true);
-    f.region(&inner, |f| {
-        f.horizontal(|f| {
-            left_tab(f, state, ctx);
-            let gap = (f.available_width() - 192.0).max(0.0);
-            if gap > 0.0 {
-                f.space(gap);
-            }
-            f.icon_color(Icon::PanelRight, 15.0, palette.muted);
-            f.space(14.0);
-            f.icon_color(Icon::ChevronDown, 12.0, palette.muted);
-            f.space(24.0);
-            let ctrl = theme::muted(state.theme);
-            f.sized_label("−", 14.0, ctrl);
-            f.space(24.0);
-            f.sized_label("□", 12.5, ctrl);
-            f.space(24.0);
-            f.sized_label("×", 14.0, ctrl);
-        });
-    });
+    f.region(&inner, |f| f.horizontal(|f| left_tab(f, state, ctx)));
 }
 
 fn left_tab(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
@@ -120,8 +102,8 @@ fn left_tab(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         session.title.trim()
     };
     let shown = fit(f, title, 13.0, 148.0);
-    // Clicking the active tab pill renames it; trailing subtle × deletes (matches Electron's clean tab pill).
-    let tab_clicked = ctx.track(f, "session.rename", |f| {
+    // Clicking the active tab pill renames it; Delete asks for confirmation.
+    let tab_clicked = ctx.track_if(f, !session.loading, "session.rename", |f| {
         f.clickable_region(&tab_pill, |f| {
             f.sized_label(&shown, 13.0, theme::strong());
         })
@@ -139,7 +121,7 @@ fn left_tab(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         let close_style = RegionStyle::new().corner_radius(4.0).padding_xy(4.0, 4.0);
         if ctx.track(f, "session.delete", |f| {
             f.clickable_region(&close_style, |f| {
-                f.sized_label("", 11.0, theme::muted(state.theme));
+                f.sized_label("Delete", 12.0, theme::destructive(state.theme));
             })
         }) {
             ctx.emit(Action::RequestDelete {
