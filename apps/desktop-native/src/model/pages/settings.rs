@@ -70,8 +70,12 @@ pub struct State {
     /// The API key whose secret field is open.
     pub key_open: Option<String>,
     pub key_busy: bool,
+    pub removing: Option<String>,
     /// What the API key list is narrowed to (provider or variable name).
     pub key_filter: String,
+    pub query: String,
+    pub keys_only: bool,
+    pub dismissed: bool,
 }
 
 impl State {
@@ -202,7 +206,7 @@ fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value, out: &mut Out)
     let text = |value: &Value, field: &str| value[field].as_str().map(str::to_string);
     match name {
         "refresh" => load(state, env, out),
-        "edit" => {
+        "edit" if !state.saving => {
             if let Some(key) = text(&value, "key").filter(|key| FIELDS.iter().any(|f| f.1 == key)) {
                 let edit = value["value"].clone();
                 // Setting a key back to what is saved is not an edit.
@@ -212,7 +216,7 @@ fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value, out: &mut Out)
                 }
             }
         }
-        "revert" => state.edits.clear(),
+        "revert" if !state.saving => state.edits.clear(),
         "save" if state.dirty() && !state.saving && env.connected => match save_body(state) {
             Ok(body) => {
                 state.saving = true;
@@ -220,8 +224,23 @@ fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value, out: &mut Out)
             }
             Err(message) => out.notice(message, true),
         },
-        "key_open" => state.key_open = text(&value, "key"),
+        "key_open" => {
+            state.removing = None;
+            state.key_open = text(&value, "key");
+        }
+        "cancel_remove" => state.removing = None,
         "key_close" => state.key_open = None,
+        "search" => {
+            state.query = value.as_str().unwrap_or_default().to_owned();
+            state.keys_only = false;
+        }
+        "dismiss_banner" => state.dismissed = true,
+        "keys_only" => {
+            state.keys_only = !state.keys_only;
+            state.query.clear();
+            state.key_filter.clear();
+            state.removing = None;
+        }
         "key_filter" => state.key_filter = value.as_str().unwrap_or_default().to_string(),
         "set_key" if !state.key_busy && env.connected => {
             if let (Some(key), Some(secret)) = (text(&value, "key"), text(&value, "value").filter(|v| !v.trim().is_empty())) {
@@ -231,7 +250,10 @@ fn ui(state: &mut State, env: &PageEnv, name: &str, value: Value, out: &mut Out)
             }
         }
         "remove_key" if !state.key_busy && env.connected => {
-            if let Some(key) = text(&value, "key") {
+            state.removing = text(&value, "key");
+        }
+        "confirm_remove" if !state.key_busy && env.connected => {
+            if let Some(key) = state.removing.take() {
                 state.key_busy = true;
                 out.http(PAGE, "key_removed", HttpMethod::Delete, "/api/env", Some(json!({ "key": key })));
             }
@@ -339,6 +361,9 @@ mod tests {
         let out = ui(&mut state, "save", Value::Null);
         let body = json!({ "config": { "approvals": { "mode": "smart", "timeout": 90 }, "display": { "streaming": false } } });
         assert_eq!(request(&out), (HttpMethod::Put, "/api/config", Some(&body)));
+        let pending = state.edits.clone();
+        ui(&mut state, "revert", Value::Null);
+        assert_eq!(state.edits, pending);
         assert!(state.saving && ui(&mut state, "save", Value::Null).commands.is_empty());
 
         let out = update(&mut state, PageEvent::Fetched { tag: "save".into(), result: Ok(json!({ "ok": true })) }, &env());
@@ -395,7 +420,23 @@ mod tests {
         assert_eq!((state.key_open.clone(), state.key_busy), (None, false));
         assert_eq!(request(&out).1, "/api/env");
 
-        let out = ui(&mut state, "remove_key", json!({ "key": "ANTHROPIC_API_KEY" }));
+        assert!(ui(
+            &mut state,
+            "remove_key",
+            json!({ "key": "ANTHROPIC_API_KEY" })
+        )
+        .commands
+        .is_empty());
+        ui(&mut state, "cancel_remove", Value::Null);
+        assert!(ui(&mut state, "confirm_remove", Value::Null)
+            .commands
+            .is_empty());
+        ui(
+            &mut state,
+            "remove_key",
+            json!({ "key": "ANTHROPIC_API_KEY" }),
+        );
+        let out = ui(&mut state, "confirm_remove", Value::Null);
         assert_eq!(request(&out), (HttpMethod::Delete, "/api/env", Some(&json!({ "key": "ANTHROPIC_API_KEY" }))));
     }
 }

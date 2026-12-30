@@ -719,6 +719,15 @@ pub fn update(state: &mut AppState, action: Action) -> Vec<Command> {
             }
         }
         Action::SecretAnswer { value } => {
+            if value.as_deref() == Some("")
+                && state
+                    .active
+                    .as_ref()
+                    .and_then(|s| s.secret.as_ref())
+                    .is_some_and(|p| p.method == "secret")
+            {
+                return out;
+            }
             if let Some(prompt) = state.active.as_mut().and_then(|s| s.secret.take()) {
                 out.push(Command::RespondServerRequest {
                     request_id: prompt.request_id,

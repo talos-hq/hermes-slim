@@ -220,7 +220,17 @@ def settings_config(app: App, ctx: dict) -> None:
         and dump["state"]["pages"]["settings"]["fields"]["state"] == "ready"))
     if app.state()["pages"]["settings"]["config"]["value"]["approvals"]["mode"] != "manual":
         raise ScenarioFailed("the test home should start with approvals.mode manual")
-    # Portal Settings places Account & AI model cards above the fold; scroll to Approvals.
+    app.click("settings.search")
+    app.display.type_text("approvals")
+    app.wait("filtered settings", lambda dump: dump["state"]["pages"]["settings"]["query"] == "approvals")
+    app.rect("settings.option.approvals.mode.smart", 10)
+    app.click("settings.clear")
+    app.click("settings.dismiss")
+    app.wait("settings banner dismissed", lambda dump: dump["state"]["pages"]["settings"]["dismissed"])
+    app.click("settings.providers")
+    app.rect("settings.key.filter", 10)
+    app.click("settings.providers")
+    app.wait("back to settings", lambda dump: not dump["state"]["pages"]["settings"]["keys_only"])
     smart = app.scroll_until(
         "approvals.mode smart",
         lambda dump: "settings.option.approvals.mode.smart"
@@ -280,6 +290,10 @@ def settings_key(app: App, ctx: dict) -> None:
     app.shot("settings-key-set")
     ctx["extra_shots"].append("settings-key-set")
     app.click(f"settings.key.remove.{name}")
+    app.click("settings.key.keep")
+    app.wait("key retained", lambda dump: key_row(dump, name)["is_set"] and "settings.key.confirm" not in dump["hit"])
+    app.click(f"settings.key.remove.{name}")
+    app.click("settings.key.confirm")
     app.wait("the key removed", lambda dump: not key_row(dump, name)["is_set"])
     if KEY_SECRET in env_file.read_text(encoding="utf-8"):
         raise ScenarioFailed("the removed key is still in the profile's .env")

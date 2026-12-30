@@ -128,26 +128,6 @@ impl App {
         }
     }
 
-    /// Wheel-up over the transcript releases the follow-the-tail latch (the scroll
-    /// regions do their own scrolling; the sidebar's is not the transcript's).
-    fn route_scroll(&mut self, f: &Frame<'_>) {
-        let mut scrolled_up = false;
-        for event in f.events() {
-            match event {
-                Event::PointerMoved { x, y, .. } => self.ctx.pointer = (*x, *y),
-                Event::PointerLeft => self.ctx.pointer = (f32::MAX, f32::MAX),
-                Event::Scroll { dy, .. } if *dy > 0.0 => {
-                    let (x, y) = self.ctx.pointer;
-                    scrolled_up |= !self.ctx.sidebar.contains(x, y);
-                }
-                _ => {}
-            }
-        }
-        if scrolled_up && self.state.follow_tail {
-            self.dispatch(Action::ScrolledUp);
-        }
-    }
-
     /// Note each primary press against the hit map of the frame that was on screen
     /// (call before that map is cleared for the next render).
     fn note_presses(&mut self, f: &Frame<'_>) {
@@ -344,7 +324,6 @@ impl gfx::App for App {
                     self.dispatch(Action::Tick { now });
                 }
             }
-            self.route_scroll(f);
         }
         if let Some(link) = &self.link {
             link.set_waker(|| f.waker());
@@ -501,5 +480,118 @@ mod tests {
         assert!(id.parse::<usize>().unwrap() > 30);
         harness.click(&mut app, x + w / 2., y + h / 2.);
         assert_eq!(app.state.active_id(), Some(id.as_str()));
+    }
+    fn click_hit(h: &mut Harness, app: &mut App, id: &str) {
+        h.run(app, 3);
+        let [x, y, w, height] = *app
+            .ctx
+            .hits
+            .get(id)
+            .unwrap_or_else(|| panic!("missing {id}, got {:?}", app.ctx.hits.keys()));
+        h.click(app, x + w / 2., y + height / 2.);
+        h.run(app, 3);
+    }
+
+    fn conversation() -> (Harness, App) {
+        let state: AppState =
+            serde_json::from_str(include_str!("../fixtures/conversation-idle.json")).unwrap();
+        let options = WindowOptions::new("click")
+            .size(1280., 800.)
+            .theme(theme::theme(state.theme));
+        (Harness::new(&options).unwrap(), App::offline(state, true))
+    }
+
+    #[test]
+    fn session_controls_keep_history_and_restore_keyboard() {
+        let (mut h, mut app) = conversation();
+        let before = app.state.sessions.clone();
+        h.run(&mut app, 4);
+        assert!(h.find_text("Delete").is_some());
+        click_hit(&mut h, &mut app, "session.delete");
+        click_hit(&mut h, &mut app, "session.delete.cancel");
+        assert_eq!(app.state.sessions, before);
+        click_hit(&mut h, &mut app, "sidebar.search.toggle");
+        h.text("missing chat 875");
+        h.run(&mut app, 3);
+        assert!(h.find_text("No matching chats").is_some());
+        click_hit(&mut h, &mut app, "sidebar.search.clear");
+        h.text("hello");
+        h.run(&mut app, 3);
+        assert!(app.state.composer.contains("hello"));
+        click_hit(&mut h, &mut app, "sidebar.search.toggle");
+        h.text("again");
+        h.run(&mut app, 3);
+        assert_eq!(app.state.session_filter, "again");
+    }
+
+    #[test]
+    fn navigation_search_routes_to_a_page_and_rename_releases_focus() {
+        let (mut h, mut app) = conversation();
+        click_hit(&mut h, &mut app, "nav.collapse");
+        click_hit(&mut h, &mut app, "nav.expand");
+        click_hit(&mut h, &mut app, "nav.search");
+        h.text("models");
+        h.run(&mut app, 4);
+        assert!(!app.ctx.hits.contains_key("nav.profiles"));
+        click_hit(&mut h, &mut app, "nav.models");
+        assert_eq!(app.state.page, crate::model::Page::Models);
+        click_hit(&mut h, &mut app, "nav.chat");
+        click_hit(&mut h, &mut app, "session.rename");
+        click_hit(&mut h, &mut app, "sidebar.new_session");
+        assert!(app.state.active.is_none());
+        let draft = app.state.composer.clone();
+        h.text("fresh");
+        h.run(&mut app, 3);
+        assert_eq!(app.state.composer, format!("{draft}fresh"));
+    }
+
+    #[test]
+    fn status_filters_and_disclosures_restore_the_same_sessions() {
+        let (mut h, mut app) = conversation();
+        app.state.sessions[0].running = true;
+        app.state.sessions[1].running = false;
+        let first = format!("sidebar.session.{}", app.state.sessions[0].session_id);
+        let second = format!("sidebar.session.{}", app.state.sessions[1].session_id);
+        click_hit(&mut h, &mut app, "sidebar.filter");
+        click_hit(&mut h, &mut app, "sidebar.filter.Working");
+        assert!(app.ctx.hits.contains_key(&first));
+        assert!(!app.ctx.hits.contains_key(&second));
+        click_hit(&mut h, &mut app, "sidebar.filter.Idle");
+        assert!(!app.ctx.hits.contains_key(&first));
+        assert!(app.ctx.hits.contains_key(&second));
+        click_hit(&mut h, &mut app, "sidebar.filter");
+        assert!(app.ctx.hits.contains_key(&second));
+        for id in ["sidebar.chats", "sidebar.device", "sidebar.agents"] {
+            click_hit(&mut h, &mut app, id);
+            assert!(!app.ctx.hits.contains_key(&first));
+            click_hit(&mut h, &mut app, id);
+            assert!(app.ctx.hits.contains_key(&first));
+        }
+    }
+
+    #[test]
+    fn idle_scroll_reveals_jump_and_copy_preserves_markdown() {
+        let (mut h, mut app) = conversation();
+        let text = "A full reply\n\n```rust\nlet n = 42;\n```";
+        let session = app.state.active.as_mut().unwrap();
+        session.items = vec![
+            crate::model::Item::Assistant {
+                text: text.into(),
+                streaming: false
+            };
+            40
+        ];
+        h.run(&mut app, 35);
+        click_hit(&mut h, &mut app, "answer.copy.39");
+        assert_eq!(h.clipboard(), Some(text));
+        h.pointer_move(850., 410.);
+        h.step(&mut app);
+        h.scroll(0., 1100.);
+        h.run(&mut app, 20);
+        click_hit(&mut h, &mut app, "composer.jump");
+        h.run(&mut app, 35);
+        assert!(app.state.follow_tail);
+        assert!(!app.ctx.hits.contains_key("composer.jump"));
+        assert!(app.ctx.hits.contains_key("answer.copy.39"));
     }
 }

@@ -220,7 +220,9 @@ fn list(f: &mut Frame<'_>, state: &AppState, page: &State, ctx: &mut ViewCtx, sh
             let id = format!("cron.row.{}", job.id);
             let clicked = grid.cell(|f| {
                 let name = fit(f, &label(job), size, NAME_W - 12.0);
-                ctx.track(f, id, |f| f.selectable_row(&name, selected))
+                ctx.track_if(f, !page.form.open, id, |f| {
+                    f.enabled(!page.form.open, |f| f.selectable_row(&name, selected))
+                })
             });
             if clicked && !selected {
                 ctx.page_ui(PAGE, "select", json!(job.id));

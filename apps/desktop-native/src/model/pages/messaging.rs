@@ -366,6 +366,7 @@ pub struct State {
     pub confirm: Option<Confirm>,
     /// A restart was accepted; cleared when the gateway answers a status read again.
     pub restarting: bool,
+    pub query: String,
     /// Requests removed optimistically while their approval is on the wire: `(index, row)`.
     pub approving: Vec<(usize, PairingRequest)>,
     /// Approved users removed optimistically while their revoke is on the wire.
@@ -379,9 +380,15 @@ impl State {
         let Some(platforms) = self.platforms.ready() else {
             return Vec::new();
         };
+        let needle = self.query.trim().to_lowercase();
         platforms
             .list
             .iter()
+            .filter(|p| {
+                needle.is_empty()
+                    || p.name.to_lowercase().contains(&needle)
+                    || p.id.to_lowercase().contains(&needle)
+            })
             .filter(|platform| self.filter == Filter::All || platform.is_active())
             .collect()
     }
@@ -413,6 +420,7 @@ fn load(state: &mut State, env: &PageEnv, out: &mut Out) {
 fn ui(state: &mut State, name: &str, value: &Value, env: &PageEnv, out: &mut Out) {
     match name {
         "refresh" => load(state, env, out),
+        "search" => state.query = value.as_str().unwrap_or_default().to_owned(),
         "filter" => {
             state.filter = serde_json::from_value(value.clone()).unwrap_or_default();
         }

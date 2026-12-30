@@ -14,8 +14,7 @@ use crate::theme;
 use crate::view::widgets::{button_width, fit, push_right};
 use crate::view::ViewCtx;
 use kernal_api::gfx::{
-    ButtonKind, Edge, Frame, Icon, PaneOptions, RegionStyle, ScrollOptions, TextAreaOptions,
-    TextRole,
+    ButtonKind, Edge, Frame, PaneOptions, ScrollOptions, TextAreaOptions, TextRole,
 };
 use serde_json::{json, Value};
 
@@ -25,109 +24,38 @@ const BODY_H: f32 = 180.0;
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     let page = &state.pages.memory;
-    let palette = theme::palette(state.theme);
-    let empty_ready = page.entries.ready().is_some_and(Vec::is_empty) && page.confirm.is_none();
-    if empty_ready {
-        let mut head = Lay::new(ctx);
-        super::top_controls(f, state);
-        f.centered_column(1024.0, 20.0, |f| {
-            f.horizontal(|f| {
-                f.space(22.0);
-                f.list(|f| {
-                    f.list(|f| {
-                        f.sized_label("Library", 38.0, theme::display(state.theme));
-                        f.sized_label(
-                            "Images, files and links your agents made or saved, all in one place.",
-                            13.5,
-                            theme::muted(state.theme),
-                        );
-                    });
-                });
-            });
-            f.space(26.0);
-            // Portal Library tabs (`All 0 | Images 0 | Files 0 | Links 0` at x=248..503) + 2px active bar + search (`x=921..1180`) + refresh (`x=1188..1225`).
-            head.line(f, |f, row| {
-                f.space(22.0);
-                f.vertical(|f| {
-                    f.horizontal(|f| {
-                        f.sized_label("All", 13.5, theme::strong());
-                        f.space(4.0);
-                        f.sized_label("0", 11.5, theme::mono_muted(state.theme));
-                    });
-                    f.space(4.0);
-                    f.region(
-                        &RegionStyle::new()
-                            .fill(palette.foreground)
-                            .width(30.0)
-                            .min_height(2.0),
-                        |_| {},
-                    );
-                });
-                for tab in ["Images", "Files", "Links"] {
-                    f.space(20.0);
-                    f.vertical(|f| {
-                        f.horizontal(|f| {
-                            f.sized_label(tab, 13.5, theme::muted(state.theme));
-                            f.space(4.0);
-                            f.sized_label("0", 11.5, theme::mono_muted(state.theme));
-                        });
-                        f.space(6.0);
-                    });
-                }
-
-                let gap = (f.available_width() - 318.0).max(8.0);
-                f.space(gap);
-                let search_box = RegionStyle::new()
-                    .fill(palette.pill)
-                    .border(palette.border)
-                    .corner_radius(6.0)
-                    .padding_xy(10.0, 5.0)
-                    .width(240.0);
-                f.region(&search_box, |f| {
-                    f.horizontal(|f| {
-                        f.icon_color(Icon::Search, 14.0, palette.muted);
-                        f.sized_label("Search library", 13.0, theme::muted(state.theme));
-                    });
-                });
-                f.space(4.0);
-                let refresh_btn = RegionStyle::new()
-                    .fill(palette.pill)
-                    .border(palette.border)
-                    .corner_radius(6.0)
-                    .padding_xy(9.0, 5.0);
-                if row.track(f, "memory.action.refresh", |f| {
-                    f.clickable_region(&refresh_btn, |f| {
-                        f.sized_label("↻", 13.0, theme::muted(state.theme));
-                    })
-                }) {
-                    ctx.page_ui(PAGE, "refresh", Value::Null);
-                }
-            });
-            f.divider_line(palette.border);
-            f.space(3.0);
-            super::kit::state_card(
-                f,
-                state.theme,
-                "Nothing here yet",
-                "Images, files and links from your recent chats show up here.",
-            );
-        });
-        head.commit(ctx);
-        notice(f, state, ctx);
-        return;
-    }
     let mut head = Lay::new(ctx);
-    super::top_controls(f, state);
+    f.space(24.0);
     f.centered_column(1024.0, 20.0, |f| {
         f.sized_label("Library", 38.0, theme::display(state.theme));
         f.space(4.0);
         f.sized_label(
-            "Images, files and links your agents made or saved, all in one place.",
+            "Review and edit saved agent notes and profile entries.",
             13.0,
             theme::muted(state.theme),
         );
         f.space(14.0);
         header(f, state, ctx, &mut head);
+        if page.entries.ready().is_some_and(|items| !items.is_empty()) {
+            head.line(f, |f, row| {
+                let mut query = page.query.clone();
+                if row.track(f, "memory.search", |f| {
+                    crate::view::widgets::input_sized(
+                        f,
+                        state.theme,
+                        "memory.query",
+                        260.0,
+                        &mut query,
+                        "Search titles and previews",
+                    )
+                }) {
+                    ctx.page_ui(PAGE, "search", json!(query));
+                }
+                if !page.query.is_empty() && row.button(f, "memory.clear", "Clear") {
+                    ctx.page_ui(PAGE, "search", json!(""));
+                }
+            });
+        }
     });
     head.commit(ctx);
     notice(f, state, ctx);
@@ -216,6 +144,10 @@ fn header(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay)
                 return;
             }
             let (role, text) = status_line(page);
+            if page.open.as_ref().is_some_and(|open| open.saving) {
+                f.status("Saving…", TextRole::Accent);
+                return;
+            }
             let mut list = vec![("memory.action.refresh", "Refresh", "refresh", Value::Null)];
             if page.status.ready().is_some() && !page.busy() {
                 list.push(("memory.action.reset", "Reset", "reset", Value::Null));
@@ -332,18 +264,33 @@ fn entries(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx, lay: &mut Lay
             "Nothing yet. The agent records your preferences here.",
         ),
     ];
+    let needle = page.query.trim().to_lowercase();
+    let matches = |entry: &&Entry| {
+        needle.is_empty()
+            || entry.title.to_lowercase().contains(&needle)
+            || entry.preview.to_lowercase().contains(&needle)
+    };
     for (source, title, empty) in sections {
-        let count = of_source(list, source).count();
+        let count = of_source(list, source).filter(matches).count();
         lay.line(f, |f, _| {
             f.sized_label(title, theme::HEADER_SIZE, theme::accent_strong(state.theme));
             let text = format!("{}  ·  {count}", source.file());
             f.sized_label(&text, theme::HINT_SIZE, theme::muted(state.theme));
         });
         if count == 0 {
-            lay.line(f, |f, _| f.styled_label(empty, muted));
+            lay.line(f, |f, _| {
+                f.styled_label(
+                    if needle.is_empty() {
+                        empty
+                    } else {
+                        "No matching entries"
+                    },
+                    muted,
+                )
+            });
         }
         lay.list(f, |f, lay| {
-            for entry in of_source(list, source) {
+            for entry in of_source(list, source).filter(matches) {
                 entry_row(f, ctx, lay, page, entry);
             }
         });
@@ -373,7 +320,9 @@ fn entry_row(f: &mut Frame<'_>, ctx: &mut ViewCtx, lay: &mut Lay, page: &State, 
             f.available_width() - 16.0,
         );
         let id = format!("memory.row.{}", entry.slot());
-        if row.select(f, id, &title, selected) {
+        if page.open.as_ref().is_some_and(|open| open.saving) {
+            f.enabled(false, |f| f.selectable_row(&title, selected));
+        } else if row.select(f, id, &title, selected) {
             ctx.page_ui(PAGE, "select", json!(entry.id));
         }
     });

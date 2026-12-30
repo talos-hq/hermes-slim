@@ -9,7 +9,7 @@
 use super::{pages, retained::Content, sidebar, ViewCtx};
 use crate::model::{Action, AppState, Connection, Page};
 use crate::theme;
-use kernal_api::gfx::{Edge, Frame, Icon, PaneOptions, Rect, RegionStyle};
+use kernal_api::gfx::{Edge, Frame, Icon, PaneOptions, RegionStyle};
 
 const RAIL_NAV: &[(Page, Icon, &str)] = &[
     (Page::Chat, Icon::Chat, "Chats"),
@@ -28,19 +28,50 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         f.request_repaint();
         return;
     }
+    if (state.page != Page::Chat || state.active.as_ref().is_none_or(|s| s.secret.is_none()))
+        && ctx.prompt_id.take().is_some()
+    {
+        ctx.secret.clear();
+        ctx.focus_close(super::FocusOwner::Secret);
+    }
+    if state.page != Page::Settings {
+        ctx.key_input.clear();
+    }
+    if !state.search_open || state.page != Page::Chat {
+        ctx.focus_close(super::FocusOwner::Search);
+    }
+    if state.rename.is_none() || state.page != Page::Chat || state.active.is_none() {
+        ctx.focus_close(super::FocusOwner::Rename);
+    }
     if state.page != Page::Chat {
         ctx.refocus_composer();
     }
     let palette = theme::palette(state.theme);
 
     // 1. Left global navigation rail (200px, outer canvas fill).
-    let rail = PaneOptions::fixed("global_rail", Edge::Left, theme::RAIL_WIDTH)
-        .fill(palette.canvas)
-        .padding(12.0);
+    let rail = PaneOptions::fixed(
+        "global_rail",
+        Edge::Left,
+        if ctx.rail_closed {
+            54.0
+        } else {
+            theme::RAIL_WIDTH
+        },
+    )
+    .fill(palette.canvas)
+    .padding(12.0);
     f.pane(&rail, |f| {
-        ctx.retain(f, Content::Rail(state.page), |f, ctx| {
-            global_rail(f, state, ctx)
-        });
+        if ctx.rail_closed {
+            if ctx.track(f, "nav.expand", |f| f.button("›")) {
+                ctx.rail_closed = false;
+            }
+        } else if ctx.destinations.is_some() {
+            destination_search(f, state, ctx);
+        } else {
+            ctx.retain(f, Content::Rail(state.page), |f, ctx| {
+                global_rail(f, state, ctx)
+            });
+        }
     });
 
     // 2. Bottom floating status bar (34px on outer canvas floor).
@@ -50,6 +81,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     f.pane(&footer, |f| {
         let content = Content::Footer {
             cwd: state.backend.cwd.clone(),
+            model: state.backend.model.clone(),
             version: state.backend.version.clone(),
             connection: std::mem::discriminant(&state.connection),
         };
@@ -95,22 +127,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             .fill(palette.sidebar)
             .padding(18.0)
             .divider(true);
-            let inside = f.pane(&dock, |f| {
-                f.tracked(|f| sidebar::render(f, state, ctx)).rect
-            });
-            ctx.sidebar = Rect {
-                x: theme::RAIL_WIDTH,
-                y: theme::FRAME_GAP,
-                width: inside.width + 40.0,
-                height: inside.height + 40.0,
-            };
-        } else {
-            ctx.sidebar = Rect {
-                x: 0.0,
-                y: 0.0,
-                width: theme::RAIL_WIDTH,
-                height: f.available_height(),
-            };
+            f.pane(&dock, |f| sidebar::render(f, state, ctx));
         }
         let page = pages::lookup(state.page);
         (page.render)(f, state, ctx);
@@ -126,15 +143,7 @@ fn global_rail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         .padding(0.0);
     f.pane(&bottom, |f| {
         f.list(|f| {
-            rail_item(
-                f,
-                state,
-                ctx,
-                Page::Logs,
-                Icon::Bell,
-                "Notifications",
-                Some("1"),
-            );
+            rail_item(f, state, ctx, Page::Logs, Icon::Bell, "Logs", None);
             f.space(2.0);
             rail_item(f, state, ctx, Page::Settings, Icon::Gear, "Settings", None);
             f.space(1.0);
@@ -145,13 +154,24 @@ fn global_rail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
     f.space(45.0);
     f.horizontal_centered(28.0, |f| {
         f.space(4.0);
-        super::widgets::hermes_brand_mark(f);
+        if ctx.track(f, "nav.collapse", |f| {
+            f.clickable_region(&RegionStyle::new(), super::widgets::hermes_brand_mark)
+        }) {
+            ctx.rail_closed = true;
+        }
         f.sized_label("Hermes Agent", 16.5, theme::display(state.theme));
         let gap = (f.available_width() - 20.0).max(0.0);
         if gap > 0.0 {
             f.space(gap);
         }
-        f.icon_color(Icon::Search, 14.0, palette.muted);
+        if ctx.track(f, "nav.search", |f| {
+            f.clickable_region(&RegionStyle::new(), |f| {
+                f.icon_color(Icon::Search, 14.0, palette.muted)
+            })
+        }) {
+            ctx.destinations = Some(String::new());
+            ctx.focus_destinations = true;
+        }
     });
     f.space(8.0);
 
@@ -161,6 +181,32 @@ fn global_rail(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             rail_item(f, state, ctx, page, icon, label, None);
         }
     });
+}
+
+fn destination_search(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
+    if ctx.track(f, "nav.search.close", |f| f.button("Back")) {
+        ctx.destinations = None;
+        return;
+    }
+    let mut query = ctx.destinations.take().unwrap_or_default();
+    if ctx.focus_destinations {
+        f.focus_next_field();
+        ctx.focus_destinations = false;
+    }
+    ctx.track(f, "nav.search.query", |f| {
+        super::widgets::input(f, state.theme, &mut query, "Find a page…")
+    });
+    let needle = query.trim().to_lowercase();
+    ctx.destinations = Some(query);
+    for &(page, icon, label) in RAIL_NAV.iter().chain(&[
+        (Page::Logs, Icon::Bell, "Logs"),
+        (Page::Settings, Icon::Gear, "Settings"),
+        (Page::Models, Icon::Bot, "Models"),
+    ]) {
+        if label.to_lowercase().contains(&needle) {
+            rail_item(f, state, ctx, page, icon, label, None);
+        }
+    }
 }
 
 fn rail_item(
@@ -213,6 +259,7 @@ fn rail_item(
         })
     });
     if clicked {
+        ctx.destinations = None;
         ctx.emit(Action::Navigate { page });
     }
 }
@@ -233,9 +280,13 @@ fn status_bar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             .unwrap_or("Home")
             .to_string()
     };
-    let model_label = "Off".to_string();
+    let model_label = if backend.model.is_empty() {
+        "Models".to_string()
+    } else {
+        super::widgets::fit(f, &backend.model, sz, 150.0)
+    };
     let ver_label = if backend.version.is_empty() {
-        "v0.22.6".to_string()
+        "Unknown version".to_string()
     } else if backend.version.starts_with('v') {
         backend.version.clone()
     } else {
@@ -256,7 +307,6 @@ fn status_bar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         // Right-align Portal status chips cleanly along the bottom-right floor matching Electron (`x=912..1270`).
         let est_w = f.text_width(&cwd_label, sz)
             + f.text_width(&model_label, sz)
-            + f.text_width("Workflow", sz)
             + f.text_width(&ver_label, sz)
             + 188.0;
         let push = (f.available_width() - est_w).max(0.0);
@@ -295,15 +345,6 @@ fn status_bar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         }
         f.space(4.0);
 
-        // Workflow chip
-        f.region(&chip_pill, |f| {
-            f.horizontal(|f| {
-                f.icon_color(Icon::CheckSquare, 12.0, palette.muted);
-                f.sized_label("Workflow", sz, mono);
-            });
-        });
-        f.space(4.0);
-
         // Version chip
         f.region(&chip_pill, |f| {
             f.horizontal(|f| {
@@ -312,8 +353,5 @@ fn status_bar(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             });
         });
         f.space(6.0);
-
-        // Collapse bar icon
-        f.icon_color(Icon::CollapseBar, 13.0, palette.muted);
     });
 }

@@ -168,6 +168,8 @@ fn saving_an_edit_writes_it_and_reopens_the_entry_under_its_new_id() {
         [(HttpMethod::Put, "/api/learning/node".to_string(), Some(body))]
     );
     assert!(state.open.as_ref().unwrap().saving && state.busy());
+    ui(&mut state, "select", json!(FIRST));
+    assert!(state.open.as_ref().unwrap().saving);
     // A second Save while the first is on the wire sends nothing.
     assert!(ui(&mut state, "save", Value::Null).commands.is_empty());
 

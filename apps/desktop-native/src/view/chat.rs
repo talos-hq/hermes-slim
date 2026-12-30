@@ -70,6 +70,10 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
         },
     );
 
+    // The bottom pane measures its final height after the first pass. Keep the last reply visible when the viewport shrinks.
+    let height = f.available_height();
+    let jump = jump || (state.follow_tail && ctx.chat_height != height);
+    ctx.chat_height = height;
     let view = ScrollOptions::fill("transcript")
         .stick_to_bottom(true)
         .scroll_to_bottom(jump);
@@ -88,8 +92,12 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             });
         }
     });
-    if scrolled.at_bottom && !state.follow_tail && !jump {
-        ctx.emit(Action::JumpToLatest);
+    if !jump && !booting && state.active.is_some() && scrolled.at_bottom != state.follow_tail {
+        ctx.emit(if scrolled.at_bottom {
+            Action::JumpToLatest
+        } else {
+            Action::ScrolledUp
+        });
     }
 }
 

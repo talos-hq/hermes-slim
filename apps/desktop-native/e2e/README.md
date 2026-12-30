@@ -54,6 +54,20 @@ Environment:
 | `NATIVE_E2E_ARTIFACTS` | output directory; default `$TMPDIR/hermes-native-e2e-artifacts/<layer>/` |
 | `TMPDIR` | where the temp homes go. The app shows the home's path (footer, Profiles, System), so for screenshots that will be published use a path without a username, e.g. `TMPDIR=$XDG_RUNTIME_DIR/e2e` |
 
+## Checking migrated controls
+
+Compare an Electron control with its native equivalent by following the click through
+the view, action, response and visible state. Electron sources are available in Git
+at `9c625010de^` under `apps/desktop/src`. Check empty lists, delayed replies, cancel,
+reopen, keyboard focus, and whether the same control works after scrolling.
+
+Use the offscreen click tests in `src/app.rs` for focus, filtering, disclosures,
+clipboard contents and the last visible message. Use the live scenarios for settings,
+credentials, platform search, Memory, agent details and toolset pagination. Assert
+the effect of a click, including what must stay unchanged when the user cancels.
+Inspect the rendered label as well as the hit rectangle. A blank button can pass
+a coordinate-only test.
+
 ## Reblessing snapshots
 
 ```bash

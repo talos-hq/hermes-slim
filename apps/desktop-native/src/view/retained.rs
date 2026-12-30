@@ -12,13 +12,14 @@ pub(super) enum Content {
     Rail(Page),
     Footer {
         cwd: String,
+        model: String,
         version: String,
         connection: Discriminant<Connection>,
     },
     Tab(Option<(String, String, bool, bool)>),
     Header(bool),
     Sessions(Vec<SessionLabel>),
-    Agent(String, usize),
+    Agent(String, String, bool, bool, bool),
 }
 
 /// Only the rendered text and interaction identity of the short session list.
@@ -40,7 +41,7 @@ impl Content {
             Self::Tab(_) => "tab",
             Self::Header(_) => "chats",
             Self::Sessions(_) => "sessions",
-            Self::Agent(_, _) => "agent",
+            Self::Agent(..) => "agent",
         }
     }
 }

@@ -51,22 +51,16 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                                     .padding_xy(12.0, 7.0)
                                     .width(w)
                             };
-                            if f.clickable_region(&pill(110.0), |f| {
-                                f.horizontal(|f| {
-                                    f.icon_color(Icon::Folder, 13.0, palette.foreground);
-                                    f.sized_label("Add section", 12.5, theme::strong());
-                                });
-                            }) {
+                            if profiles.len() == 1
+                                && page.details
+                                && !page.form.open
+                                && button(f, ctx, PLAIN, true, "Back", "back")
+                            {
+                                ctx.page_ui(PAGE, "back", Value::Null);
+                            }
+                            if button(f, ctx, PLAIN, true, "Refresh", "refresh") {
                                 ctx.page_ui(PAGE, "refresh", Value::Null);
                             }
-                            f.space(4.0);
-                            f.region(&pill(183.0), |f| {
-                                f.horizontal(|f| {
-                                    f.sized_label("↓", 13.0, theme::strong());
-                                    f.sized_label("Import agent from file…", 12.5, theme::strong());
-                                });
-                            });
-                            f.space(4.0);
                             let can_new = !page.form.open;
                             if ctx.track_if(f, can_new, "profiles.action.new", |f| {
                                 f.enabled(can_new, |f| {
@@ -132,7 +126,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
             Remote::Ready(_)
                 if profiles.len() == 1
                     && page.selected.as_deref() == Some(profiles[0].name.as_str())
-                    && page.draft.is_none() =>
+                    && !page.details =>
             {
                 // Exact Electron Portal single-agent resting view (`Your agents` card + `All agents` card).
                 let p = &profiles[0];
@@ -211,12 +205,14 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                         let gap = (f.available_width() - 120.0).max(8.0);
                         f.space(gap);
                         let link_style = RegionStyle::new().corner_radius(4.0).padding_xy(6.0, 6.0);
-                        if f.clickable_region(&link_style, |f| {
-                            f.sized_label(
-                                "Open in Settings",
-                                13.0,
-                                theme::accent_strong(state.theme),
-                            );
+                        if ctx.track(f, "profiles.settings", |f| {
+                            f.clickable_region(&link_style, |f| {
+                                f.sized_label(
+                                    "Open in Settings",
+                                    13.0,
+                                    theme::accent_strong(state.theme),
+                                );
+                            })
                         }) {
                             ctx.emit(Action::Navigate {
                                 page: Page::Settings,
@@ -234,14 +230,7 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, ctx: &mut ViewCtx) {
                     };
                 let fit_rows = at.rows_that_fit(reserved).saturating_sub(1).max(3);
                 let offset = page.offset.min(profiles.len().saturating_sub(1));
-                toolbar(
-                    f,
-                    state,
-                    page,
-                    ctx,
-                    &mut at,
-                    (offset, fit_rows, profiles.len()),
-                );
+                toolbar(f, state, ctx, &mut at, (offset, fit_rows, profiles.len()));
                 let shown = &profiles[offset..(offset + fit_rows).min(profiles.len())];
                 f.horizontal(|f| {
                     list(f, state, page, ctx, shown);
@@ -271,18 +260,11 @@ fn button(
 fn toolbar(
     f: &mut Frame<'_>,
     state: &AppState,
-    page: &State,
     ctx: &mut ViewCtx,
     at: &mut Cursor,
     (offset, fit_rows, total): (usize, usize, usize),
 ) {
     f.horizontal(|f| {
-        if button(f, ctx, PLAIN, !page.form.open, "New profile", "new") {
-            ctx.page_ui(PAGE, "new", Value::Null);
-        }
-        if button(f, ctx, PLAIN, true, "Refresh", "refresh") {
-            ctx.page_ui(PAGE, "refresh", Value::Null);
-        }
         if total > fit_rows {
             let last = (offset + fit_rows).min(total);
             let text = format!("{}–{last} of {total}", offset + 1);
@@ -485,7 +467,9 @@ fn detail(f: &mut Frame<'_>, state: &AppState, page: &State, profile: &Profile, 
             Remote::Failed(message) => f.status(message, TextRole::Danger),
             Remote::Ready(soul) => {
                 let mut text = page.soul_text().to_string();
-                if ctx.track(f, "profiles.soul", |f| f.text_area(&mut text, SOUL_ROWS)) {
+                if ctx.track_if(f, !page.saving, "profiles.soul", |f| {
+                    f.enabled(!page.saving, |f| f.text_area(&mut text, SOUL_ROWS))
+                }) {
                     ctx.page_ui(PAGE, "soul_edit", json!(text));
                 }
                 if !soul.exists && page.draft.is_none() {

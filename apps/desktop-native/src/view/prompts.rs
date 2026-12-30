@@ -23,6 +23,11 @@ pub fn approval_label(choice: &str) -> &str {
 
 pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx: &mut ViewCtx) {
     if let Some(prompt) = &session.secret {
+        let id = (session.session_id.clone(), prompt.request_id.clone());
+        if ctx.prompt_id.as_ref() != Some(&id) {
+            ctx.secret.clear();
+            ctx.prompt_id = Some(id);
+        }
         ctx.focus_open(FocusOwner::Secret);
         card(f, state.theme, |f| {
             f.horizontal(|f| {
@@ -42,23 +47,25 @@ pub fn render(f: &mut Frame<'_>, state: &AppState, session: &ActiveSession, ctx:
                 )
             });
             f.horizontal(|f| {
-                let submit = ctx.track(f, "secret.submit", |f| f.primary_button("Submit"))
-                    || input.submitted;
+                let ready = prompt.method != "secret" || !ctx.secret.is_empty();
+                let submit = ctx.track_if(f, ready, "secret.submit", |f| {
+                    f.enabled(ready, |f| f.primary_button("Submit"))
+                }) || (ready && input.submitted);
                 let cancel =
                     ctx.track(f, "secret.cancel", |f| f.secondary_button("Cancel")) || escape;
                 if submit || cancel {
                     let value = std::mem::take(&mut ctx.secret);
                     ctx.emit(Action::SecretAnswer {
-                        value: submit.then_some(value),
+                        value: (!cancel).then_some(value),
                     });
                 }
             });
         });
-    } else if ctx.secret_prompt_open {
+    } else if ctx.prompt_id.take().is_some() {
         ctx.secret.clear();
         ctx.focus_close(FocusOwner::Secret);
     }
-    ctx.secret_prompt_open = session.secret.is_some();
+
     if let Some(prompt) = &session.approval {
         approval(f, state, prompt, ctx);
     }
