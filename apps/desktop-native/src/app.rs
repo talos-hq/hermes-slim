@@ -40,6 +40,8 @@ pub struct App {
     layout_was_moving: bool,
     last_hits: std::collections::BTreeMap<String, [f32; 4]>,
     press: Press,
+    /// A gateway update can reorder the sidebar between pointer down and up.
+    pressed_chat: Option<String>,
 }
 
 /// The last primary-button press, for `--dump-state`: a test reads it to tell a click
@@ -85,6 +87,7 @@ impl App {
             layout_was_moving: false,
             last_hits: std::collections::BTreeMap::new(),
             press: Press::default(),
+            pressed_chat: None,
         }
     }
 
@@ -145,6 +148,13 @@ impl App {
             let under = |rect: &&[f32; 4]| {
                 *x >= rect[0] && *x < rect[0] + rect[2] && *y >= rect[1] && *y < rect[1] + rect[3]
             };
+            self.pressed_chat = self.ctx.hits.iter().find_map(|(id, rect)| {
+                let session_id = id.strip_prefix("sidebar.session.")?;
+                under(&rect).then(|| session_id.to_owned())
+            });
+            if self.hooks.dump_state.is_none() {
+                continue;
+            }
             let widgets = self
                 .ctx
                 .hits
@@ -328,9 +338,7 @@ impl gfx::App for App {
         if let Some(link) = &self.link {
             link.set_waker(|| f.waker());
         }
-        if self.hooks.dump_state.is_some() {
-            self.note_presses(f);
-        }
+        self.note_presses(f);
         self.frames += 1;
         #[cfg(feature = "frame-bench")]
         if std::env::var("KERNAL_FRAME_BENCH").as_deref() == Ok("streaming_markdown") {
@@ -359,8 +367,38 @@ impl gfx::App for App {
                 f.request_repaint();
             }
         }
-        for action in std::mem::take(&mut self.ctx.actions) {
+        for mut action in std::mem::take(&mut self.ctx.actions) {
+            // egui still decides whether this was a click. A drag never
+            // dispatches selection, and a removed session has no target.
+            if let Action::SelectSession { session_id } = &mut action {
+                if let Some(pressed) = self.pressed_chat.take() {
+                    if !self
+                        .state
+                        .sessions
+                        .iter()
+                        .any(|row| row.session_id == pressed)
+                    {
+                        continue;
+                    }
+                    *session_id = pressed;
+                }
+            }
             self.dispatch(action);
+        }
+        if self.pressed_chat.is_some()
+            && f.events().iter().any(|event| {
+                matches!(
+                    event,
+                    Event::PointerLeft
+                        | Event::PointerButton {
+                            button: gfx::PointerButton::Primary,
+                            pressed: false,
+                            ..
+                        }
+                )
+            })
+        {
+            self.pressed_chat = None;
         }
         if self.state.theme != self.applied_theme {
             self.applied_theme = self.state.theme;
@@ -499,6 +537,28 @@ mod tests {
             .size(1280., 800.)
             .theme(theme::theme(state.theme));
         (Harness::new(&options).unwrap(), App::offline(state, true))
+    }
+
+    #[test]
+    fn session_click_follows_the_pressed_chat_across_a_gateway_reorder() {
+        let (mut h, mut app) = conversation();
+        app.state.sessions.truncate(2);
+        app.state.sessions[0].pinned = true;
+        app.state.sessions[1].pinned = false;
+        let target = app.state.sessions[0].session_id.clone();
+        h.run(&mut app, 5);
+        let [x, y, w, height] = app.ctx.hits[&format!("sidebar.session.{target}")];
+        let (x, y) = (x + w / 2., y + height / 2.);
+        h.pointer_move(x, y);
+        h.step(&mut app);
+        h.pointer_button(gfx::PointerButton::Primary, true, x, y);
+        h.step(&mut app);
+        app.state.sessions[0].pinned = false;
+        app.state.sessions[1].pinned = true;
+        h.run(&mut app, 2);
+        h.pointer_button(gfx::PointerButton::Primary, false, x, y);
+        h.run(&mut app, 2);
+        assert_eq!(app.state.active_id(), Some(target.as_str()));
     }
 
     #[test]
