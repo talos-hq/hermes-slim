@@ -18,7 +18,7 @@ frame-bench = ["kernal-api/gfx-bench"]
 # no direct egui, winit or tokio dependency (kernal-api's boundary rules).
 # Unreleased chat widgets (markdown, stick-to-bottom scroll, waker, clipboard):
 # forge-ci/kernal-api#782. Return to a crates.io pin once it ships.
-kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "084e44febb73886b4d4d996cfcdc381a705e65de", default-features = false, features = ["gfx-gl", "websocket-client", "app-catalog"] }
+kernal-api = { git = "https://github.com/forge-ci/kernal-api", rev = "2d9ebdf47226b07807e69a480a4d2d649f7a973e", default-features = false, features = ["gfx-gl", "websocket-client", "app-catalog"] }
 png = "=0.18.1"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.151"

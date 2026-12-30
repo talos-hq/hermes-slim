@@ -166,11 +166,15 @@ draws. Each percentile is computed separately for its column. Do not sum
 percentiles. Run the same matrix repeatedly to assess scheduling variance.
 Use the first OpenGL results from issue #348 for OpenGL comparisons.
 
-For the software baseline in #352, run
-`LIBGL_ALWAYS_SOFTWARE=1 python3 e2e/bench.py release`. The CPU path paints
-large frames in horizontal bands, preserving primitive order and global
-pixel centers. On X11, it compares consecutive frames and uploads the
-changed rectangle. Expose and resize invalidate the comparison. The
-`paint` mean includes CPU rasterization and the `present` mean includes
-conversion, transfer and X synchronization. GL-only timers are zero.
-CPU percent counts all worker threads, so 100% represents one busy core.
+For CPU measurements, run `LIBGL_ALWAYS_SOFTWARE=1 python3 e2e/bench.py release`.
+Compare the same scale and workload against the #352 release medians and
+a fresh run of that revision. CPU usage sums all worker threads.
+
+The software renderer compares shapes before tessellation and restores
+unchanged background layers for partial draws. On local X11 with MIT-SHM
+1.2 it paints directly into shared memory. Other X11 connections receive
+cropped uploads. The paint mean includes rasterization and any wait for
+the previous shared buffer. Presentation includes the final X sync.
+Run the CPU benchmark separately with `KERNAL_VERIFY_DAMAGE=1` to check
+each partial or unchanged frame against a full render. Verification adds
+a second paint and must be disabled for timing.
