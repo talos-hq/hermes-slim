@@ -82,7 +82,8 @@ sudo xcode-select --reset || true
 unset DEVELOPER_DIR SDKROOT
 export PATH="$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 if xcode-select -p; then fail "developer tools are still installed"; fi
-sudo eslogger exec >"$trace" 2>"$RUNNER_TEMP/eslogger.err" &
+# eslogger drops events from its own process group, which would hide everything this script runs.
+sudo /usr/bin/perl -e 'setpgrp; exec @ARGV' eslogger exec >"$trace" 2>"$RUNNER_TEMP/eslogger.err" &
 wait_for 30 test -s "$trace" || { cat "$RUNNER_TEMP/eslogger.err"; fail "no exec trace"; }
 
 step "install, set up and start the login service"
