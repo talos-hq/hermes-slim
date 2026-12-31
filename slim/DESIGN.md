@@ -112,8 +112,8 @@ itself may launch one (#367):
 - git and python3 lookups go through `hermes_platform/resolver/git.py`, which
   treats a stub without developer tools behind it as missing.
 - `slim/macos/clean_mac_smoke.sh` hides the developer tools on CI's Intel Mac,
-  installs, starts the login service, and builds, opens and reopens Desktop. It
-  fails if the dialog appears.
+  installs, starts the login service, and builds, opens and reopens Desktop while
+  tracing every exec. It fails if any stub is launched.
 
 ### Oldest macOS
 | Part | Needs | Set by |
