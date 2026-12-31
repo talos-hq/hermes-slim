@@ -47,6 +47,8 @@ KEY_SCHEMA_VERSION = "v2"
 DEFAULT_TY_IGNORE_RULES: tuple[str, ...] = ("import-not-found",)
 DEFAULT_TY_EXCLUDE_PREFIXES: tuple[str, ...] = ("tests",)
 _TY_ENV_STRIP = frozenset({"VIRTUAL_ENV", "PYTHONPATH", "CONDA_PREFIX", "PYTHONHOME"})
+# ty defaults to one thread per CPU; two such runs starve everything else on a workstation (#368).
+TY_MAX_CPUS = 16
 _SAFE_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9A-Za-z_-]+)*$")
 _SAFE_OUTPUT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -268,12 +270,25 @@ def _ty_analysis_python(ty_python: Path | None) -> Generator[Path]:
         yield env_dir
 
 
+def _ty_parallelism(concurrent_runs: int) -> int:
+    """Threads for one ty process so ``concurrent_runs`` of them stay within ``TY_MAX_CPUS`` together.
+
+    An inherited ``TY_MAX_PARALLELISM`` may lower the share, never raise it.
+    """
+    limit = min(TY_MAX_CPUS // concurrent_runs, os.cpu_count() or 1)
+    inherited = os.environ.get("TY_MAX_PARALLELISM", "")
+    if inherited.isascii() and inherited.isdigit() and int(inherited) > 0:
+        limit = min(limit, int(inherited))
+    return limit
+
+
 def _run_ty(
     cwd: Path,
     files: list[str] | None,
     ty_bin: str | list[str],
     *,
     ty_python: Path | None = None,
+    concurrent_runs: int = 1,
 ) -> str:
     prefix = [ty_bin] if isinstance(ty_bin, str) else list(ty_bin)
     cmd = [*prefix, "check", "--output-format", "gitlab", "--exit-zero"]
@@ -284,6 +299,7 @@ def _run_ty(
             return "[]"
         cmd.extend(["--", *files])
     ty_env = {k: v for k, v in os.environ.items() if k not in _TY_ENV_STRIP}
+    ty_env["TY_MAX_PARALLELISM"] = str(_ty_parallelism(concurrent_runs))
     proc = subprocess.run(
         cmd,
         cwd=cwd,
@@ -514,9 +530,9 @@ def _collect_diff_reports(
         present_base = [rel for rel in base_py if (wt / rel).is_file()]
         ty_base_files = None if full_ty_on_miss else present_base
         f_hr = pool.submit(_run_ruff, repo, head_py, ruff_bin)
-        f_ht = pool.submit(_run_ty, repo, ty_head_files, ty_bin, ty_python=ty_python)
+        f_ht = pool.submit(_run_ty, repo, ty_head_files, ty_bin, ty_python=ty_python, concurrent_runs=2)
         f_br = pool.submit(_run_ruff, wt, present_base, ruff_bin)
-        f_bt = pool.submit(_run_ty, wt, ty_base_files, ty_bin, ty_python=ty_python)
+        f_bt = pool.submit(_run_ty, wt, ty_base_files, ty_bin, ty_python=ty_python, concurrent_runs=2)
         head_ruff, head_ty, base_ruff, base_ty = f_hr.result(), f_ht.result(), f_br.result(), f_bt.result()
     if full_ty_on_miss:
         note = (
@@ -697,8 +713,8 @@ def cmd_ty_gate(args: argparse.Namespace) -> int:
         ty_cmd: str | list[str] = args.ty_bin if args.ty_bin != "ty" else resolve_ty(repo)
         with _ty_analysis_python(args.ty_python) as ty_python, _base_worktree(repo, base_sha) as wt:
             with ThreadPoolExecutor(max_workers=2) as pool:
-                f_head = pool.submit(_run_ty, repo, None, ty_cmd, ty_python=ty_python)
-                f_base = pool.submit(_run_ty, wt, None, ty_cmd, ty_python=ty_python)
+                f_head = pool.submit(_run_ty, repo, None, ty_cmd, ty_python=ty_python, concurrent_runs=2)
+                f_base = pool.submit(_run_ty, wt, None, ty_cmd, ty_python=ty_python, concurrent_runs=2)
                 head_ty, base_ty = f_head.result(), f_base.result()
     except RuntimeError as exc:
         print(f"ty gate failed: {exc}", file=sys.stderr)
