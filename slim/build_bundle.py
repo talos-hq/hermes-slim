@@ -28,6 +28,8 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from collections.abc import Mapping, Sequence
@@ -212,12 +214,31 @@ def python_version(target: BundleTarget | str) -> str:
     return name.split("-")[1].split("+")[0] if name.startswith("cpython-") else name.split(".", 1)[1].rsplit(".", 1)[0]
 
 
+DOWNLOAD_ATTEMPTS = 5
+
+
+def _download(url: str, dest: Path) -> None:
+    """Fetch *url*, riding out the DNS and connection drops hosted runners have now and then."""
+    part = dest.with_name(f"{dest.name}.part")
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as r, open(part, "wb") as f:
+                shutil.copyfileobj(r, f)
+            part.replace(dest)
+            return
+        except OSError as exc:  # URLError and socket timeouts are OSErrors
+            refused = isinstance(exc, urllib.error.HTTPError) and exc.code < 500
+            if refused or attempt == DOWNLOAD_ATTEMPTS:
+                raise
+            print(f"  {exc}; retrying ({attempt}/{DOWNLOAD_ATTEMPTS})", flush=True)
+            time.sleep(2**attempt)
+
+
 def fetch(url: str, sha256: str, dest_dir: Path) -> Path:
     dest = dest_dir / url.rsplit("/", 1)[-1]
     if not dest.exists():
         print(f"fetch {url}", flush=True)
-        with urllib.request.urlopen(url) as r, open(dest, "wb") as f:
-            shutil.copyfileobj(r, f)
+        _download(url, dest)
     digest = hashlib.sha256(dest.read_bytes()).hexdigest()
     if digest != sha256:
         dest.unlink()
