@@ -5,6 +5,7 @@ import io
 import tempfile
 import unittest
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from unittest import mock
 
@@ -27,7 +28,7 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(self.fetch([urllib.error.URLError("no DNS"), io.BytesIO(b"tool")]), (b"tool", 2))
 
     def test_does_not_retry_a_missing_file(self):
-        missing = urllib.error.HTTPError(URL, 404, "Not Found", None, None)
+        missing = urllib.error.HTTPError(URL, 404, "Not Found", Message(), None)
         self.addCleanup(missing.close)
         with self.assertRaises(urllib.error.HTTPError):
             self.fetch([missing, io.BytesIO(b"tool")])
