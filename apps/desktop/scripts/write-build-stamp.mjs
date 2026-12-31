@@ -27,6 +27,9 @@ const OUT_DIR = join(DESKTOP_ROOT, "build")
 const OUT_FILE = join(OUT_DIR, "install-stamp.json")
 
 function tryExec(argv, opts) {
+  // A packaged source tree (Hermes Slim) has no history to read. Asking anyway would open the
+  // developer tools dialog on a Mac without them, or stamp an enclosing repository's commit.
+  if (argv[0] === "git" && opts?.cwd && !existsSync(join(opts.cwd, ".git"))) return null
   try {
     return execFileSync(argv[0], argv.slice(1), { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, ...opts }).trim()
   } catch {

@@ -41,11 +41,12 @@ if str(SLIM_DIR) not in sys.path:
     sys.path.insert(0, str(SLIM_DIR))
 
 try:
-    from slim import _env, cross, win7_candidate
+    from slim import _env, cross, macos_floor, win7_candidate
     from slim._env import EnvKey
 except ImportError:
     import _env
     import cross
+    import macos_floor
     import win7_candidate
     from _env import EnvKey
 
@@ -300,6 +301,29 @@ def stage_app_sources(repo: Path, app: Path) -> None:
         if src.is_file():
             (app / rel).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, app / rel, follow_symlinks=False)
+
+
+# The desktop build compiles these with Xcode's clang. A customer's Mac usually has none, and asking
+# for it opens Apple's install dialog, so the bundle ships them compiled (macos-sysroot.mjs).
+DESKTOP_HELPERS = ("command-screenshot-monitor", "hud-modifier-monitor")
+_CLANG_ARCH = {BundleTarget.DARWIN_X64: "x86_64", BundleTarget.DARWIN_ARM64: "arm64"}
+
+
+def stage_desktop_helpers(app: Path, target: BundleTarget) -> None:
+    """Compile the macOS desktop helpers into app/, natively on a Mac or with soldr elsewhere."""
+    arch = _CLANG_ARCH[target]
+    if sys.platform == "darwin":
+        compiler: list[object] = ["xcrun", "clang", "-arch", arch]
+    else:
+        compiler = ["soldr", "cc", "--target", f"{arch.replace('arm64', 'aarch64')}-apple-darwin"]
+    native = app / "apps" / "desktop" / "electron" / "native"
+    prebuilt = native / "prebuilt"
+    prebuilt.mkdir()
+    for name in DESKTOP_HELPERS:
+        run([
+            *compiler, "-mmacosx-version-min=11.0", "-fobjc-arc", "-fblocks", "-O2", "-Wall", "-Wextra",
+            "-framework", "Cocoa", "-framework", "CoreGraphics", native / f"{name}.m", "-o", prebuilt / name,
+        ])
 
 
 def write_launchers(bundle: Path, windows: bool) -> None:
@@ -620,6 +644,8 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
 
     app = bundle / "app"
     stage_app_sources(REPO, app)
+    if parsed.is_darwin:
+        stage_desktop_helpers(app, parsed)
     write_stamp(app, runner)
     if cross_build:
         print(
@@ -639,6 +665,8 @@ def stage(target: str, wheels: Path | None, work: Path, host_work: Path, win7_in
         (bundle / win7_candidate.RECEIPT).write_text(json.dumps(digests, indent=2), encoding="utf-8")
     if windows:
         write_unsigned_list(bundle, work)
+    if parsed.is_darwin:
+        macos_floor.check(bundle)
     return bundle
 
 

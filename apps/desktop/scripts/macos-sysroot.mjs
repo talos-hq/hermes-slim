@@ -1,7 +1,7 @@
 // Build-time only: resolves the macOS SDK the native helpers compile against.
 import { execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { chmodSync, copyFileSync, existsSync, mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
 
 // Every rung below is a read: a failing tool or a missing directory falls to
 // the next rung instead of failing the build.
@@ -11,6 +11,27 @@ const read = (file, args, env) => {
   } catch {
     return ''
   }
+}
+
+// Without Xcode or the Command Line Tools, /usr/bin/xcrun, git and friends are stubs whose launch
+// opens Apple's "install developer tools" dialog. xcode-select is a real binary, so it is the safe
+// way to ask first. A developer directory left empty by a macOS upgrade does not count; every real
+// one ships git. Mirrors hermes_platform/resolver/git.py.
+export function macosDeveloperToolsAvailable(env = process.env) {
+  const developerDir = env.DEVELOPER_DIR?.trim() || read('/usr/bin/xcode-select', ['-p'], env)
+  return Boolean(developerDir) && ['', 'Contents/Developer'].some(sub => existsSync(resolve(developerDir, sub, 'usr/bin/git')))
+}
+
+// Hermes Slim ships the native helpers compiled (slim/build_bundle.py stage_desktop_helpers), so a
+// Mac without developer tools still gets every desktop feature. Source checkouts have none.
+export function stagePrebuiltHelper(source, name, output) {
+  const prebuilt = resolve(source, 'apps/desktop/electron/native/prebuilt', name)
+  if (!existsSync(prebuilt)) return null
+  mkdirSync(dirname(output), { recursive: true })
+  copyFileSync(prebuilt, output)
+  chmodSync(output, 0o755)
+  console.log(`staged prebuilt ${output}`)
+  return output
 }
 
 // Every macOS SDK carries SDKSettings.plist; xcrun accepts any existing

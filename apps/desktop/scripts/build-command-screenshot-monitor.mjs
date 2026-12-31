@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { macosSysroot, xcrunClangArgv } from './macos-sysroot.mjs'
+import { macosDeveloperToolsAvailable, macosSysroot, stagePrebuiltHelper, xcrunClangArgv } from './macos-sysroot.mjs'
 
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
@@ -19,6 +19,12 @@ export function buildCommandScreenshotMonitor({
 } = {}) {
   if (platform !== 'darwin') return null
   const output = resolve(distDir, 'native/command-screenshot-monitor')
+  const prebuilt = stagePrebuiltHelper(source, 'command-screenshot-monitor', output)
+  if (prebuilt) return prebuilt
+  if (sysroot === undefined && !macosDeveloperToolsAvailable()) {
+    console.warn('[command-screenshot] unavailable: the native build needs Xcode Command Line Tools; desktop packaging continues')
+    return null
+  }
   // ld64 signs the Mach-O ad hoc with its output FILE NAME as the identifier, so a pid-suffixed
   // staging name made every build's bytes differ and the native-deps input never compared
   // equal. Stage under the final name inside a private directory instead.

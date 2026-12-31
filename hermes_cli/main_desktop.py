@@ -1694,6 +1694,21 @@ def _run_desktop_one_shot(args: argparse.Namespace, desktop_dir: Path, *, bundle
         sys.exit(0 if exe is not None and install_profile(exe) else 1)
 
 
+# PM's Node (LC_BUILD_VERSION minos) builds the app; Electron itself needs 13.0.
+_DESKTOP_MIN_MACOS = (13, 5)
+
+
+def _refuse_macos_below_desktop_floor(release: str) -> None:
+    """Exit before the build when this macOS cannot run it: dyld would only report a missing symbol.
+
+    *release* is ``platform.mac_ver()[0]``, empty on every other OS."""
+    if not release or tuple(int(part) for part in release.split(".")[:2]) >= _DESKTOP_MIN_MACOS:
+        return
+    print(f"✗ Hermes Desktop needs macOS 13.5 or newer; this Mac has macOS {release}.")
+    print("  The hermes command and the messaging gateway keep working on this Mac.")
+    sys.exit(1)
+
+
 def cmd_gui(args: argparse.Namespace):
     """Build and launch the native Electron desktop GUI."""
     from hermes_cli.main import PROJECT_ROOT
@@ -1723,6 +1738,7 @@ def cmd_gui(args: argparse.Namespace):
                 "  or run `hermes desktop` from a source checkout."
             )
         sys.exit(1)
+    _refuse_macos_below_desktop_floor("" if bundled else platform.mac_ver()[0])
 
     with contextlib.suppress(Exception):
         from hermes_logging import setup_logging as _setup_logging_gui

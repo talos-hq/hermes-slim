@@ -97,6 +97,21 @@ case "$(uname -s)-$(uname -m)" in
     esac ;;
   *) err "unsupported platform $(uname -s)-$(uname -m)"; exit 1 ;;
 esac
+# Refuse here, before anything is downloaded or a working install is replaced. The floors are the
+# bundle's own binaries': slim/macos_floor.py fails the bundle build when one needs more.
+case "$target" in
+  darwin-*)
+    macos="$(sw_vers -productVersion)"
+    major="${macos%%.*}" minor="${macos#*.}"
+    [ "$minor" != "$macos" ] || minor=0
+    minor="${minor%%.*}"
+    if [ "$major" -lt 11 ]; then
+      err "needs macOS 11 or newer, this Mac has $macos; nothing was changed"; exit 1
+    fi
+    if [ "$major" -lt 13 ] || { [ "$major" -eq 13 ] && [ "$minor" -lt 5 ]; }; then
+      warn "this Mac has macOS $macos: the hermes command and the messaging gateway work, but the desktop app, dashboard and TUI need macOS 13.5 or newer"
+    fi ;;
+esac
 
 sha256() { (shasum -a 256 "$1" 2>/dev/null || sha256sum "$1") | cut -d' ' -f1; }
 size_of() { if [ -f "$1" ]; then wc -c <"$1" | tr -d ' '; else echo 0; fi; }

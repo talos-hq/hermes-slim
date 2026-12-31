@@ -12,7 +12,7 @@ client (another machine): `host.*` answers only the first. A new bare `shutil.wh
 hand-written known-path table outside `hermes_platform/` fails
 `tests/test_managed_runtime_resolution.py` unless allowlisted with a reason; resolvers land in
 `hermes_platform/resolver/`. Lookup never installs, downloads, or starts anything, with one
-exception: `resolver/git.py` may run `/usr/bin/xcode-select -p` (macOS only, when the git found is
-`/usr/bin/git` and `DEVELOPER_DIR` is unset; bounded at 2 s; a positive answer cached for the
+exception: `resolver/git.py` may run `/usr/bin/xcode-select -p` (macOS only, when the git
+or python3 found is Apple's `/usr/bin` stub and `DEVELOPER_DIR` is unset; bounded at 2 s; a positive answer cached for the
 process, a negative one for 5 s). Only Apple's own lookup says whether that stub would open the
 Command Line Tools dialog, and the link files it reads are undocumented and change between releases.

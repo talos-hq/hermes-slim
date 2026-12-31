@@ -3,6 +3,8 @@
     <title>Hermes</title>
     <!-- One package for Intel and Apple Silicon: it carries both bundles and postinstall picks. -->
     <options hostArchitectures="arm64,x86_64" customize="never" require-scripts="false"/>
+    <!-- install.sh's floor (slim/macos_floor.py), so Installer.app says so before it starts. -->
+    <volume-check><allowed-os-versions><os-version min="11.0"/></allowed-os-versions></volume-check>
     <domains enable_anywhere="false" enable_currentUserHome="false" enable_localSystem="true"/>
     <conclusion file="conclusion.txt" mime-type="text/plain"/>
     <choices-outline>

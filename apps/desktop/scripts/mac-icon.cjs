@@ -17,6 +17,7 @@
 
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
+const { macosDeveloperToolsAvailable } = require('./macos-sysroot.mjs')
 
 const ICON_COMPOSER = 'assets/icon.icon'
 const LEGACY_ICNS = 'assets/icon.icns'
@@ -66,7 +67,9 @@ function installedActoolVersion(run = (command, args) => spawnSync(command, args
 function macIconResource(appDir, options = {}) {
   const platform = options.platform ?? process.platform
   if (platform !== 'darwin') return LEGACY_ICNS
-  const version = options.actoolVersion === undefined ? installedActoolVersion() : options.actoolVersion
+  const version = options.actoolVersion === undefined
+    ? (macosDeveloperToolsAvailable() ? installedActoolVersion() : null) // the bare stub opens a dialog
+    : options.actoolVersion
   if (actoolSupportsIconComposer(version)) return ICON_COMPOSER
   const log = options.log ?? (message => console.warn(message))
   log(

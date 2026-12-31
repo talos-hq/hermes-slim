@@ -27,6 +27,7 @@ from pathlib import Path
 # - __pycache__ / *.pyc: bytecode mtime headers & host-vs-target precompile set
 # - pm-store/: skipped in cross builds where npm install needs the target's node
 # - python/bin/* & python/Scripts/*: uv --target omits host-generated console shims
+# - app/.../native/prebuilt/*: macOS helpers, compiled by Xcode natively and by soldr in a cross build
 # - *.dist-info/{RECORD,INSTALLER,REQUESTED,direct_url.json}: installer bookkeeping
 ALLOWLIST_PRESENCE_GLOBS: tuple[str, ...] = (
     "*/pm-store/*",
@@ -49,6 +50,7 @@ ALLOWLIST_CONTENT_GLOBS: tuple[str, ...] = (
     "BUNDLE.json",
     "*/app/install-stamp.json",
     "app/install-stamp.json",
+    "*/app/apps/desktop/electron/native/prebuilt/*",
     "*.dist-info/RECORD",
 )
 

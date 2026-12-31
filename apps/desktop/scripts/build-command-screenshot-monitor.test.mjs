@@ -9,6 +9,7 @@ vi.mock('node:child_process', () => ({
 
 const { execFileSync } = await import('node:child_process')
 const { buildCommandScreenshotMonitor } = await import('./build-command-screenshot-monitor.mjs')
+const { macosDeveloperToolsAvailable } = await import('./macos-sysroot.mjs')
 
 afterEach(() => {
   vi.mocked(execFileSync).mockReset()
@@ -35,6 +36,40 @@ describe('buildCommandScreenshotMonitor argv', () => {
       } finally {
         fs.rmSync(distDir, { recursive: true, force: true })
       }
+    }
+  })
+
+  it('never launches xcrun without developer tools, whose stub opens an install dialog', () => {
+    const developerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-no-clt-'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubEnv('DEVELOPER_DIR', developerDir)
+
+    try {
+      expect(buildCommandScreenshotMonitor({ distDir: path.join(developerDir, 'dist'), platform: 'darwin' })).toBeNull()
+      expect(execFileSync).not.toHaveBeenCalled()
+      expect(warn.mock.lastCall[0]).toContain('Command Line Tools')
+      fs.mkdirSync(path.join(developerDir, 'usr/bin'), { recursive: true })
+      fs.writeFileSync(path.join(developerDir, 'usr/bin/git'), '')
+      expect(macosDeveloperToolsAvailable()).toBe(true)
+    } finally {
+      vi.unstubAllEnvs()
+      warn.mockRestore()
+      fs.rmSync(developerDir, { recursive: true, force: true })
+    }
+  })
+
+  it('stages the helper Hermes Slim ships compiled instead of compiling it', () => {
+    const source = fs.mkdtempSync(path.join(os.tmpdir(), 'csm-prebuilt-'))
+    const prebuilt = path.join(source, 'apps/desktop/electron/native/prebuilt')
+    fs.mkdirSync(prebuilt, { recursive: true })
+    fs.writeFileSync(path.join(prebuilt, 'command-screenshot-monitor'), 'compiled')
+
+    try {
+      const out = buildCommandScreenshotMonitor({ source, platform: 'darwin' })
+      expect(fs.readFileSync(out, 'utf8')).toBe('compiled')
+      expect(execFileSync).not.toHaveBeenCalled()
+    } finally {
+      fs.rmSync(source, { recursive: true, force: true })
     }
   })
 

@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, renameSync, rmdirSync, rmSync } from 
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { retryHeld } from '../../../scripts/build/frontend-common.mjs'
-import { macosSysroot, xcrunClangArgv } from './macos-sysroot.mjs'
+import { macosDeveloperToolsAvailable, macosSysroot, stagePrebuiltHelper, xcrunClangArgv } from './macos-sysroot.mjs'
 
 const script = fileURLToPath(import.meta.url)
 const root = resolve(dirname(script), '..')
@@ -39,6 +39,12 @@ export function buildHudModifierMonitor({
   }
   if (!['darwin', 'linux', 'win32'].includes(platform)) return null
   const output = resolve(distDir, hudModifierBinaryRelativePath(platform, arch))
+  const prebuilt = platform === 'darwin' ? stagePrebuiltHelper(source, 'hud-modifier-monitor', output) : null
+  if (prebuilt) return prebuilt
+  if (platform === 'darwin' && sysroot === undefined && !macosDeveloperToolsAvailable()) {
+    console.warn('[hud-modifier] unavailable: the native build needs Xcode Command Line Tools; desktop packaging continues')
+    return null
+  }
   // The macOS linker signs ad hoc with the output file name as identifier: stage under the final
   // name in a private directory so rebuilding the same source yields the same bytes.
   const stagingDir = `${output}.${process.pid}.tmp`
