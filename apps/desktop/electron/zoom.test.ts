@@ -303,7 +303,7 @@ test('installZoomReassertOnNavigation covers full loads and main-frame in-page r
 
 test('installZoomReassertOnDisplayMetrics reasserts on scaleFactor/workArea changes and unsubscribes on close', () => {
   const listeners = new Set<(...args: unknown[]) => void>()
-  let closedHandler: (() => void) | null = null
+  const closedHandlers: (() => void)[] = []
   let calls = 0
 
   const screenEmitter = {
@@ -323,7 +323,7 @@ test('installZoomReassertOnDisplayMetrics reasserts on scaleFactor/workArea chan
     isDestroyed: () => false,
     once(event: string, fn: () => void) {
       if (event === 'closed') {
-        closedHandler = fn
+        closedHandlers.push(fn)
       }
     }
   }
@@ -344,7 +344,7 @@ test('installZoomReassertOnDisplayMetrics reasserts on scaleFactor/workArea chan
 
   assert.equal(calls, 1)
 
-  closedHandler?.()
+  closedHandlers.forEach(fn => fn())
   assert.equal(listeners.size, 0)
 })
 

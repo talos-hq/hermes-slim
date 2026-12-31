@@ -21,6 +21,7 @@ from pathlib import Path
 from hermes_constants import get_hermes_home
 from hermes_platform.resolver import locate_command
 
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli.cli_output import print_error, print_info, print_success
 
 #: The product name clud knows this install by (``clud install <product>``).
@@ -40,7 +41,7 @@ CLUD_CODEX_PROVIDER = "clud-codex"
 
 def install_dir() -> Path:
     """The directory this installation lives in, which clud configures."""
-    return Path(__file__).parent.parent.resolve()
+    return Path(project_root_str())
 
 
 def clud_install_command(clud: str = "clud", target: Path | None = None, *, noninteractive: bool = False) -> list[str]:

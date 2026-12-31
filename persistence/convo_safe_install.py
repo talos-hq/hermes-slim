@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from hermes_cli._startup_fast import project_root_str
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_CONVO_SAFE_SPEC = "convo-safe>=0.2.0"
@@ -52,7 +54,7 @@ def resolve_target_python(python_executable: Optional[str] = None) -> str:
     """Resolve the active Hermes Python interpreter (PM-selected venv when active, else sys.executable)."""
     if python_executable:
         return python_executable
-    repo_root = Path(__file__).resolve().parent.parent
+    repo_root = Path(project_root_str())
     try:
         from pm.environments import project_python, running_from_selected_environment
 

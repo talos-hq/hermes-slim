@@ -7,6 +7,7 @@ import shutil
 import sys
 from typing import Optional, Sequence
 
+from hermes_cli._startup_fast import project_root_str
 from hermes_cli._parser import (
     PRE_ARGPARSE_INHERITED_FLAGS, build_top_level_parser
 )
@@ -75,7 +76,7 @@ def resolve_hermes_bin() -> Optional[str]:
     # always prefer this bundle's own launcher over whatever `hermes` happens to
     # sit first on PATH (e.g. a co-installed upstream checkout).
     if os.environ.get("HERMES_SLIM") == "1":
-        slim_bin = pathlib.Path(__file__).resolve().parent.parent.parent / "bin" / (
+        slim_bin = pathlib.Path(project_root_str()).parent / "bin" / (
             "hermes.cmd" if _is_windows else "hermes"
         )
         if slim_bin.is_file() and (_is_windows or os.access(slim_bin, os.X_OK)):
