@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from scripts.ci import lint_baseline
 from tests.ci.lint_baseline.helpers import _git, _init_repo, _make_fake_tools
@@ -419,3 +422,46 @@ def test_ty_gate_missing_ty_exits_2_without_traceback(tmp_path, monkeypatch, cap
     assert rc == 2
     assert "ty gate failed: ty gate needs ty 1.1.0; found none." in captured.err
     assert "Traceback" not in captured.err
+
+
+@pytest.mark.parametrize(
+    ("cpus", "inherited", "paired", "alone"),
+    [
+        (128, None, 8, 16),
+        (128, "64", 8, 16),  # the environment cannot raise the bound
+        (128, "3", 3, 3),  # but can lower it
+        (128, "0", 8, 16),
+        (4, None, 4, 4),  # never more threads than CPUs
+    ],
+)
+def test_ty_runs_never_exceed_sixteen_cpus_together(tmp_path, monkeypatch, cpus, inherited, paired, alone):
+    """Two uncapped ty runs took 88 CPUs and starved live call audio (#368)."""
+    repo, base_sha = _init_repo(tmp_path)
+    (repo / "pkg/mod.py").write_text("def ok() -> int:\n    return 2\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "edit")
+    ruff_bin, ty_bin = _make_fake_tools(tmp_path)
+
+    caps: list[int] = []
+    real_run = subprocess.run
+
+    def recording_run(cmd, **kwargs):
+        if "gitlab" in cmd:
+            caps.append(int(kwargs["env"].get("TY_MAX_PARALLELISM", cpus)))
+        return real_run(cmd, **kwargs)
+
+    monkeypatch.setattr(lint_baseline.subprocess, "run", recording_run)
+    monkeypatch.setattr(lint_baseline.os, "cpu_count", lambda: cpus)
+    if inherited is None:
+        monkeypatch.delenv("TY_MAX_PARALLELISM", raising=False)
+    else:
+        monkeypatch.setenv("TY_MAX_PARALLELISM", inherited)
+
+    tools = ["--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin]
+    diff = ["diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache")]
+    lint_baseline.main([*tools, "ty-gate", "--base", base_sha, "--head", "HEAD"])
+    lint_baseline.main([*tools, *diff, "--out-dir", str(tmp_path / "out"), "--ty-gate"])
+    assert caps == [paired] * 4
+
+    caps.clear()
+    lint_baseline.main([*tools, "generate", "--out-dir", str(tmp_path / "baseline")])
+    assert caps == [alone]
