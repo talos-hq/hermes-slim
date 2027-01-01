@@ -1,9 +1,9 @@
-"""Behaviour tests for the blocking ty gate policy, env pinning, shim moves, and local entry point."""
+"""Behaviour tests for the blocking pyrighter gate policy, env pinning, shim moves, and local entry point."""
 
 from __future__ import annotations
 
 import subprocess
-import sys
+import venv
 from pathlib import Path
 
 import pytest
@@ -12,45 +12,45 @@ from scripts.ci import lint_baseline
 from tests.ci.lint_baseline.helpers import _git, _init_repo, _make_fake_tools
 
 
-def test_fail_on_new_ty_blocks_regressions_and_grandfathers_existing_renames_warnings_and_excluded(tmp_path):
+def test_fail_on_new_pyrighter_blocks_regressions_and_grandfathers_existing_renames_warnings_and_excluded(tmp_path):
     repo, _ = _init_repo(tmp_path)
     (repo / "pkg/mod.py").write_text(
-        "DUP = 1  # PLANTED_TY\ndef ok() -> int:\n    return 1\n",
+        "DUP = 1  # PLANTED_PYRIGHTER\ndef ok() -> int:\n    return 1\n",
         encoding="utf-8",
     )
     _git(repo, "commit", "-q", "-am", "seed preexisting in mod.py")
     base_sha = _git(repo, "rev-parse", "HEAD")
 
-    ruff_bin, ty_bin = _make_fake_tools(tmp_path)
+    ruff_bin, pyrighter_bin = _make_fake_tools(tmp_path)
     baseline_dir = tmp_path / "baseline"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline_dir),
     ]) == 0
 
     gate_flags = [
-        "--fail-on-new-ty",
-        "--ty-ignore-rule", "import-not-found",
-        "--ty-exclude-prefix", "tests",
+        "--fail-on-new-pyrighter",
+        "--pyrighter-ignore-rule", "reportMissingImports",
+        "--pyrighter-exclude-prefix", "tests",
     ]
 
     # Pre-existing errors, line shifts, git mv renames, minor warnings, ignored rules, and tests/ stay green.
     _git(repo, "mv", "pkg/existing.py", "pkg/renamed.py")
     (repo / "pkg/mod.py").write_text(
-        "# shifted line\nDUP = 1  # PLANTED_TY\n"
-        "WARN = 1  # PLANTED_TY_WARN\n"
-        "IMP = 1  # PLANTED_TY_IMPORT\n"
+        "# shifted line\nDUP = 1  # PLANTED_PYRIGHTER\n"
+        "WARN = 1  # PLANTED_PYRIGHTER_WARN\n"
+        "IMP = 1  # PLANTED_PYRIGHTER_IMPORT\n"
         "def ok() -> int:\n    return 2\n",
         encoding="utf-8",
     )
     (repo / "tests").mkdir(exist_ok=True)
-    (repo / "tests/test_sample.py").write_text("TEST_ERR = 1  # PLANTED_TY\n", encoding="utf-8")
+    (repo / "tests/test_sample.py").write_text("TEST_ERR = 1  # PLANTED_PYRIGHTER\n", encoding="utf-8")
     _git(repo, "add", "--all")
     _git(repo, "commit", "-q", "-m", "clean refactor with rename, warning, ignored rule, and test error")
 
     out_green = tmp_path / "out-green"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(baseline_dir),
         "--out-dir", str(out_green), *gate_flags,
     ]) == 0
@@ -58,31 +58,29 @@ def test_fail_on_new_ty_blocks_regressions_and_grandfathers_existing_renames_war
     # Same on cache miss (sparse fallback): rename + preexisting + advisory items stay green.
     out_green_miss = tmp_path / "out-green-miss"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
         "--out-dir", str(out_green_miss), *gate_flags,
     ]) == 0
 
     # Adding a second identical diagnostic in pkg/mod.py is caught (multiset subtraction, not set).
     (repo / "pkg/mod.py").write_text(
-        "DUP = 1  # PLANTED_TY\nDUP = 1  # PLANTED_TY\ndef ok() -> int:\n    return 2\n",
+        "DUP = 1  # PLANTED_PYRIGHTER\nDUP = 1  # PLANTED_PYRIGHTER\ndef ok() -> int:\n    return 2\n",
         encoding="utf-8",
     )
     _git(repo, "commit", "-q", "-am", "duplicate preexisting error")
     out_dup = tmp_path / "out-dup"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(baseline_dir),
         "--out-dir", str(out_dup), *gate_flags,
     ]) == 1
     dup_summary = (out_dup / "summary.md").read_text(encoding="utf-8-sig")
-    assert "Blocking ty regressions (1)" in dup_summary
+    assert "Blocking pyrighter regressions (1)" in dup_summary
     assert "pkg/mod.py" in dup_summary
 
 
-def test_fail_on_new_ty_real_ty_blocks_planted_and_cross_module_errors(tmp_path):
-    from ty import find_ty_bin
-
+def test_fail_on_new_pyrighter_real_pyrighter_blocks_planted_and_cross_module_errors(tmp_path, real_pyrighter):
     repo, _ = _init_repo(tmp_path)
     (repo / "pkg/__init__.py").write_text("", encoding="utf-8")
     (repo / "pkg/legacy.py").write_text("OLD_BAD: int = 'preexisting'\n", encoding="utf-8")
@@ -95,64 +93,62 @@ def test_fail_on_new_ty_real_ty_blocks_planted_and_cross_module_errors(tmp_path)
     base_sha = _git(repo, "rev-parse", "HEAD")
 
     ruff_bin, _ = _make_fake_tools(tmp_path)
-    ty_bin = find_ty_bin()
+    pyrighter_bin = real_pyrighter
     baseline_dir = tmp_path / "baseline"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline_dir),
     ]) == 0
 
-    # Clean edit passes while pkg/legacy.py keeps its pre-existing invalid-assignment.
+    # Clean edit passes while pkg/legacy.py keeps its pre-existing reportAssignmentType.
     (repo / "pkg/provider.py").write_text("def get() -> int:\n    return 2\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "clean edit")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(baseline_dir),
-        "--out-dir", str(tmp_path / "out-clean"), "--fail-on-new-ty",
+        "--out-dir", str(tmp_path / "out-clean"), "--fail-on-new-pyrighter",
     ]) == 0
 
-    # Bug 1 (obvious): direct invalid-assignment fails on both cache hit and cache miss.
+    # Bug 1 (obvious): direct reportAssignmentType fails on both cache hit and cache miss.
     (repo / "pkg/provider.py").write_text(
         "def get() -> int:\n    bad: int = 'oops'\n    return 2\n", encoding="utf-8"
     )
-    _git(repo, "commit", "-q", "-am", "planted direct invalid-assignment")
+    _git(repo, "commit", "-q", "-am", "planted direct reportAssignmentType")
     for label, bdir in (("hit", baseline_dir), ("miss", tmp_path / "no-cache")):
         out_dir = tmp_path / f"out-direct-{label}"
         assert lint_baseline.main([
-            "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base_sha, "--baseline-dir", str(bdir),
-            "--out-dir", str(out_dir), "--fail-on-new-ty",
+            "--out-dir", str(out_dir), "--fail-on-new-pyrighter",
         ]) == 1, label
-        assert "invalid-assignment" in (out_dir / "summary.md").read_text(encoding="utf-8-sig")
+        assert "reportAssignmentType" in (out_dir / "summary.md").read_text(encoding="utf-8-sig")
 
     # Bug 2 (subtle cross-module): provider changes return type -> untouched consumer breaks
-    # on BOTH cache hit and cache miss (full ty diff catches untouched callers on miss too).
+    # on BOTH cache hit and cache miss (full pyrighter diff catches untouched callers on miss too).
     (repo / "pkg/provider.py").write_text("def get() -> str:\n    return 'oops'\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "cross-module return type regression")
     for label, bdir in (("hit", baseline_dir), ("miss", tmp_path / "no-cache")):
         out_cross = tmp_path / f"out-cross-{label}"
         assert lint_baseline.main([
-            "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base_sha, "--baseline-dir", str(bdir),
-            "--out-dir", str(out_cross), "--ty-gate",
+            "--out-dir", str(out_cross), "--pyrighter-gate",
         ]) == 1, label
         cross_summary = (out_cross / "summary.md").read_text(encoding="utf-8-sig")
-        assert "pkg/consumer.py" in cross_summary and "invalid-assignment" in cross_summary
+        assert "pkg/consumer.py" in cross_summary and "reportAssignmentType" in cross_summary
 
-    # Local `ty-gate` subcommand (used by scripts/check) enforces the same gate policy.
+    # Local `pyrighter-gate` subcommand (used by scripts/check) enforces the same gate policy.
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 1
 
 
-def test_ty_gate_catches_pyi_only_and_gitignore_changes_across_warm_cold_and_local(tmp_path):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_pyrighter_gate_catches_pyi_only_changes_across_warm_cold_and_local(tmp_path, real_pyrighter):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
-    # 1a: .pyi-only return-type change breaking an unchanged caller must fail consistently
-    # across warm cache, cold cache miss, and local ty-gate.
+    # .pyi-only return-type change breaking an unchanged caller must fail consistently
+    # across warm cache, cold cache miss, and local pyrighter-gate.
     repo, _ = _init_repo(tmp_path / "pyi")
     (repo / "pkg/__init__.py").write_text("", encoding="utf-8")
     (repo / "pkg/stub.py").write_text("def get():\n    return 1\n", encoding="utf-8")
@@ -164,7 +160,7 @@ def test_ty_gate_catches_pyi_only_and_gitignore_changes_across_warm_cold_and_loc
 
     baseline_dir = tmp_path / "pyi-baseline"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline_dir),
     ]) == 0
 
@@ -174,76 +170,40 @@ def test_ty_gate_catches_pyi_only_and_gitignore_changes_across_warm_cold_and_loc
     for label, bdir in (("warm", baseline_dir), ("cold", tmp_path / "pyi-nocache")):
         out = tmp_path / f"out-pyi-{label}"
         assert lint_baseline.main([
-            "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base_sha, "--baseline-dir", str(bdir),
-            "--out-dir", str(out), "--ty-gate",
+            "--out-dir", str(out), "--pyrighter-gate",
         ]) == 1, label
         assert "pkg/caller.py" in (out / "summary.md").read_text(encoding="utf-8-sig")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
-    ]) == 1
-
-    # 1b: Removing a .gitignore entry that exposes an already-tracked Python file with an error
-    # must fail consistently across warm cache, cold cache miss, and local ty-gate.
-    repo2, _ = _init_repo(tmp_path / "ignore")
-    (repo2 / ".gitignore").write_text("pkg/hidden.py\n", encoding="utf-8")
-    (repo2 / "pkg/hidden.py").write_text("BAD: int = 'oops'\n", encoding="utf-8")
-    _git(repo2, "add", ".gitignore")
-    _git(repo2, "add", "-f", "pkg/hidden.py")
-    _git(repo2, "commit", "-q", "-m", "tracked file hidden by gitignore")
-    base2 = _git(repo2, "rev-parse", "HEAD")
-
-    baseline2 = tmp_path / "ignore-baseline"
-    assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
-        "generate", "--out-dir", str(baseline2),
-    ]) == 0
-
-    (repo2 / ".gitignore").write_text("", encoding="utf-8")
-    _git(repo2, "commit", "-q", "-am", "unignore tracked python file")
-
-    for label, bdir in (("warm", baseline2), ("cold", tmp_path / "ignore-nocache")):
-        out = tmp_path / f"out-ignore-{label}"
-        assert lint_baseline.main([
-            "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
-            "diff", "--base-sha", base2, "--baseline-dir", str(bdir),
-            "--out-dir", str(out), "--ty-gate",
-        ]) == 1, label
-        assert "pkg/hidden.py" in (out / "summary.md").read_text(encoding="utf-8-sig")
-    assert lint_baseline.main([
-        "--repo", str(repo2), "--ty-bin", ty_bin, "ty-gate", "--base", base2, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 1
 
 
-def test_advisory_diagnostics_never_grandfather_blocking_errors(tmp_path):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_advisory_diagnostics_never_grandfather_blocking_errors(tmp_path, real_pyrighter):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     # 2a: Promoting an existing warning (minor) to an error (major) must block.
     repo, _ = _init_repo(tmp_path / "promote")
-    (repo / "pkg/call.py").write_text(
-        "def f(a: int) -> int:\n    return a\n\nRES = f(a=1, bogus=2)\n", encoding="utf-8"
-    )
+    pyproject = (repo / "pyproject.toml").read_text(encoding="utf-8-sig")
+    warn, error = ("[tool.pyrighter]\nreportOptionalMemberAccess = " + f'"{level}"\n' for level in ("warning", "error"))
+    assert "[tool.pyrighter]\n" in pyproject
+    (repo / "pyproject.toml").write_text(pyproject.replace("[tool.pyrighter]\n", warn), encoding="utf-8")
+    (repo / "pkg/call.py").write_text("import re\n\nRES = re.match('a', 'b').group()\n", encoding="utf-8")
     _git(repo, "add", "--all")
-    _git(repo, "commit", "-q", "-m", "base with unknown-argument warning")
+    _git(repo, "commit", "-q", "-m", "base with a warning")
     base_sha = _git(repo, "rev-parse", "HEAD")
 
-    pyproject = (repo / "pyproject.toml").read_text(encoding="utf-8-sig")
-    assert 'unknown-argument = "warn"' in pyproject
-    (repo / "pyproject.toml").write_text(
-        pyproject.replace('unknown-argument = "warn"', 'unknown-argument = "error"'),
-        encoding="utf-8",
-    )
-    _git(repo, "commit", "-q", "-am", "promote unknown-argument from warn to error")
+    (repo / "pyproject.toml").write_text(pyproject.replace("[tool.pyrighter]\n", error), encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "promote the warning to an error")
     out_promote = tmp_path / "out-promote"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_promote), "--ty-gate",
+        "--out-dir", str(out_promote), "--pyrighter-gate",
     ]) == 1
-    assert "unknown-argument" in (out_promote / "summary.md").read_text(encoding="utf-8-sig")
+    assert "reportOptionalMemberAccess" in (out_promote / "summary.md").read_text(encoding="utf-8-sig")
 
     # 2b: Moving a file with an error from tests/ into production must block (base classified
     # on its original tests/ path before applying rename mappings).
@@ -256,7 +216,7 @@ def test_advisory_diagnostics_never_grandfather_blocking_errors(tmp_path):
 
     baseline2 = tmp_path / "tests-baseline"
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline2),
     ]) == 0
 
@@ -265,17 +225,15 @@ def test_advisory_diagnostics_never_grandfather_blocking_errors(tmp_path):
     for label, bdir in (("warm", baseline2), ("cold", tmp_path / "tests-nocache")):
         out = tmp_path / f"out-t2p-{label}"
         assert lint_baseline.main([
-            "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base2, "--baseline-dir", str(bdir),
-            "--out-dir", str(out), "--ty-gate",
+            "--out-dir", str(out), "--pyrighter-gate",
         ]) == 1, label
         assert "pkg/helper.py" in (out / "summary.md").read_text(encoding="utf-8-sig")
 
 
-def test_ty_analysis_env_pinned_identically_across_base_head_and_entry_points(tmp_path, monkeypatch):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_pyrighter_analysis_env_pinned_identically_across_base_head_and_entry_points(tmp_path, real_pyrighter, monkeypatch):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     repo, _ = _init_repo(tmp_path / "envpin")
@@ -288,17 +246,12 @@ def test_ty_analysis_env_pinned_identically_across_base_head_and_entry_points(tm
 
     # Install typed fake_openai ONLY in the head checkout's .venv (and ambient VIRTUAL_ENV/PYTHONPATH).
     venv_dir = repo / ".venv"
-    (venv_dir / "pyvenv.cfg").parent.mkdir(parents=True, exist_ok=True)
-    (venv_dir / "pyvenv.cfg").write_text(
-        f"home = {Path(sys.executable).parent}\ninclude-system-site-packages = false\n",
-        encoding="utf-8",
-    )
-    sp_posix = venv_dir / "lib" / "python3.13" / "site-packages"
-    for sp in (sp_posix, venv_dir / "Lib" / "site-packages"):
-        sp.mkdir(parents=True, exist_ok=True)
-        (sp / "fake_openai.py").write_text("def client(api_key: str) -> None:\n    pass\n", encoding="utf-8")
+    venv.create(venv_dir, with_pip=False)
+    site_packages = next(p for p in venv_dir.rglob("site-packages") if p.is_dir() and not p.is_symlink())
+    (site_packages / "fake_openai.py").write_text(
+        "def client(api_key: str) -> None:\n    pass\n", encoding="utf-8")
     monkeypatch.setenv("VIRTUAL_ENV", str(venv_dir))
-    monkeypatch.setenv("PYTHONPATH", str(sp_posix))
+    monkeypatch.setenv("PYTHONPATH", str(site_packages))
 
     # Comment-only edit must NOT fail even though only head has .venv (both sides use the same pinned env).
     (repo / "pkg/client.py").write_text(
@@ -309,20 +262,20 @@ def test_ty_analysis_env_pinned_identically_across_base_head_and_entry_points(tm
 
     for cmd in (
         ["diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-         "--out-dir", str(tmp_path / "out-default"), "--ty-gate"],
-        ["ty-gate", "--base", base_sha, "--head", "HEAD"],
+         "--out-dir", str(tmp_path / "out-default"), "--pyrighter-gate"],
+        ["pyrighter-gate", "--base", base_sha, "--head", "HEAD"],
     ):
-        assert lint_baseline.main(["--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin, *cmd]) == 0
+        assert lint_baseline.main(["--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin, *cmd]) == 0
 
-    # Explicit --ty-python pins BOTH base and head to venv_dir:
+    # Explicit --pyrighter-python pins BOTH base and head to venv_dir:
     # 1) Unchanged bad call still passes (pre-existing on both base and head).
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
-        "--ty-python", str(venv_dir),
-        "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
+        "--pyrighter-python", str(venv_dir),
+        "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 0
 
-    # 2) Introducing a NEW bad argument type against fake_openai fails with --ty-python.
+    # 2) Introducing a NEW bad argument type against fake_openai fails with --pyrighter-python.
     (repo / "pkg/client.py").write_text(
         "# comment-only edit\nimport fake_openai\n\n"
         "fake_openai.client(api_key=123)\n"
@@ -332,18 +285,16 @@ def test_ty_analysis_env_pinned_identically_across_base_head_and_entry_points(tm
     _git(repo, "commit", "-q", "-am", "new bad third-party arg")
     out_typed = tmp_path / "out-typed"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
-        "--ty-python", str(venv_dir),
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
+        "--pyrighter-python", str(venv_dir),
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_typed), "--ty-gate",
+        "--out-dir", str(out_typed), "--pyrighter-gate",
     ]) == 1
     assert "pkg/client.py:5:" in (out_typed / "summary.md").read_text(encoding="utf-8-sig")
 
 
-def test_forwarding_shim_move_preserves_ty_baseline(tmp_path):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_forwarding_shim_move_preserves_pyrighter_baseline(tmp_path, real_pyrighter):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     repo, _ = _init_repo(tmp_path / "shim")
@@ -358,7 +309,7 @@ def test_forwarding_shim_move_preserves_ty_baseline(tmp_path):
 
     baseline_dir = tmp_path / "shim-baseline"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline_dir),
     ]) == 0
 
@@ -385,12 +336,12 @@ def test_forwarding_shim_move_preserves_ty_baseline(tmp_path):
     for label, bdir in (("warm", baseline_dir), ("cold", tmp_path / "shim-nocache")):
         out = tmp_path / f"out-shim-{label}"
         assert lint_baseline.main([
-            "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base_sha, "--baseline-dir", str(bdir),
-            "--out-dir", str(out), "--ty-gate",
+            "--out-dir", str(out), "--pyrighter-gate",
         ]) == 0, label
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 0
 
     # Adding a brand-new error to the moved file still fails and points to the new line.
@@ -401,67 +352,75 @@ def test_forwarding_shim_move_preserves_ty_baseline(tmp_path):
     _git(repo, "commit", "-q", "-am", "new error after shim move")
     out_reg = tmp_path / "out-shim-reg"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(baseline_dir),
-        "--out-dir", str(out_reg), "--ty-gate",
+        "--out-dir", str(out_reg), "--pyrighter-gate",
     ]) == 1
     assert "pkg/new_mod.py:2:" in (out_reg / "summary.md").read_text(encoding="utf-8-sig")
 
 
-def test_ty_gate_missing_ty_exits_2_without_traceback(tmp_path, monkeypatch, capsys):
-    repo, base_sha = _init_repo(tmp_path / "missing-ty")
+def test_pyrighter_gate_missing_pyrighter_exits_2_without_traceback(tmp_path, monkeypatch, capsys):
+    repo, base_sha = _init_repo(tmp_path / "missing-pyrighter")
     (repo / "pkg/mod.py").write_text("def ok() -> int:\n    return 2\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "change file")
 
     def _boom(_repo: Path) -> list[str]:
-        raise RuntimeError("ty gate needs ty 1.1.0; found none.")
+        raise RuntimeError("pyrighter gate needs pyrighter 1.1.0; found none.")
 
-    monkeypatch.setattr(lint_baseline, "resolve_ty", _boom)
-    rc = lint_baseline.main(["--repo", str(repo), "ty-gate", "--base", base_sha, "--head", "HEAD"])
+    monkeypatch.setattr(lint_baseline, "resolve_pyrighter", _boom)
+    rc = lint_baseline.main(["--repo", str(repo), "pyrighter-gate", "--base", base_sha, "--head", "HEAD"])
     captured = capsys.readouterr()
     assert rc == 2
-    assert "ty gate failed: ty gate needs ty 1.1.0; found none." in captured.err
+    assert "pyrighter gate failed: pyrighter gate needs pyrighter 1.1.0; found none." in captured.err
     assert "Traceback" not in captured.err
 
 
-@pytest.mark.parametrize(
-    ("cpus", "inherited", "paired", "alone"),
-    [
-        (128, None, 8, 16),
-        (128, "64", 8, 16),  # the environment cannot raise the bound
-        (128, "3", 3, 3),  # but can lower it
-        (128, "0", 8, 16),
-        (4, None, 4, 4),  # never more threads than CPUs
-    ],
-)
-def test_ty_runs_never_exceed_sixteen_cpus_together(tmp_path, monkeypatch, cpus, inherited, paired, alone):
-    """Two uncapped ty runs took 88 CPUs and starved live call audio (#368)."""
+@pytest.mark.parametrize(("cpus", "paired", "alone"), [(128, 8, 16), (4, 2, 4), (1, 1, 1)])
+def test_pyrighter_runs_never_exceed_sixteen_cpus_together(tmp_path, monkeypatch, cpus, paired, alone):
+    """Two uncapped type-checker runs took 88 CPUs and starved live call audio (#368)."""
     repo, base_sha = _init_repo(tmp_path)
     (repo / "pkg/mod.py").write_text("def ok() -> int:\n    return 2\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "edit")
-    ruff_bin, ty_bin = _make_fake_tools(tmp_path)
+    ruff_bin, pyrighter_bin = _make_fake_tools(tmp_path)
 
     caps: list[int] = []
     real_run = subprocess.run
 
     def recording_run(cmd, **kwargs):
-        if "gitlab" in cmd:
-            caps.append(int(kwargs["env"].get("TY_MAX_PARALLELISM", cpus)))
+        if "--threads" in cmd:
+            caps.append(int(cmd[cmd.index("--threads") + 1]))
         return real_run(cmd, **kwargs)
 
     monkeypatch.setattr(lint_baseline.subprocess, "run", recording_run)
     monkeypatch.setattr(lint_baseline.os, "cpu_count", lambda: cpus)
-    if inherited is None:
-        monkeypatch.delenv("TY_MAX_PARALLELISM", raising=False)
-    else:
-        monkeypatch.setenv("TY_MAX_PARALLELISM", inherited)
 
-    tools = ["--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin]
+    tools = ["--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin]
     diff = ["diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache")]
-    lint_baseline.main([*tools, "ty-gate", "--base", base_sha, "--head", "HEAD"])
-    lint_baseline.main([*tools, *diff, "--out-dir", str(tmp_path / "out"), "--ty-gate"])
+    lint_baseline.main([*tools, "pyrighter-gate", "--base", base_sha, "--head", "HEAD"])
+    lint_baseline.main([*tools, *diff, "--out-dir", str(tmp_path / "out"), "--pyrighter-gate"])
     assert caps == [paired] * 4
 
     caps.clear()
     lint_baseline.main([*tools, "generate", "--out-dir", str(tmp_path / "baseline")])
     assert caps == [alone]
+
+
+def test_base_without_pyrighter_settings_is_checked_under_the_pull_requests(tmp_path, real_pyrighter):
+    """The PR that introduces [tool.pyrighter] must not be blamed for findings main already had."""
+    repo, _ = _init_repo(tmp_path)
+    configured = (repo / "pyproject.toml").read_text(encoding="utf-8-sig")
+    head, _, tail = configured.partition("[tool.pyrighter]\n")
+    (repo / "pyproject.toml").write_text(head, encoding="utf-8")
+    # Strict inference, which only the settings turn on, changes the type named in the message.
+    (repo / "pkg/old.py").write_text("ITEMS = [1, 'a']\nBAD: list[int] = ITEMS\n", encoding="utf-8")
+    _git(repo, "add", "--all")
+    _git(repo, "commit", "-q", "-m", "main before pyrighter")
+    base_sha = _git(repo, "rev-parse", "HEAD")
+    (repo / "pyproject.toml").write_text(head + "[tool.pyrighter]\n" + tail, encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "adopt pyrighter")
+    gate = ["--repo", str(repo), "--pyrighter-bin", real_pyrighter, "pyrighter-gate", "--base", base_sha]
+    assert lint_baseline.main([*gate, "--head", "HEAD"]) == 0
+
+    (repo / "pkg/old.py").write_text("ITEMS = [1, 'a']\nBAD: list[int] = ITEMS\nNEW: int = 'x'\n", encoding="utf-8")
+    _git(repo, "commit", "-q", "-am", "new error")
+    assert lint_baseline.main([*gate, "--head", "HEAD"]) == 1

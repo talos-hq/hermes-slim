@@ -294,15 +294,16 @@ def write_manifest(runtime: Path, wheels_dir: Path, manifest: Path, lock_path: P
 
 def smoke_native_wheels() -> None:
     """Import and exercise every rebuilt Windows 7 Rust PyO3 extension."""
-    import anydoc
-    import jiter
-    import nemo_relay
-    import primp
-    import resvg_py
-    import rpds
-    import watchfiles
-    from cryptography.hazmat.primitives import hashes
-    from pydantic import BaseModel
+    # These wheels exist only in the finished bundle, so the checker finds a different set on every machine.
+    import anydoc  # pyright: ignore[reportMissingImports]
+    import jiter  # pyright: ignore[reportMissingImports]
+    import nemo_relay  # pyright: ignore[reportMissingImports]
+    import primp  # pyright: ignore[reportMissingImports]
+    import resvg_py  # pyright: ignore[reportMissingImports]
+    import rpds  # pyright: ignore[reportMissingImports]
+    import watchfiles  # pyright: ignore[reportMissingImports]
+    from cryptography.hazmat.primitives import hashes  # pyright: ignore[reportMissingImports]
+    from pydantic import BaseModel  # pyright: ignore[reportMissingImports]
 
     class _Sample(BaseModel):
         count: int
@@ -311,7 +312,7 @@ def smoke_native_wheels() -> None:
         raise AssertionError("pydantic-core validation failed")
     if jiter.from_json(b'{"win7": true}') != {"win7": True}:
         raise AssertionError("jiter JSON parse failed")
-    if rpds.HashTrieMap({"k": 7})["k"] != 7:
+    if rpds.HashTrieMap({"k": 7})["k"] != 7:  # pyright: ignore[reportUntypedDictAccess]  # a map, seen as untyped only without the wheel
         raise AssertionError("rpds HashTrieMap failed")
     if not hasattr(watchfiles, "watch"):
         raise AssertionError("watchfiles.watch missing")

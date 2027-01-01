@@ -9,7 +9,7 @@ booleans (one per lane) to ``$GITHUB_OUTPUT`` and stdout. The
 
 Lanes:
 
-* ``python``      — pytest / ruff / ty / footguns.
+* ``python``      — pytest / ruff / pyrighter / footguns.
 * ``python_prod`` — Python changes OUTSIDE tests/. A tests-only PR keeps
   ``python`` (pytest must run) while this stays off.
 * ``docker_meta`` — Dockerfiles etc.

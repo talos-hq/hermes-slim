@@ -576,27 +576,27 @@ def test_omitted_checks_notice_lists_ty_and_unhandled_scripts_check_guards(tmp_p
     repo = _init_repo(tmp_path)
     base = _git(repo, "rev-parse", "HEAD")
 
-    # Python push prints an explicit `not run: ty` line in both normal and --dry-run modes.
+    # Python push prints an explicit `not run: pyrighter` line in both normal and --dry-run modes.
     (repo / "pkg/a.py").write_text("def a() -> int:\n    return 2\n", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "clean python edit")
     assert pre_push.main(["--repo", str(repo), "--base", base, "--head", "HEAD"]) == 0
     out = capsys.readouterr().out
-    assert "not run: ty (run `just check` for full suite)" in out
+    assert "not run: pyrighter (run `just check` for full suite)" in out
 
     assert pre_push.main(["--repo", str(repo), "--base", base, "--head", "HEAD", "--dry-run"]) == 0
     dry_out = capsys.readouterr().out
-    assert "not run: ty (run `just check` for full suite)" in dry_out
+    assert "not run: pyrighter (run `just check` for full suite)" in dry_out
 
     # Any extra blocking check declared in scripts/check is also surfaced in `not run: ...`.
     (repo / "scripts/check").write_text(
         "#!/usr/bin/env python3\n"
         "_GUARDS = {'blob-size': ['scripts/ci/check_blob_size.py']}\n"
-        "_DIFF_GUARDS = {'ty': ['scripts/ci/lint_baseline.py', 'ty-gate'], 'future-gate': ['scripts/future.py']}\n",
+        "_DIFF_GUARDS = {'pyrighter': ['scripts/ci/lint_baseline.py', 'pyrighter-gate'], 'future-gate': ['scripts/future.py']}\n",
         encoding="utf-8",
     )
     assert pre_push.main(["--repo", str(repo), "--base", base, "--head", "HEAD", "--dry-run"]) == 0
     future_out = capsys.readouterr().out
-    assert "not run: ty, future-gate (run `just check` for full suite)" in future_out
+    assert "not run: pyrighter, future-gate (run `just check` for full suite)" in future_out
 
     # Docs-only push with no unhandled checks prints no `not run:` notice.
     (repo / "scripts/check").unlink()

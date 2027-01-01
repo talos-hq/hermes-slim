@@ -45,7 +45,8 @@ def _load_guard_scripts() -> tuple[str, ...]:
 
 _GUARD_SCRIPTS = _load_guard_scripts()
 _SUPPORT = ("scripts/ci/profile_scope_patterns.json", "scripts/install_root_lint_baseline.json",
-            "scripts/lint_diff.py", "scripts/ci/lint_diff_context.py", "agent/subdirectory_hints.py", *_GUARD_SCRIPTS)
+            "scripts/lint_diff.py", "scripts/ci/lint_diff_context.py", "scripts/ci/pyrighter_report.py",
+            "agent/subdirectory_hints.py", *_GUARD_SCRIPTS)
 # The config guards fail when a tree they scan is missing, so the fixture carries an empty stand-in.
 # The fixture's MOVES is empty, so its stand-ins and support files sit at their old paths.
 _SCANNED_TREES = sorted({*check_config_yaml_readers.DEFAULT_TREES, *check_config_yaml_writers.DEFAULT_TREES})
@@ -99,7 +100,12 @@ def _init(path: Path) -> Path:
     _git(path, "config", "user.email", "t@example.com")
     _git(path, "config", "user.name", "t")
     (path / ".gitignore").write_text(".venv\n", encoding="utf-8")
-    shutil.copy(REPO / "pyproject.toml", path / "pyproject.toml")
+    # The branches below add the checker's own sources, whose grandfathered type findings would all be
+    # new here. tests/ci/lint_baseline covers the pyrighter gate; these tests are about the hooks.
+    pyproject = (REPO / "pyproject.toml").read_text(encoding="utf-8")
+    assert "[tool.pyrighter]\n" in pyproject
+    (path / "pyproject.toml").write_text(
+        pyproject.replace("[tool.pyrighter]\n", '[tool.pyrighter]\nignore = ["**"]\n'), encoding="utf-8")
     shutil.copy(REPO / "ruff.toml", path / "ruff.toml")
     return path
 

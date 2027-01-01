@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Generate, key, and diff cached ``main`` ruff + ty lint baselines.
+"""Generate, key, and diff cached ``main`` ruff + pyrighter lint baselines.
 
-On ``push`` to ``main``, ``generate`` computes full-repo ``ruff.json`` and ``ty.json``
+On ``push`` to ``main``, ``generate`` computes full-repo ``ruff.json`` and ``pyrighter.json``
 once so pull requests can restore the exact baseline for ``HEAD^1`` from cache instead
 of checking out a full ``git worktree`` and re-running both linters on the base commit.
 On a cache miss, ``diff`` checks out the base commit in a temporary worktree and runs
-``ruff`` + ``ty`` over only the PR-touched Python files on both sides, so base files still
+``ruff`` + ``pyrighter`` over only the PR-touched Python files on both sides, so base files still
 resolve imports and configs from the base tree.
 """
 
@@ -20,11 +20,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
+import venv
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
@@ -34,21 +35,22 @@ from scripts.ci.lint_diff_context import (
     referenced_lines as _referenced_lines,
     slice_line_tokens as _slice_line_tokens,
 )
+from scripts.ci.pyrighter_report import parse_is_report, parse_findings, parse_pin, parse_settings_json, render_report
 from scripts.code_health import gitio
 from scripts.code_health.ruff_runner import pinned_version
 
 KEY_SCHEMA_VERSION = "v2"
-# Shared ty gate policy used by both .github/workflows/lint.yml and scripts/check so they cannot drift.
-# Both CI and local runs pin an explicit isolated stdlib+first-party analysis environment by default
-# (no third-party site-packages on either base or head), so `import-not-found` stays advisory and
-# ambient `.venv` / `VIRTUAL_ENV` / `PYTHONPATH` state cannot cause base/head or local/CI drift.
-# Pass `--ty-python <env>` to check both trees against a specific Python environment explicitly.
-# `tests/` stays advisory so test doubles do not block PRs.
-DEFAULT_TY_IGNORE_RULES: tuple[str, ...] = ("import-not-found",)
-DEFAULT_TY_EXCLUDE_PREFIXES: tuple[str, ...] = ("tests",)
-_TY_ENV_STRIP = frozenset({"VIRTUAL_ENV", "PYTHONPATH", "CONDA_PREFIX", "PYTHONHOME"})
-# ty defaults to one thread per CPU; two such runs starve everything else on a workstation (#368).
-TY_MAX_CPUS = 16
+# Shared pyrighter gate policy used by both .github/workflows/lint.yml and scripts/check so they cannot drift.
+# Both pin an isolated stdlib+first-party analysis environment (no third-party site-packages on base or
+# head), so unresolved imports stay advisory and ambient `.venv` / `VIRTUAL_ENV` / `PYTHONPATH` state
+# cannot cause base/head or local/CI drift. `--pyrighter-python <env>` checks both trees against a
+# specific environment instead. `tests/` stays advisory so test doubles do not block PRs.
+DEFAULT_PYRIGHTER_IGNORE_RULES: tuple[str, ...] = ("reportMissingImports", "reportMissingModuleSource")
+DEFAULT_PYRIGHTER_EXCLUDE_PREFIXES: tuple[str, ...] = ("tests",)
+_PYRIGHTER_ENV_STRIP = frozenset({"VIRTUAL_ENV", "PYTHONPATH", "CONDA_PREFIX", "PYTHONHOME"})
+# Two uncapped type-checker runs starved everything else on a workstation (#368).
+PYRIGHTER_MAX_CPUS = 16
+_PYRIGHTER_TIMEOUT_S = 800
 _SAFE_VERSION_RE = re.compile(r"^[0-9]+(?:\.[0-9A-Za-z_-]+)*$")
 _SAFE_OUTPUT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 
@@ -77,10 +79,10 @@ def _resolve_sha(repo: Path, rev: str) -> str:
     return _git(repo, "rev-parse", "--verify", f"{rev}^{{commit}}").stdout.strip()
 
 
-# Every file name ruff or ty reads settings from, at any depth: ruff merges a hierarchy of
-# pyproject.toml / ruff.toml / .ruff.toml per directory, ty reads ty.toml or pyproject.toml, and
-# both take requires-python from pyproject.toml even when it has no [tool.*] table.
-_LINT_CONFIG_NAMES = frozenset({"pyproject.toml", "ruff.toml", ".ruff.toml", "ty.toml"})
+# Every file name ruff or pyrighter reads settings from, at any depth: ruff merges a hierarchy of
+# pyproject.toml / ruff.toml / .ruff.toml per directory, pyrighter reads pyrightconfig.json or
+# pyproject.toml, and ruff takes requires-python from pyproject.toml even when it has no [tool.*] table.
+_LINT_CONFIG_NAMES = frozenset({"pyproject.toml", "ruff.toml", ".ruff.toml", "pyrightconfig.json"})
 
 
 def _is_lint_config(rel: str) -> bool:
@@ -131,15 +133,14 @@ def _validate_version(tool: str, version: str) -> str:
     return version
 
 
-def pinned_ty_version(repo: Path) -> str:
-    data = tomllib.loads((repo / "pyproject.toml").read_text(encoding="utf-8-sig"))
-    for spec in data.get("dependency-groups", {}).get("dev", []):
-        if isinstance(spec, str) and spec.startswith("ty=="):
-            return _validate_version("ty", spec.split("==", 1)[1].strip())
-    raise RuntimeError("pyproject.toml [dependency-groups].dev has no ty==<version> pin")
+def pinned_pyrighter_version(repo: Path) -> str:
+    pin = parse_pin((repo / "pyproject.toml").read_text(encoding="utf-8-sig"))
+    if pin is None:
+        raise RuntimeError("pyproject.toml [tool.hermes-lint] has no pyrighter version pin")
+    return _validate_version("pyrighter", pin)
 
 
-def _ty_version_of(cmd: list[str]) -> str | None:
+def _pyrighter_version_of(cmd: list[str]) -> str | None:
     try:
         out = subprocess.run(
             [*cmd, "--version"],
@@ -152,39 +153,42 @@ def _ty_version_of(cmd: list[str]) -> str | None:
     except (OSError, subprocess.TimeoutExpired):
         return None
     parts = out.split()
-    return parts[1] if len(parts) >= 2 and parts[0] == "ty" else None
+    # `pyrighter 0.8.0 (more right than pyright)`
+    return parts[1] if len(parts) >= 2 and parts[0] == "pyrighter" else None
 
 
-def resolve_ty(repo: Path) -> list[str]:
-    """Command prefix for the pinned ty: a matching install, else ``uvx ty@<pin>``."""
-    pin = pinned_ty_version(repo)
-    candidates = [Path(sys.prefix) / "bin" / "ty", Path(sys.prefix) / "Scripts" / "ty.exe"]
-    on_path = shutil.which("ty")
+def resolve_pyrighter(repo: Path) -> list[str]:
+    """Command prefix for the pinned pyrighter: a matching install, else ``uvx pyrighter@<pin>``."""
+    pin = pinned_pyrighter_version(repo)
+    candidates = [Path(sys.prefix) / "bin" / "pyrighter", Path(sys.prefix) / "Scripts" / "pyrighter.exe"]
+    on_path = shutil.which("pyrighter")
     if on_path:
         candidates.insert(0, Path(on_path))
     for cand in candidates:
-        if cand.exists() and _ty_version_of([str(cand)]) == pin:
+        if cand.exists() and _pyrighter_version_of([str(cand)]) == pin:
             return [str(cand)]
     uvx = shutil.which("uvx")
-    if uvx and _ty_version_of([uvx, f"ty@{pin}"]) == pin:
-        return [uvx, f"ty@{pin}"]
-    found = _ty_version_of(["ty"]) if on_path else None
+    if uvx and _pyrighter_version_of([uvx, f"pyrighter@{pin}"]) == pin:
+        return [uvx, f"pyrighter@{pin}"]
+    found = _pyrighter_version_of(["pyrighter"]) if on_path else None
     raise RuntimeError(
-        f"ty gate needs ty {pin} (pyproject dev group); found {found or 'none'}. "
-        f"Install it (`uv tool install ty=={pin}`) or put uv on PATH so `uvx ty@{pin}` works."
+        f"pyrighter gate needs pyrighter {pin} (pyproject [tool.hermes-lint]); found {found or 'none'}. "
+        f"Install it (`uv tool install pyrighter=={pin}`) or put uv on PATH so `uvx pyrighter@{pin}` works."
     )
 
 
-def compute_key(repo: Path, base_sha: str, ty_version: str | None = None) -> dict[str, str]:
+def compute_key(repo: Path, base_sha: str, pyrighter_version: str | None = None) -> dict[str, str]:
     sha = _resolve_sha(repo, base_sha)
     ruff_ver = _validate_version("ruff", pinned_version(repo))
-    ty_ver = _validate_version("ty", ty_version) if ty_version else pinned_ty_version(repo)
+    pyrighter_ver = (
+        _validate_version("pyrighter", pyrighter_version) if pyrighter_version else pinned_pyrighter_version(repo)
+    )
     cfg_hash = _config_hash(repo)
-    key = f"lint-baseline-{KEY_SCHEMA_VERSION}-ruff{ruff_ver}-ty{ty_ver}-{cfg_hash}-{sha}"
+    key = f"lint-baseline-{KEY_SCHEMA_VERSION}-ruff{ruff_ver}-pyrighter{pyrighter_ver}-{cfg_hash}-{sha}"
     return {
         "sha": sha,
         "ruff_version": ruff_ver,
-        "ty_version": ty_ver,
+        "pyrighter_version": pyrighter_ver,
         "config_hash": cfg_hash,
         "key": key,
     }
@@ -244,100 +248,111 @@ def _run_ruff(cwd: Path, files: list[str] | None, ruff_bin: str) -> str:
     return _normalize_ruff_json(proc.stdout, cwd)
 
 
+def _env_interpreter(env_dir: Path) -> Path:
+    for rel in ("bin/python", "Scripts/python.exe"):
+        if (env_dir / rel).exists():
+            return env_dir / rel
+    raise RuntimeError(f"no Python interpreter in analysis environment: {env_dir}")
+
+
 @contextmanager
-def _ty_analysis_python(ty_python: Path | None) -> Generator[Path]:
-    """Yield a pinned ``--python`` environment shared identically by base and head ty scans.
+def _pyrighter_analysis_python(pyrighter_python: Path | None) -> Generator[Path]:
+    """Yield the interpreter whose search paths both the base and head scans use.
 
-    When ``ty_python`` is None, creates an empty isolated venv (``include-system-site-packages = false``)
-    so ty sees only stdlib + first-party modules across CI, local checkouts with a ``.venv``, and
-    temporary base worktrees.
+    Defaults to an empty venv, so pyrighter sees only stdlib + first-party modules. Its path is
+    stable across runs because pyrighter rechecks the whole project when a search path changes.
     """
-    if ty_python is not None:
-        resolved = ty_python.resolve()
+    if pyrighter_python is not None:
+        resolved = pyrighter_python.resolve()
         if not resolved.exists():
-            raise RuntimeError(f"--ty-python path does not exist: {resolved}")
-        yield resolved
+            raise RuntimeError(f"--pyrighter-python path does not exist: {resolved}")
+        yield _env_interpreter(resolved)
         return
-    with tempfile.TemporaryDirectory(prefix="hermes-ty-env-") as tmp:
-        env_dir = Path(tmp) / "empty-venv"
-        for sp in ("lib/python3.13/site-packages", "lib/python3.14/site-packages", "Lib/site-packages"):
-            (env_dir / sp).mkdir(parents=True, exist_ok=True)
-        (env_dir / "pyvenv.cfg").write_text(
-            f"home = {Path(sys.executable).parent}\ninclude-system-site-packages = false\n",
-            encoding="utf-8",
-            newline="\n",
-        )
-        yield env_dir
+    env_dir = REPO / ".cache" / f"pyrighter-env-{sys.version_info.major}.{sys.version_info.minor}"
+    if not env_dir.exists():
+        env_dir.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="pyrighter-env-", dir=env_dir.parent) as tmp:
+            venv.create(Path(tmp) / "env", with_pip=False)
+            try:
+                (Path(tmp) / "env").rename(env_dir)
+            except OSError:
+                if not env_dir.exists():  # else: a concurrent run created it first
+                    raise
+    yield _env_interpreter(env_dir)
 
 
-def _ty_parallelism(concurrent_runs: int) -> int:
-    """Threads for one ty process so ``concurrent_runs`` of them stay within ``TY_MAX_CPUS`` together.
+def _pyrighter_threads(concurrent_runs: int) -> int:
+    """Threads for one run so ``concurrent_runs`` of them stay within ``PYRIGHTER_MAX_CPUS`` together."""
+    return max(1, min(PYRIGHTER_MAX_CPUS, os.cpu_count() or 1) // concurrent_runs)
 
-    An inherited ``TY_MAX_PARALLELISM`` may lower the share, never raise it.
+
+def _share_pyrighter_config(source: Path, target: Path) -> None:
+    """Give ``target`` (a throwaway base checkout) ``source``'s pyrighter settings if it has none.
+
+    A base from before ``[tool.pyrighter]`` existed would otherwise be checked under pyrighter's
+    defaults, and differently worded old findings would count as new.
     """
-    limit = min(TY_MAX_CPUS // concurrent_runs, os.cpu_count() or 1)
-    inherited = os.environ.get("TY_MAX_PARALLELISM", "")
-    if inherited.isascii() and inherited.isdigit() and int(inherited) > 0:
-        limit = min(limit, int(inherited))
-    return limit
+    settings = parse_settings_json((source / "pyproject.toml").read_text(encoding="utf-8-sig"))
+    if settings is not None and parse_settings_json((target / "pyproject.toml").read_text(encoding="utf-8-sig")) is None:
+        (target / "pyrightconfig.json").write_text(settings, encoding="utf-8", newline="\n")
 
 
-def _run_ty(
+def _run_pyrighter(
     cwd: Path,
     files: list[str] | None,
-    ty_bin: str | list[str],
+    pyrighter_bin: str | list[str],
     *,
-    ty_python: Path | None = None,
+    pyrighter_python: Path | None = None,
     concurrent_runs: int = 1,
 ) -> str:
-    prefix = [ty_bin] if isinstance(ty_bin, str) else list(ty_bin)
-    cmd = [*prefix, "check", "--output-format", "gitlab", "--exit-zero"]
-    if ty_python is not None:
-        cmd.extend(["--python", str(ty_python)])
-    if files is not None:
-        if not files:
-            return "[]"
-        cmd.extend(["--", *files])
-    ty_env = {k: v for k, v in os.environ.items() if k not in _TY_ENV_STRIP}
-    ty_env["TY_MAX_PARALLELISM"] = str(_ty_parallelism(concurrent_runs))
+    """Check the whole project in ``cwd``; ``files`` limits which findings are reported, not what is read."""
+    if files is not None and not files:
+        return "[]"
+    prefix = [pyrighter_bin] if isinstance(pyrighter_bin, str) else list(pyrighter_bin)
+    cmd = [*prefix, "--outputjson", "--threads", str(_pyrighter_threads(concurrent_runs))]
+    if pyrighter_python is not None:
+        cmd.extend(["--pythonpath", str(pyrighter_python)])
     proc = subprocess.run(
         cmd,
         cwd=cwd,
-        env=ty_env,
+        env={k: v for k, v in os.environ.items() if k not in _PYRIGHTER_ENV_STRIP},
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
         stdin=subprocess.DEVNULL,
-        timeout=300,
+        timeout=_PYRIGHTER_TIMEOUT_S,
         check=False,
     )
-    if proc.returncode != 0:
-        raise RuntimeError(f"ty failed (exit {proc.returncode}): {proc.stderr.strip()[:400]}")
-    raw = proc.stdout.strip()
-    if not raw:
-        raise RuntimeError(f"ty emitted empty stdout: {proc.stderr.strip()[:400]}")
-    try:
-        data = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise RuntimeError(f"ty emitted invalid JSON: {exc}") from exc
-    if not isinstance(data, list):
-        raise RuntimeError("ty JSON output was not a list")
-    return json.dumps(data)
+    # 1 means it found errors; anything higher is a crash or a bad configuration.
+    if proc.returncode not in (0, 1) or not proc.stdout.strip():
+        raise RuntimeError(f"pyrighter failed (exit {proc.returncode}): {proc.stderr.strip()[:400]}")
+    findings = parse_findings(proc.stdout, cwd)
+    if files is not None:
+        wanted = frozenset(files)
+        findings = [f for f in findings if f.path in wanted]
+    return render_report(findings)
+
+
+def _stop_pyrighter(cwd: Path, pyrighter_bin: str | list[str]) -> None:
+    """Stop the server pyrighter keeps per directory, before that (temporary) directory is removed."""
+    prefix = [pyrighter_bin] if isinstance(pyrighter_bin, str) else list(pyrighter_bin)
+    subprocess.run([*prefix, "--daemon-stop"], cwd=cwd, capture_output=True, stdin=subprocess.DEVNULL,
+                   timeout=60, check=False)
 
 
 def _run_pair_parallel(
     cwd: Path,
     files: list[str] | None,
     ruff_bin: str,
-    ty_bin: str | list[str],
+    pyrighter_bin: str | list[str],
     *,
-    ty_python: Path | None = None,
+    pyrighter_python: Path | None = None,
 ) -> tuple[str, str]:
     with ThreadPoolExecutor(max_workers=2) as pool:
         f_ruff = pool.submit(_run_ruff, cwd, files, ruff_bin)
-        f_ty = pool.submit(_run_ty, cwd, files, ty_bin, ty_python=ty_python)
-        return f_ruff.result(), f_ty.result()
+        f_pyrighter = pool.submit(_run_pyrighter, cwd, files, pyrighter_bin, pyrighter_python=pyrighter_python)
+        return f_ruff.result(), f_pyrighter.result()
 
 
 def _diff_python_changes(
@@ -373,7 +388,7 @@ def _diff_python_changes(
 def _base_worktree(repo: Path, base_sha: str) -> Generator[Path]:
     """Check out ``base_sha`` in a detached temporary worktree, removed on exit.
 
-    The base side must see only base files: ty resolves imports from the checkout it runs in
+    The base side must see only base files: pyrighter resolves imports from the checkout it runs in
     and ruff merges the configs above each file, so a sparse copy beside the HEAD tree would
     type-check base code against HEAD modules.
     """
@@ -389,38 +404,49 @@ def _base_worktree(repo: Path, base_sha: str) -> Generator[Path]:
             _git(repo, "worktree", "remove", "--force", str(wt), check=False, env=wt_env)
 
 
+@contextmanager
+def _pyrighter_base(repo: Path, base_sha: str, pyrighter_bin: str | list[str]) -> Generator[Path]:
+    """``_base_worktree``, ready for pyrighter and cleaned up after it."""
+    with _base_worktree(repo, base_sha) as wt:
+        _share_pyrighter_config(repo, wt)
+        try:
+            yield wt
+        finally:
+            _stop_pyrighter(wt, pyrighter_bin)
+
+
 def _baseline_matches(baseline_dir: Path | None, expected_sha: str, expected_cfg_hash: str) -> bool:
     if baseline_dir is None:
         return False
     meta_path = baseline_dir / "meta.json"
     ruff_path = baseline_dir / "ruff.json"
-    ty_path = baseline_dir / "ty.json"
-    if not (meta_path.is_file() and ruff_path.is_file() and ty_path.is_file()):
+    pyrighter_path = baseline_dir / "pyrighter.json"
+    if not (meta_path.is_file() and ruff_path.is_file() and pyrighter_path.is_file()):
         return False
     try:
         meta = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         ruff_data = json.loads(ruff_path.read_text(encoding="utf-8-sig"))
-        ty_data = json.loads(ty_path.read_text(encoding="utf-8-sig"))
+        pyrighter_ok = parse_is_report(pyrighter_path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return False
     return (
         isinstance(meta, dict)
         and isinstance(ruff_data, list)
-        and isinstance(ty_data, list)
+        and pyrighter_ok
         and meta.get("sha") == expected_sha
         and meta.get("config_hash") == expected_cfg_hash
     )
 
 
-def cmd_ty_pin(args: argparse.Namespace) -> int:
-    print(f"ty=={pinned_ty_version(args.repo.resolve())}")
+def cmd_pyrighter_pin(args: argparse.Namespace) -> int:
+    print(f"pyrighter=={pinned_pyrighter_version(args.repo.resolve())}")
     return 0
 
 
 def cmd_key(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
-    info = compute_key(repo, args.base_sha, args.ty_version or None)
-    output_fields = ("sha", "key", "ruff_version", "ty_version", "config_hash")
+    info = compute_key(repo, args.base_sha, args.pyrighter_version or None)
+    output_fields = ("sha", "key", "ruff_version", "pyrighter_version", "config_hash")
     for k in output_fields:
         if not _SAFE_OUTPUT_RE.fullmatch(info[k]):
             raise ValueError(f"unsafe GITHUB_OUTPUT value for {k}: {info[k]!r}")
@@ -436,17 +462,18 @@ def cmd_key(args: argparse.Namespace) -> int:
 def cmd_generate(args: argparse.Namespace) -> int:
     repo = args.repo.resolve()
     sha = _resolve_sha(repo, "HEAD")
-    info = compute_key(repo, sha, args.ty_version or None)
-    with _ty_analysis_python(args.ty_python) as ty_python:
-        ruff_json, ty_json = _run_pair_parallel(repo, None, args.ruff_bin, args.ty_bin, ty_python=ty_python)
+    info = compute_key(repo, sha, args.pyrighter_version or None)
+    with _pyrighter_analysis_python(args.pyrighter_python) as pyrighter_python:
+        ruff_json, pyrighter_json = _run_pair_parallel(
+            repo, None, args.ruff_bin, args.pyrighter_bin, pyrighter_python=pyrighter_python)
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(out_dir / "ruff.json", ruff_json)
-    _atomic_write_text(out_dir / "ty.json", ty_json)
+    _atomic_write_text(out_dir / "pyrighter.json", pyrighter_json)
     _atomic_write_text(out_dir / "meta.json", json.dumps(info, indent=2) + "\n")
     print(
         f"lint baseline generated for {sha[:12]}: "
-        f"ruff={len(ruff_json)} bytes, ty={len(ty_json)} bytes"
+        f"ruff={len(ruff_json)} bytes, pyrighter={len(pyrighter_json)} bytes"
     )
     return 0
 
@@ -457,11 +484,11 @@ def _collect_diff_reports(
     head_sha: str,
     baseline_dir: Path | None,
     ruff_bin: str,
-    ty_bin: str | list[str],
+    pyrighter_bin: str | list[str],
     *,
-    ty_python: Path,
+    pyrighter_python: Path,
     allow_cache: bool = True,
-    full_ty_on_miss: bool = False,
+    full_pyrighter_on_miss: bool = False,
 ) -> tuple[
     str,
     str,
@@ -473,7 +500,8 @@ def _collect_diff_reports(
     dict[str, list[dict[str, object]]],
     str,
 ]:
-    """Return ``(head_ruff, head_ty, base_ruff, base_ty, renames, line_map, base_sigs, head_sigs, note)``."""
+    """Return ``(head_ruff, head_pyrighter, base_ruff, base_pyrighter, renames, line_map, base_sigs,
+    head_sigs, note)``."""
     if base_sha == head_sha:
         return "[]", "[]", "[]", "[]", {}, {}, {}, {}, f"Base SHA equals HEAD ({head_sha[:12]}); skipped scan."
     base_py, head_py, renames, changes = _diff_python_changes(repo, base_sha, "HEAD")
@@ -481,14 +509,15 @@ def _collect_diff_reports(
     cfg_hash = _config_hash(repo)
     if allow_cache and _baseline_matches(baseline_dir, base_sha, cfg_hash):
         assert baseline_dir is not None
-        head_ruff, head_ty = _run_pair_parallel(repo, None, ruff_bin, ty_bin, ty_python=ty_python)
+        head_ruff, head_pyrighter = _run_pair_parallel(
+            repo, None, ruff_bin, pyrighter_bin, pyrighter_python=pyrighter_python)
         base_ruff = (baseline_dir / "ruff.json").read_text(encoding="utf-8-sig")
-        base_ty = (baseline_dir / "ty.json").read_text(encoding="utf-8-sig")
+        base_pyrighter = (baseline_dir / "pyrighter.json").read_text(encoding="utf-8-sig")
         return (
             head_ruff,
-            head_ty,
+            head_pyrighter,
             base_ruff,
-            base_ty,
+            base_pyrighter,
             renames,
             line_map,
             base_sigs,
@@ -497,23 +526,25 @@ def _collect_diff_reports(
         )
     # Config changes affect untouched files too, so fall back to a full comparison.
     if _config_hash_at(repo, base_sha) != cfg_hash:
-        with _base_worktree(repo, base_sha) as wt:
-            head_ruff, head_ty = _run_pair_parallel(repo, None, ruff_bin, ty_bin, ty_python=ty_python)
-            base_ruff, base_ty = _run_pair_parallel(wt, None, ruff_bin, ty_bin, ty_python=ty_python)
+        with _pyrighter_base(repo, base_sha, pyrighter_bin) as wt:
+            head_ruff, head_pyrighter = _run_pair_parallel(
+                repo, None, ruff_bin, pyrighter_bin, pyrighter_python=pyrighter_python)
+            base_ruff, base_pyrighter = _run_pair_parallel(
+                wt, None, ruff_bin, pyrighter_bin, pyrighter_python=pyrighter_python)
         return (
             head_ruff,
-            head_ty,
+            head_pyrighter,
             base_ruff,
-            base_ty,
+            base_pyrighter,
             renames,
             line_map,
             base_sigs,
             head_sigs,
             f"Comparison mode: full diff (lint config changed vs {base_sha[:12]}).",
         )
-    # Never let Ruff's sparse .py file list skip a blocking ty comparison: .pyi stubs,
-    # .gitignore edits exposing tracked files, and package metadata all affect ty.
-    if not base_py and not head_py and not full_ty_on_miss:
+    # Never let Ruff's sparse .py file list skip a blocking pyrighter comparison: .pyi stubs
+    # and package metadata affect pyrighter too.
+    if not base_py and not head_py and not full_pyrighter_on_miss:
         return (
             "[]",
             "[]",
@@ -525,27 +556,34 @@ def _collect_diff_reports(
             head_sigs,
             f"Comparison mode: sparse fallback (0 Python files changed vs {base_sha[:12]}).",
         )
-    ty_head_files = None if full_ty_on_miss else head_py
-    with _base_worktree(repo, base_sha) as wt, ThreadPoolExecutor(max_workers=4) as pool:
+    pyrighter_head_files = None if full_pyrighter_on_miss else head_py
+    with _pyrighter_base(repo, base_sha, pyrighter_bin) as wt, ThreadPoolExecutor(max_workers=4) as pool:
         present_base = [rel for rel in base_py if (wt / rel).is_file()]
-        ty_base_files = None if full_ty_on_miss else present_base
+        pyrighter_base_files = None if full_pyrighter_on_miss else present_base
         f_hr = pool.submit(_run_ruff, repo, head_py, ruff_bin)
-        f_ht = pool.submit(_run_ty, repo, ty_head_files, ty_bin, ty_python=ty_python, concurrent_runs=2)
+        f_ht = pool.submit(
+            _run_pyrighter, repo, pyrighter_head_files, pyrighter_bin,
+            pyrighter_python=pyrighter_python, concurrent_runs=2)
         f_br = pool.submit(_run_ruff, wt, present_base, ruff_bin)
-        f_bt = pool.submit(_run_ty, wt, ty_base_files, ty_bin, ty_python=ty_python, concurrent_runs=2)
-        head_ruff, head_ty, base_ruff, base_ty = f_hr.result(), f_ht.result(), f_br.result(), f_bt.result()
-    if full_ty_on_miss:
+        f_bt = pool.submit(
+            _run_pyrighter, wt, pyrighter_base_files, pyrighter_bin,
+            pyrighter_python=pyrighter_python, concurrent_runs=2)
+        head_ruff, head_pyrighter = f_hr.result(), f_ht.result()
+        base_ruff, base_pyrighter = f_br.result(), f_bt.result()
+    if full_pyrighter_on_miss:
         note = (
-            f"Comparison mode: full ty diff + sparse ruff fallback "
-            f"(baseline cache miss for {base_sha[:12]}; full-repo ty comparison catches cross-module regressions)."
+            f"Comparison mode: full pyrighter diff + sparse ruff fallback "
+            f"(baseline cache miss for {base_sha[:12]}; full-repo pyrighter comparison "
+            "catches cross-module regressions)."
         )
     else:
         note = (
             f"Comparison mode: sparse touched-files fallback "
             f"(baseline cache miss for {base_sha[:12]}; scoped to {len(head_py)} head / {len(base_py)} base "
-            f"changed Python files — totals are not repository-wide and cross-file diagnostics in untouched files are omitted)."
+            f"changed Python files — totals are not repository-wide and cross-file "
+            "diagnostics in untouched files are omitted)."
         )
-    return head_ruff, head_ty, base_ruff, base_ty, renames, line_map, base_sigs, head_sigs, note
+    return head_ruff, head_pyrighter, base_ruff, base_pyrighter, renames, line_map, base_sigs, head_sigs, note
 
 
 def _lint_diff_script(repo: Path) -> Path:
@@ -553,14 +591,21 @@ def _lint_diff_script(repo: Path) -> Path:
     return candidate if candidate.is_file() else Path(__file__).resolve().parents[1] / "lint_diff.py"
 
 
-def _effective_gate_options(
-    *, ty_gate: bool, fail_on_new_ty: bool, ignore_rules: list[str], exclude_prefixes: list[str]
-) -> tuple[bool, list[str], list[str]]:
-    if not ty_gate:
-        return fail_on_new_ty, list(ignore_rules), list(exclude_prefixes)
-    rules = list(dict.fromkeys([*DEFAULT_TY_IGNORE_RULES, *ignore_rules]))
-    prefixes = list(dict.fromkeys([*DEFAULT_TY_EXCLUDE_PREFIXES, *exclude_prefixes]))
-    return True, rules, prefixes
+class _GateOptions(NamedTuple):
+    fail: bool
+    ignore_rules: list[str]
+    exclude_prefixes: list[str]
+
+
+def _parse_gate_options(args: argparse.Namespace) -> _GateOptions:
+    """``--pyrighter-gate`` is the shared policy; without it only the explicit options apply."""
+    rules: list[str] = args.pyrighter_ignore_rule
+    prefixes: list[str] = args.pyrighter_exclude_prefix
+    if not args.pyrighter_gate:
+        return _GateOptions(bool(args.fail_on_new_pyrighter), rules, prefixes)
+    return _GateOptions(
+        True, list(dict.fromkeys([*DEFAULT_PYRIGHTER_IGNORE_RULES, *rules])),
+        list(dict.fromkeys([*DEFAULT_PYRIGHTER_EXCLUDE_PREFIXES, *prefixes])))
 
 
 def _write_and_run_diff(
@@ -568,9 +613,9 @@ def _write_and_run_diff(
     out_dir: Path,
     *,
     head_ruff: str,
-    head_ty: str,
+    head_pyrighter: str,
     base_ruff: str,
-    base_ty: str,
+    base_pyrighter: str,
     renames: dict[str, str],
     line_map: dict[str, list[list[int]]],
     base_sigs: dict[str, list[dict[str, object]]] | None = None,
@@ -578,7 +623,7 @@ def _write_and_run_diff(
     base_ref: str,
     head_ref: str,
     note: str = "",
-    fail_on_new_ty: bool = False,
+    fail_on_new_pyrighter: bool = False,
     ignore_rules: list[str] | tuple[str, ...] = (),
     exclude_prefixes: list[str] | tuple[str, ...] = (),
 ) -> tuple[int, Path, Path]:
@@ -590,16 +635,16 @@ def _write_and_run_diff(
     summary_path = out_dir / "summary.md"
 
     _atomic_write_text(head_dir / "ruff.json", head_ruff)
-    _atomic_write_text(head_dir / "ty.json", head_ty)
+    _atomic_write_text(head_dir / "pyrighter.json", head_pyrighter)
     _atomic_write_text(base_dir / "ruff.json", base_ruff)
-    _atomic_write_text(base_dir / "ty.json", base_ty)
+    _atomic_write_text(base_dir / "pyrighter.json", base_pyrighter)
     renames_path = out_dir / "renames.json"
     _atomic_write_text(renames_path, json.dumps(renames))
     line_map_path = out_dir / "line_map.json"
     _atomic_write_text(line_map_path, json.dumps(line_map))
     line_tokens_payload = {
-        "base": _slice_line_tokens(base_sigs or {}, _referenced_lines(base_ruff, base_ty, renames)),
-        "head": _slice_line_tokens(head_sigs or {}, _referenced_lines(head_ruff, head_ty)),
+        "base": _slice_line_tokens(base_sigs or {}, _referenced_lines(base_ruff, base_pyrighter, renames)),
+        "head": _slice_line_tokens(head_sigs or {}, _referenced_lines(head_ruff, head_pyrighter)),
     }
     line_tokens_path = out_dir / "line_tokens.json"
     _atomic_write_text(line_tokens_path, json.dumps(line_tokens_payload))
@@ -609,8 +654,8 @@ def _write_and_run_diff(
         str(_lint_diff_script(repo)),
         "--base-ruff", str(base_dir / "ruff.json"),
         "--head-ruff", str(head_dir / "ruff.json"),
-        "--base-ty", str(base_dir / "ty.json"),
-        "--head-ty", str(head_dir / "ty.json"),
+        "--base-pyrighter", str(base_dir / "pyrighter.json"),
+        "--head-pyrighter", str(head_dir / "pyrighter.json"),
         "--base-ref", base_ref,
         "--head-ref", head_ref,
         "--rename-map", str(renames_path),
@@ -620,12 +665,12 @@ def _write_and_run_diff(
     ]
     if note:
         diff_cmd.extend(["--note", note])
-    if fail_on_new_ty:
-        diff_cmd.append("--fail-on-new-ty")
+    if fail_on_new_pyrighter:
+        diff_cmd.append("--fail-on-new-pyrighter")
     for rule in ignore_rules:
-        diff_cmd.extend(["--ty-ignore-rule", rule])
+        diff_cmd.extend(["--pyrighter-ignore-rule", rule])
     for prefix in exclude_prefixes:
-        diff_cmd.extend(["--ty-exclude-prefix", prefix])
+        diff_cmd.extend(["--pyrighter-exclude-prefix", prefix])
     proc = subprocess.run(diff_cmd, cwd=repo, check=False, timeout=120)
     return proc.returncode, head_dir, base_dir
 
@@ -638,25 +683,21 @@ def cmd_diff(args: argparse.Namespace) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     summary_path = out_dir / "summary.md"
 
-    fail_ty, ignore_rules, exclude_prefixes = _effective_gate_options(
-        ty_gate=args.ty_gate,
-        fail_on_new_ty=args.fail_on_new_ty,
-        ignore_rules=args.ty_ignore_rule,
-        exclude_prefixes=args.ty_exclude_prefix,
-    )
+    fail_pyrighter, ignore_rules, exclude_prefixes = _parse_gate_options(args)
 
     try:
-        with _ty_analysis_python(args.ty_python) as ty_python:
-            head_ruff, head_ty, base_ruff, base_ty, renames, line_map, base_sigs, head_sigs, note = _collect_diff_reports(
+        with _pyrighter_analysis_python(args.pyrighter_python) as pyrighter_python:
+            (head_ruff, head_pyrighter, base_ruff, base_pyrighter, renames, line_map, base_sigs, head_sigs,
+             note) = _collect_diff_reports(
                 repo,
                 base_sha,
                 head_sha,
                 args.baseline_dir,
                 args.ruff_bin,
-                args.ty_bin,
-                ty_python=ty_python,
-                allow_cache=args.ty_python is None,
-                full_ty_on_miss=fail_ty,
+                args.pyrighter_bin,
+                pyrighter_python=pyrighter_python,
+                allow_cache=args.pyrighter_python is None,
+                full_pyrighter_on_miss=fail_pyrighter,
             )
     except RuntimeError as exc:
         _atomic_write_text(
@@ -671,9 +712,9 @@ def cmd_diff(args: argparse.Namespace) -> int:
         repo,
         out_dir,
         head_ruff=head_ruff,
-        head_ty=head_ty,
+        head_pyrighter=head_pyrighter,
         base_ruff=base_ruff,
-        base_ty=base_ty,
+        base_pyrighter=base_pyrighter,
         renames=renames,
         line_map=line_map,
         base_sigs=base_sigs,
@@ -681,69 +722,78 @@ def cmd_diff(args: argparse.Namespace) -> int:
         base_ref=args.base_ref,
         head_ref=args.head_ref,
         note=note,
-        fail_on_new_ty=fail_ty,
+        fail_on_new_pyrighter=fail_pyrighter,
         ignore_rules=ignore_rules,
         exclude_prefixes=exclude_prefixes,
     )
     print(note)
     print(f"HEAD ruff: {(head_dir / 'ruff.json').stat().st_size} bytes")
-    print(f"HEAD ty:   {(head_dir / 'ty.json').stat().st_size} bytes")
+    print(f"HEAD pyrighter:   {(head_dir / 'pyrighter.json').stat().st_size} bytes")
     print(f"base ruff: {(base_dir / 'ruff.json').stat().st_size} bytes")
-    print(f"base ty:   {(base_dir / 'ty.json').stat().st_size} bytes")
+    print(f"base pyrighter:   {(base_dir / 'pyrighter.json').stat().st_size} bytes")
     return rc
 
 
-def cmd_ty_gate(args: argparse.Namespace) -> int:
-    """Local blocking ty gate matching CI's ``--ty-gate`` policy (used by ``scripts/check``)."""
+def cmd_pyrighter_gate(args: argparse.Namespace) -> int:
+    """Local blocking pyrighter gate matching CI's ``--pyrighter-gate`` policy (used by ``scripts/check``)."""
     repo = args.repo.resolve()
     head_commit = gitio.commit_or_none(repo, args.head) if args.head else None
     base_tip = head_commit or "HEAD"
     base_sha = _resolve_sha(repo, args.base) if args.base else gitio.default_base(repo, base_tip)
     if head_commit is not None and head_commit == base_sha:
-        print(f"ty gate: 0 changes vs {base_sha[:12]} (ok)")
+        print(f"pyrighter gate: 0 changes vs {base_sha[:12]} (ok)")
         return 0
     _, _, renames, changes = _diff_python_changes(repo, base_sha, args.head)
-    # Run ty independently of Ruff's .py-only file list: .pyi stubs, .gitignore changes, and
-    # config edits all affect ty diagnostics, so skip only when nothing changed at all.
+    # Run pyrighter independently of Ruff's .py-only file list: .pyi stubs and
+    # config edits affect pyrighter diagnostics too, so skip only when nothing changed at all.
     if not changes:
-        print(f"ty gate: 0 files changed vs {base_sha[:12]} (ok)")
+        print(f"pyrighter gate: 0 files changed vs {base_sha[:12]} (ok)")
         return 0
     line_map, base_sigs, head_sigs = _build_diff_context(repo, base_sha, args.head, changes, renames)
     try:
-        ty_cmd: str | list[str] = args.ty_bin if args.ty_bin != "ty" else resolve_ty(repo)
-        with _ty_analysis_python(args.ty_python) as ty_python, _base_worktree(repo, base_sha) as wt:
+        pyrighter_cmd: str | list[str] = args.pyrighter_bin
+        if pyrighter_cmd == "pyrighter":
+            pyrighter_cmd = resolve_pyrighter(repo)
+        with (
+            _pyrighter_analysis_python(args.pyrighter_python) as pyrighter_python,
+            _pyrighter_base(repo, base_sha, pyrighter_cmd) as wt,
+        ):
             with ThreadPoolExecutor(max_workers=2) as pool:
-                f_head = pool.submit(_run_ty, repo, None, ty_cmd, ty_python=ty_python, concurrent_runs=2)
-                f_base = pool.submit(_run_ty, wt, None, ty_cmd, ty_python=ty_python, concurrent_runs=2)
-                head_ty, base_ty = f_head.result(), f_base.result()
+                f_head = pool.submit(
+                    _run_pyrighter, repo, None, pyrighter_cmd,
+                    pyrighter_python=pyrighter_python, concurrent_runs=2)
+                f_base = pool.submit(
+                    _run_pyrighter, wt, None, pyrighter_cmd,
+                    pyrighter_python=pyrighter_python, concurrent_runs=2)
+                head_pyrighter, base_pyrighter = f_head.result(), f_base.result()
     except RuntimeError as exc:
-        print(f"ty gate failed: {exc}", file=sys.stderr)
+        print(f"pyrighter gate failed: {exc}", file=sys.stderr)
         return 2
-    with tempfile.TemporaryDirectory(prefix="hermes-ty-gate-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="hermes-pyrighter-gate-") as tmp:
         rc, _, _ = _write_and_run_diff(
             repo,
             Path(tmp),
             head_ruff="[]",
-            head_ty=head_ty,
+            head_pyrighter=head_pyrighter,
             base_ruff="[]",
-            base_ty=base_ty,
+            base_pyrighter=base_pyrighter,
             renames=renames,
             line_map=line_map,
             base_sigs=base_sigs,
             head_sigs=head_sigs,
             base_ref=base_sha[:12],
             head_ref=args.head or "working-tree",
-            fail_on_new_ty=True,
-            ignore_rules=DEFAULT_TY_IGNORE_RULES,
-            exclude_prefixes=DEFAULT_TY_EXCLUDE_PREFIXES,
+            fail_on_new_pyrighter=True,
+            ignore_rules=DEFAULT_PYRIGHTER_IGNORE_RULES,
+            exclude_prefixes=DEFAULT_PYRIGHTER_EXCLUDE_PREFIXES,
         )
         if rc == 0:
             scope = (
-                "custom --ty-python env"
-                if args.ty_python
+                "custom --pyrighter-python env"
+                if args.pyrighter_python
                 else "first-party/stdlib only; third-party SDK imports not typechecked"
             )
-            print(f"ty gate: 0 new blocking type errors vs {base_sha[:12]} ({scope}) (ok)")
+            print(f"pyrighter gate: 0 new blocking type errors vs {base_sha[:12]} ({scope}) (ok)")
         return rc
 
 
@@ -751,25 +801,25 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=REPO)
     parser.add_argument("--ruff-bin", default="ruff")
-    parser.add_argument("--ty-bin", default="ty")
+    parser.add_argument("--pyrighter-bin", default="pyrighter")
     parser.add_argument(
-        "--ty-python", type=Path, default=None,
-        help="Explicit Python environment passed to ty --python for both base and head "
+        "--pyrighter-python", type=Path, default=None,
+        help="Explicit Python environment passed to pyrighter --python for both base and head "
              "(default: isolated empty stdlib+first-party environment)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_pin = sub.add_parser("ty-pin", help="print the pinned ty==<version> spec from pyproject.toml")
-    p_pin.set_defaults(func=cmd_ty_pin)
+    p_pin = sub.add_parser("pyrighter-pin", help="print the pinned pyrighter==<version> spec from pyproject.toml")
+    p_pin.set_defaults(func=cmd_pyrighter_pin)
 
     p_key = sub.add_parser("key", help="compute the cache key for a base commit")
     p_key.add_argument("--base-sha", required=True)
-    p_key.add_argument("--ty-version", default="")
+    p_key.add_argument("--pyrighter-version", default="")
     p_key.set_defaults(func=cmd_key)
 
-    p_gen = sub.add_parser("generate", help="generate full-repo ruff + ty baseline JSON")
+    p_gen = sub.add_parser("generate", help="generate full-repo ruff + pyrighter baseline JSON")
     p_gen.add_argument("--out-dir", type=Path, required=True)
-    p_gen.add_argument("--ty-version", default="")
+    p_gen.add_argument("--pyrighter-version", default="")
     p_gen.set_defaults(func=cmd_generate)
 
     p_diff = sub.add_parser("diff", help="diff HEAD against cached baseline or base worktree")
@@ -778,16 +828,18 @@ def main(argv: list[str] | None = None) -> int:
     p_diff.add_argument("--head-ref", default="HEAD")
     p_diff.add_argument("--baseline-dir", type=Path, default=None)
     p_diff.add_argument("--out-dir", type=Path, required=True)
-    p_diff.add_argument("--ty-gate", action="store_true", help="enable blocking ty gate with shared repo defaults")
-    p_diff.add_argument("--fail-on-new-ty", action="store_true")
-    p_diff.add_argument("--ty-ignore-rule", action="append", default=[])
-    p_diff.add_argument("--ty-exclude-prefix", action="append", default=[])
+    p_diff.add_argument("--pyrighter-gate", action="store_true",
+                        help="enable blocking pyrighter gate with shared repo defaults")
+    p_diff.add_argument("--fail-on-new-pyrighter", action="store_true")
+    p_diff.add_argument("--pyrighter-ignore-rule", action="append", default=[])
+    p_diff.add_argument("--pyrighter-exclude-prefix", action="append", default=[])
     p_diff.set_defaults(func=cmd_diff)
 
-    p_gate = sub.add_parser("ty-gate", help="run the blocking ty new-error gate locally (used by scripts/check)")
+    p_gate = sub.add_parser("pyrighter-gate",
+                            help="run the blocking pyrighter new-error gate locally (used by scripts/check)")
     p_gate.add_argument("--base", default=None)
     p_gate.add_argument("--head", default=None)
-    p_gate.set_defaults(func=cmd_ty_gate)
+    p_gate.set_defaults(func=cmd_pyrighter_gate)
 
     args = parser.parse_args(argv)
     return args.func(args)

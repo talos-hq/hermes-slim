@@ -210,9 +210,9 @@ def build_diff_context(
     return line_map, base_sigs, head_sigs
 
 
-def referenced_lines(ruff_raw: str, ty_raw: str, renames: dict[str, str] | None = None) -> dict[str, set[int]]:
+def referenced_lines(ruff_raw: str, pyrighter_raw: str, renames: dict[str, str] | None = None) -> dict[str, set[int]]:
     refs: dict[str, set[int]] = {}
-    for raw, kind in ((ruff_raw, "ruff"), (ty_raw, "ty")):
+    for raw, kind in ((ruff_raw, "ruff"), (pyrighter_raw, "pyrighter")):
         if not raw or raw == "[]":
             continue
         try:

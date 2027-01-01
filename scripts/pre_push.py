@@ -65,7 +65,7 @@ _FOOTGUN_ROOTS = (
     "acp_adapter",
 )
 # Blocking checks in scripts/check that the fast pre-push path covers (scoped or trigger-gated).
-# Any check in scripts/check outside this set (e.g. `ty`) is reported via `not run: ...`.
+# Any check in scripts/check outside this set (e.g. `pyrighter`) is reported via `not run: ...`.
 _COVERED_CHECK_NAMES = frozenset(
     {
         "footguns",
@@ -455,11 +455,11 @@ def _omitted_checks(repo: Path, changed: list[str], scheduled_guards: set[str] |
     ran = scheduled_guards or set()
     has_py = any(p.endswith(".py") for p in changed)
     omitted: list[str] = []
-    # `ty` (PR lint.yml / scripts/check ty gate) is intentionally kept out of the <3s fast path.
-    if has_py and "ty" not in ran:
-        omitted.append("ty")
+    # `pyrighter` (PR lint.yml / scripts/check pyrighter gate) is intentionally kept out of the <3s fast path.
+    if has_py and "pyrighter" not in ran:
+        omitted.append("pyrighter")
     for name in _scripts_check_names(repo):
-        if name == "ty" and not has_py:
+        if name == "pyrighter" and not has_py:
             continue
         if name not in _COVERED_CHECK_NAMES and name not in ran and name not in omitted:
             omitted.append(name)

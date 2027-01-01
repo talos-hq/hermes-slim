@@ -1,11 +1,11 @@
-"""`./lint`: unified fork-owned lint (`soldr lint` Rust + `pyrighter v0.4.0` + `ruff` Python) with `zccache fp`.
+"""`./lint`: unified fork-owned lint (`soldr lint` Rust + `pyrighter v0.8.0` + `ruff` Python) with `zccache fp`.
 
-    ./lint                  run Rust (slim/unpack) + pyrighter v0.4.0 + ruff (slim/) with zccache fp cache
+    ./lint                  run Rust (slim/unpack) + pyrighter v0.8.0 + ruff (slim/) with zccache fp cache
     ./lint --no-cache       ignore zccache fp cache and run every check
     ./lint --fix            allow auto-formatting / auto-fixes (skips fp cache write)
     ./lint --rust-only      run only `soldr lint rust` on slim/unpack (includes declared pyrighter check)
-    ./lint --python-only    run only `ruff check` + `pyrighter v0.4.0` on slim/
-    ./lint --pyrighter-only run only `pyrighter v0.4.0` on slim/ (used by soldr lint check)
+    ./lint --python-only    run only `ruff check` + `pyrighter v0.8.0` on slim/
+    ./lint --pyrighter-only run only `pyrighter v0.8.0` on slim/ (used by soldr lint check)
 
 Exit codes: 0 clean (or fp cache hit), 1 lint failure, 2 usage/missing tool.
 """
@@ -24,7 +24,7 @@ from typing import Callable, Sequence
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CACHE = Path(".cache/soldr-lint-fp.json")
 PYRIGHTER_WHEEL_URL = (
-    "https://github.com/forge-ci/pyrighter/releases/download/v0.4.0/pyrighter-0.4.0-py3-none-any.whl"
+    "https://github.com/forge-ci/pyrighter/releases/download/v0.8.0/pyrighter-0.8.0-py3-none-any.whl"
 )
 PYRIGHTER_PROJECT = Path("slim/pyproject.toml")
 PYRIGHTER_BASELINE = Path("slim/.pyrighter/baseline.json")
@@ -84,7 +84,7 @@ def pyrighter_cmd(
 
 
 def _ensure_pip_pyrighter(root: Path) -> list[str] | None:
-    target = root / ".cache" / "pyrighter-0.4.0"
+    target = root / ".cache" / "pyrighter-0.8.0"
     exe = target / "bin" / ("pyrighter.exe" if sys.platform == "win32" else "pyrighter")
     if not exe.is_file():
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -156,7 +156,7 @@ def run_lint(
         if cmd is None and which is shutil.which:
             cmd = _ensure_pip_pyrighter(root)
         if cmd is None:
-            print("./lint: pyrighter v0.4.0 not available (install uv or pyrighter)", file=sys.stderr)
+            print("./lint: pyrighter v0.8.0 not available (install uv or pyrighter)", file=sys.stderr)
             return 2
         return runner(cmd, root / "slim")
 
@@ -201,7 +201,7 @@ def run_lint(
             if pr_cmd is None and which is shutil.which:
                 pr_cmd = _ensure_pip_pyrighter(root)
             if pr_cmd is None:
-                print("./lint: pyrighter v0.4.0 not available (install uv or pyrighter)", file=sys.stderr)
+                print("./lint: pyrighter v0.8.0 not available (install uv or pyrighter)", file=sys.stderr)
                 rc = 2
             else:
                 rc = runner(pr_cmd, root / "slim")
@@ -221,7 +221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--fix", action="store_true", help="apply safe auto-fixes (rustfmt + ruff --fix)")
     ap.add_argument("--rust-only", action="store_true", help="run only Rust lint (slim/unpack)")
     ap.add_argument("--python-only", action="store_true", help="run only Python lint (slim/)")
-    ap.add_argument("--pyrighter-only", action="store_true", help="run only pyrighter v0.4.0 on slim/")
+    ap.add_argument("--pyrighter-only", action="store_true", help="run only pyrighter v0.8.0 on slim/")
     ap.add_argument("--cache-file", type=Path, default=None, help="override zccache fp cache file path")
     ns = ap.parse_args(argv)
     if sum(bool(x) for x in (ns.rust_only, ns.python_only, ns.pyrighter_only)) > 1:

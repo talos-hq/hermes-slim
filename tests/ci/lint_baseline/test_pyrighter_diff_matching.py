@@ -6,13 +6,11 @@ from scripts.ci import lint_baseline
 from tests.ci.lint_baseline.helpers import _git, _init_repo, _make_fake_tools
 
 
-def test_location_aware_diff_prevents_masking_and_annotates_new_line(tmp_path, monkeypatch, capfd):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_location_aware_diff_prevents_masking_and_annotates_new_line(tmp_path, real_pyrighter, monkeypatch, capfd):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
-    # 3a: Fixing one invalid-assignment and adding an unrelated identical one elsewhere must fail.
+    # 3a: Fixing one reportAssignmentType and adding an unrelated identical one elsewhere must fail.
     repo, _ = _init_repo(tmp_path / "swap")
     (repo / "pkg/mod.py").write_text(
         "def first() -> int:\n"
@@ -39,9 +37,9 @@ def test_location_aware_diff_prevents_masking_and_annotates_new_line(tmp_path, m
     _git(repo, "commit", "-q", "-am", "fix first(), add identical error in second()")
     out_swap = tmp_path / "out-swap"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_swap), "--ty-gate",
+        "--out-dir", str(out_swap), "--pyrighter-gate",
     ]) == 1
     assert "pkg/mod.py:6:" in (out_swap / "summary.md").read_text(encoding="utf-8-sig")
 
@@ -74,12 +72,12 @@ def test_location_aware_diff_prevents_masking_and_annotates_new_line(tmp_path, m
     out_above = tmp_path / "out-above"
     capfd.readouterr()
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base2, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_above), "--ty-gate",
+        "--out-dir", str(out_above), "--pyrighter-gate",
     ]) == 1
     captured = capfd.readouterr()
-    assert "::error file=pkg/mod.py,line=2,title=ty (invalid-assignment)::" in captured.out
+    assert "::error file=pkg/mod.py,line=2,title=pyrighter (reportAssignmentType)::" in captured.out
     assert "::error file=pkg/mod.py,line=6," not in captured.out
     summary_above = (out_above / "summary.md").read_text(encoding="utf-8-sig")
     assert "pkg/mod.py:2:" in summary_above
@@ -94,16 +92,14 @@ def test_location_aware_diff_prevents_masking_and_annotates_new_line(tmp_path, m
     (repo3 / "pkg/mod.py").write_text("BAD: int = 'x'  # pre-existing explanation\n", encoding="utf-8")
     _git(repo3, "commit", "-q", "-am", "comment-only edit on error line")
     assert lint_baseline.main([
-        "--repo", str(repo3), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo3), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base3, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(tmp_path / "out-comment"), "--ty-gate",
+        "--out-dir", str(tmp_path / "out-comment"), "--pyrighter-gate",
     ]) == 0
 
 
-def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catching_new_errors(tmp_path):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catching_new_errors(tmp_path, real_pyrighter):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     # (a) Editing a line that already holds an error (`x = lambda _t: False` -> `x = (lambda _t: False)`).
@@ -119,7 +115,7 @@ def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catchin
 
     baseline_dir = tmp_path / "edit-baseline"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline_dir),
     ]) == 0
 
@@ -132,12 +128,12 @@ def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catchin
     _git(repo, "commit", "-q", "-am", "parenthesize existing error line")
     for label, bdir in (("warm", baseline_dir), ("cold", tmp_path / "edit-nocache")):
         assert lint_baseline.main([
-            "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base_sha, "--baseline-dir", str(bdir),
-            "--out-dir", str(tmp_path / f"out-edit-{label}"), "--ty-gate",
+            "--out-dir", str(tmp_path / f"out-edit-{label}"), "--pyrighter-gate",
         ]) == 0, label
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 0
 
     # (b) Splitting an error line into two lines stays grandfathered in the same hunk.
@@ -166,9 +162,9 @@ def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catchin
     )
     _git(repo2, "commit", "-q", "-am", "split error call across multiple lines")
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base2, "--baseline-dir", str(tmp_path / "split-nocache"),
-        "--out-dir", str(tmp_path / "out-split"), "--ty-gate",
+        "--out-dir", str(tmp_path / "out-split"), "--pyrighter-gate",
     ]) == 0
 
     # (c) Fixing an older error in one hunk still catches a brand-new error in another hunk.
@@ -186,17 +182,15 @@ def test_hunk_aware_diff_grandfathers_edited_and_split_error_lines_while_catchin
     _git(repo2, "commit", "-q", "-am", "fix old error and introduce new error elsewhere")
     out_new = tmp_path / "out-split-new"
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base2, "--baseline-dir", str(tmp_path / "split-nocache"),
-        "--out-dir", str(out_new), "--ty-gate",
+        "--out-dir", str(out_new), "--pyrighter-gate",
     ]) == 1
     assert "pkg/mod.py:8:" in (out_new / "summary.md").read_text(encoding="utf-8-sig")
 
 
-def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extractions(tmp_path):
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extractions(tmp_path, real_pyrighter):
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     # (a) Moving a 3-line function with a pre-existing error below a 40-line function within a file.
@@ -215,12 +209,12 @@ def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extract
     (repo / "pkg/mod.py").write_text(f"{big_fn}\n\n{small_fn}", encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "move small fn below large fn")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "intra-nocache"),
-        "--out-dir", str(tmp_path / "out-intra"), "--ty-gate",
+        "--out-dir", str(tmp_path / "out-intra"), "--pyrighter-gate",
     ]) == 0
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 0
 
     # (b) Extracting a function with a pre-existing error into a new `<stem>/<topic>.py` module
@@ -241,7 +235,7 @@ def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extract
 
     baseline2 = tmp_path / "extract-baseline"
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "generate", "--out-dir", str(baseline2),
     ]) == 0
 
@@ -259,12 +253,12 @@ def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extract
 
     for label, bdir in (("warm", baseline2), ("cold", tmp_path / "extract-nocache")):
         assert lint_baseline.main([
-            "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+            "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
             "diff", "--base-sha", base2, "--baseline-dir", str(bdir),
-            "--out-dir", str(tmp_path / f"out-extract-{label}"), "--ty-gate",
+            "--out-dir", str(tmp_path / f"out-extract-{label}"), "--pyrighter-gate",
         ]) == 0, label
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ty-bin", ty_bin, "ty-gate", "--base", base2, "--head", "HEAD",
+        "--repo", str(repo2), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base2, "--head", "HEAD",
     ]) == 0
 
     (repo2 / "pkg/monolith_pkg/topic.py").write_text(
@@ -277,18 +271,16 @@ def test_token_move_second_pass_grandfathers_intra_file_moves_and_module_extract
     _git(repo2, "commit", "-q", "-am", "add new error inside extracted module")
     out_extract_reg = tmp_path / "out-extract-reg"
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base2, "--baseline-dir", str(baseline2),
-        "--out-dir", str(out_extract_reg), "--ty-gate",
+        "--out-dir", str(out_extract_reg), "--pyrighter-gate",
     ]) == 1
     assert "pkg/monolith_pkg/topic.py:3:" in (out_extract_reg / "summary.md").read_text(encoding="utf-8-sig")
 
 
-def test_hunk_statement_matching_catches_adjacent_assignment_error_swap(tmp_path):
+def test_hunk_statement_matching_catches_adjacent_assignment_error_swap(tmp_path, real_pyrighter):
     """Fixing one assignment and breaking an adjacent one in the same hunk must still fail."""
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     repo, _ = _init_repo(tmp_path / "adj-swap")
@@ -312,21 +304,19 @@ def test_hunk_statement_matching_catches_adjacent_assignment_error_swap(tmp_path
     _git(repo, "commit", "-q", "-am", "fix a and break adjacent b in the same hunk")
     out_swap = tmp_path / "out-adj-swap"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_swap), "--ty-gate",
+        "--out-dir", str(out_swap), "--pyrighter-gate",
     ]) == 1
     assert "pkg/mod.py:3:" in (out_swap / "summary.md").read_text(encoding="utf-8-sig")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 1
 
 
-def test_move_pairing_does_not_cancel_unrelated_return_annotation_swaps(tmp_path):
+def test_move_pairing_does_not_cancel_unrelated_return_annotation_swaps(tmp_path, real_pyrighter):
     """Identical unmoved `return 'x'` lines across two edited functions must not cancel out."""
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     repo, _ = _init_repo(tmp_path / "ret-swap")
@@ -342,21 +332,19 @@ def test_move_pairing_does_not_cancel_unrelated_return_annotation_swaps(tmp_path
 
     out_ret = tmp_path / "out-ret-swap"
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "no-cache"),
-        "--out-dir", str(out_ret), "--ty-gate",
+        "--out-dir", str(out_ret), "--pyrighter-gate",
     ]) == 1
     assert "pkg/two.py:2:" in (out_ret / "summary.md").read_text(encoding="utf-8-sig")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 1
 
 
-def test_formatting_literal_return_and_isolated_statement_extraction_stay_grandfathered(tmp_path):
+def test_formatting_literal_return_and_isolated_statement_extraction_stay_grandfathered(tmp_path, real_pyrighter):
     """Parenthesizing `return ""` and extracting a single statement into an empty file stay green."""
-    from ty import find_ty_bin
-
-    ty_bin = find_ty_bin()
+    pyrighter_bin = real_pyrighter
     ruff_bin, _ = _make_fake_tools(tmp_path)
 
     # (a) Formatting-only edit on a statement with only keywords/empty-string literal.
@@ -368,12 +356,12 @@ def test_formatting_literal_return_and_isolated_statement_extraction_stay_grandf
     (repo / "pkg/mod.py").write_text('def f() -> int:\n    return ("")\n', encoding="utf-8")
     _git(repo, "commit", "-q", "-am", "parenthesize empty-string return")
     assert lint_baseline.main([
-        "--repo", str(repo), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base_sha, "--baseline-dir", str(tmp_path / "fmt-nocache"),
-        "--out-dir", str(tmp_path / "out-fmt"), "--ty-gate",
+        "--out-dir", str(tmp_path / "out-fmt"), "--pyrighter-gate",
     ]) == 0
     assert lint_baseline.main([
-        "--repo", str(repo), "--ty-bin", ty_bin, "ty-gate", "--base", base_sha, "--head", "HEAD",
+        "--repo", str(repo), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base_sha, "--head", "HEAD",
     ]) == 0
 
     # (b) Extracting an isolated module-level statement alone into a new file (no neighbors).
@@ -389,10 +377,10 @@ def test_formatting_literal_return_and_isolated_statement_extraction_stay_grandf
     _git(repo2, "add", "--all")
     _git(repo2, "commit", "-q", "-m", "extract isolated BAD assignment into new module")
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--ty-bin", ty_bin,
+        "--repo", str(repo2), "--ruff-bin", ruff_bin, "--pyrighter-bin", pyrighter_bin,
         "diff", "--base-sha", base2, "--baseline-dir", str(tmp_path / "iso-nocache"),
-        "--out-dir", str(tmp_path / "out-iso"), "--ty-gate",
+        "--out-dir", str(tmp_path / "out-iso"), "--pyrighter-gate",
     ]) == 0
     assert lint_baseline.main([
-        "--repo", str(repo2), "--ty-bin", ty_bin, "ty-gate", "--base", base2, "--head", "HEAD",
+        "--repo", str(repo2), "--pyrighter-bin", pyrighter_bin, "pyrighter-gate", "--base", base2, "--head", "HEAD",
     ]) == 0
