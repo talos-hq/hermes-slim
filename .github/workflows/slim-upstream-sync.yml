@@ -18,6 +18,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: read
 
 jobs:
   sync:
@@ -80,3 +81,15 @@ jobs:
             gh api "repos/$REPO/issues/$issue/comments" -F "body=@$report" --silent
             echo "Commented on #$issue"
           fi
+      # A schedule that never fired cannot report itself; check from this one.
+      - if: ${{ !cancelled() }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: slim/ci
+      - name: Report nightlies that never ran
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash slim/ci/nightly_alert.sh stale slim-macos-installer.yml slim-install-audit.yml slim-bundle.yml
