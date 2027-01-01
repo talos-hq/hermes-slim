@@ -86,6 +86,8 @@ jobs:
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: slim
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: bundle-*
@@ -264,9 +266,18 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh workflow run slim-bundle.yml --ref main -f nightly=true
 
+  # Upstream payload and Windows SDK lanes, kept off pull requests.
+  pm-bundle:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/pm-bundle.yml
+
+  windows-bundle-sdk:
+    if: github.event_name == 'schedule'
+    uses: ./.github/workflows/windows-bundle-sdk.yml
+
   nightly-alert:
     if: ${{ always() && github.event_name == 'schedule' }}
-    needs: [nightly-bundle, bundle, pkg, notarize, verify]
+    needs: [nightly-bundle, bundle, pkg, notarize, verify, pm-bundle, windows-bundle-sdk]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
