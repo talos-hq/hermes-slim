@@ -352,3 +352,6 @@ apps/desktop/.dist-build*
 .shared-brain-ab/
 .clud/loop
 LOOP_DONE.md
+
+# Local linter state (slim/lint.py, scripts/ci/lint_baseline.py)
+/.cache/

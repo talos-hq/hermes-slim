@@ -98,7 +98,7 @@ class LintFingerprintTests(unittest.TestCase):
         self.assertEqual(fp_calls, [])
         self.assertEqual(len(ran), 2)
 
-    def test_pyrighter_only_invokes_pinned_v040_wheel(self):
+    def test_pyrighter_only_invokes_the_pinned_wheel(self):
         ran: list[tuple[tuple[str, ...], Path]] = []
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

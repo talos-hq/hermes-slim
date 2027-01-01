@@ -586,7 +586,6 @@ dev = [
   "mcp==2.3.0",
   "httpx2==2.15.1",
   "starlette==1.9.0",
-  "ty==1.1.0",
   "ruff==0.15.22",
   "setuptools==84.1.0",
 ] # starlette: CVE-2026-48710; setuptools: 84.1.0 (GHSA-xmj3-9gf7-h52w; torch >=2.13 requires setuptools 83+)
@@ -714,11 +713,10 @@ override-dependencies = [
 # (#135589). Exact pins follow the same 3-day rule. The permanent exemption is CA
 # trust stores: a release that revokes or distrusts a compromised CA must reach
 # the lock the day it ships, because holding it back keeps the bad root trusted.
-# `ty` is temporarily bounded to a fixed UTC cutoff right after Astral's stable
-# 1.1.0 upload (2026-12-03T11:10:26Z), so no newer `ty` release can bypass the
-# 3-day quarantine; remove once 1.1.0 clears the 3-day window (after 2026-12-06).
+# `pyrighter` is our own release (forge-ci/pyrighter), pinned exactly below; uvx reads
+# this table too, so without the exemption the gate could not start a fresh pin.
 exclude-newer = "3 days"
-exclude-newer-package = { certifi = false, ty = "2026-12-03T12:00:00Z" }
+exclude-newer-package = { certifi = false, pyrighter = false }
 
 [tool.setuptools]
 # Root single-file modules are derived by setup.py at build time from the
@@ -814,9 +812,21 @@ markers = [
 # integration tests take way too long to run in the normal CI environments
 addopts = "-m 'not integration and not live'"
 
-[tool.ty.environment]
-python-version = "3.13"
+# Blocking new-error gate: `python scripts/check --only pyrighter` (scripts/ci/lint_baseline.py).
+# The checker's exact version. Not a dev dependency: pyrighter needs protobuf 7, and the shared lock
+# would then move protobuf for the Google, Modal and ONNX extras too. The gate runs it through uvx.
+[tool.hermes-lint]
+pyrighter = "0.8.0"
 
-[tool.ty.rules]
-unknown-argument = "warn"
-redundant-cast = "ignore"
+# slim/ has its own settings (slim/pyproject.toml); tests/ may use loosely typed doubles.
+[tool.pyrighter]
+typeCheckingMode = "standard"
+pythonVersion = "3.13"
+include = ["."]
+exclude = ["**/node_modules", "**/__pycache__", "**/.venv", "**/.git", ".cache", ".hermes", "tests", "slim"]
+strictListInference = true
+strictDictionaryInference = true
+strictSetInference = true
+# The gate's analysis environment holds no third-party packages.
+reportMissingImports = false
+reportMissingModuleSource = false

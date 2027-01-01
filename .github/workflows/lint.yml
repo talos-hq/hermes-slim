@@ -1,4 +1,4 @@
-name: Lint (ruff + ty)
+name: Lint (ruff + pyrighter)
 
 # One job, four checks. They used to be four jobs on the same runner, each repeating the same
 # checkout + setup-pm (+ pinned ruff) for 10-60s of work. Each check keeps its own gate and runs
@@ -7,8 +7,8 @@ name: Lint (ruff + ty)
 #      setup-pm interpreter, before the pinned-tool install below re-points `python`.
 #   2. Blocking ``ruff check --config ruff.toml .`` (`python`) — enforces the rules selected in ``ruff.toml``.
 #   3. Blocking code-health ratchet (``scripts/code_health``) for Python and TypeScript (PRs).
-#   4. Blocking ty new-error gate + ruff/ty diff summary vs the target branch (PRs, `python`).
-#      Fails on new production ty errors while grandfathering pre-existing diagnostics; warnings,
+#   4. Blocking pyrighter new-error gate + ruff/pyrighter diff summary vs the target branch (PRs, `python`).
+#      Fails on new production pyrighter errors while grandfathering pre-existing diagnostics; warnings,
 #      `import-not-found` (ci-tools has no project deps) and `tests/` remain advisory in the summary.
 # ``just check`` (``python scripts/check``) runs every blocking check here locally with the same
 # pinned tools; each guard step below runs one of them by name, from the one list in scripts/check.
@@ -91,15 +91,15 @@ jobs:
         timeout-minutes: 3
         run: python scripts/ci/check_public_surface.py --base HEAD^1 --head HEAD
 
-      # ── Pinned ruff (+ ty for PR diffs and main baseline generation) ──────────────────────
+      # ── Pinned ruff (+ pyrighter for PR diffs and main baseline generation) ──────────────────────
 
-      # Exports the ci-tools environment as `python` / `ruff` / `ty` for every later step.
-      - name: Install pinned ruff${{ inputs.python && (inputs.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && ' + ty' || '' }}
+      # Exports the ci-tools environment as `python` / `ruff` / `pyrighter` for every later step.
+      - name: Install pinned ruff${{ inputs.python && (inputs.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && ' + pyrighter' || '' }}
         id: tools
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         uses: ./.github/actions/retry
         with:
-          command: python -m scripts.ci.python_packages "$(python -m scripts.code_health --print-pins)" ${{ inputs.python && (inputs.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '"$(python scripts/ci/lint_baseline.py ty-pin)"' || '' }}
+          command: python -m scripts.ci.python_packages "$(python -m scripts.code_health --print-pins)" ${{ inputs.python && (inputs.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && '"$(python scripts/ci/lint_baseline.py pyrighter-pin)"' || '' }}
 
       # ── Blocking ruff (python lane) ────────────────────────────────────────────────────────
 
@@ -145,7 +145,7 @@ jobs:
           path: ${{ runner.temp }}/lint-baseline
           key: ${{ steps.main-baseline-key.outputs.key }}
 
-      # ── Blocking ty new-error gate + ruff/ty diff (pull requests, python lane) ────────────
+      # ── Blocking pyrighter new-error gate + ruff/pyrighter diff (pull requests, python lane) ────────────
 
       - name: Determine base ref and baseline cache key
         id: base
@@ -166,13 +166,13 @@ jobs:
           key: ${{ steps.base.outputs.key }}
 
       # Reports live under $RUNNER_TEMP, not the checkout: the clean-worktree step at the end of
-      # the job fails on untracked files. Both CI and local `scripts/check --only ty` pin the same
+      # the job fails on untracked files. Both CI and local `scripts/check --only pyrighter` pin the same
       # isolated stdlib + first-party analysis environment (`--python` empty venv, no third-party
       # site-packages), so `import-not-found` stays advisory and results cannot drift across local
       # `.venv`s or base/head trees; `tests/` stays advisory so test doubles do not block PRs.
       # On cache hit, diffs full HEAD against cached main JSON with zero base scan; on cache miss,
-      # scans full base and head trees for ty while keeping ruff scoped to changed `.py` files.
-      - name: Run ruff + ty diff gate
+      # scans full base and head trees for pyrighter while keeping ruff scoped to changed `.py` files.
+      - name: Run ruff + pyrighter diff gate
         if: ${{ !cancelled() && steps.base.outcome == 'success' }}
         env:
           HEAD_REF: ${{ github.head_ref || github.ref_name }}
@@ -185,7 +185,7 @@ jobs:
             --head-ref "$HEAD_REF" \
             --baseline-dir "$RUNNER_TEMP/lint-baseline" \
             --out-dir "$R" \
-            --ty-gate
+            --pyrighter-gate
           rc=$?
           set -e
           if [ -f "$R/summary.md" ]; then

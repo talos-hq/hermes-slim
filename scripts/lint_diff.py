@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Diff ruff + ty diagnostic reports between two git refs.
+"""Diff ruff + pyrighter diagnostic reports between two git refs.
 
 Produces a Markdown summary suitable for `$GITHUB_STEP_SUMMARY` and for PR
 comments. When ``--line-map`` is supplied, matches each base diagnostic to its
@@ -10,10 +10,10 @@ same file.
 Usage:
     lint_diff.py \\
         --base-ruff base/ruff.json --head-ruff head/ruff.json \\
-        --base-ty   base/ty.json   --head-ty   head/ty.json \\
+        --base-pyrighter   base/pyrighter.json   --head-pyrighter   head/pyrighter.json \\
         [--base-ref origin/main] [--head-ref HEAD]
 
-Any of the four --{base,head}-{ruff,ty} files may be missing or empty; in that
+Any of the four --{base,head}-{ruff,pyrighter} files may be missing or empty; in that
 case the tool treats it as "0 diagnostics" (e.g. if base/main doesn't have the
 config yet, or a tool crashed).
 """
@@ -27,7 +27,7 @@ import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 
 _NON_BLOCKING_SEVERITIES = frozenset({"minor", "info"})
 _MAX_ANNOTATIONS = 50
@@ -218,15 +218,15 @@ def _normalize_ruff(entries: list[dict]) -> list[dict]:
     return out
 
 
-def _normalize_ty(entries: list[dict]) -> list[dict]:
-    """ty gitlab JSON: {check_name, severity, location.path, location.positions.begin.line, description}."""
+def _normalize_pyrighter(entries: list[dict]) -> list[dict]:
+    """Entries from lint_baseline.py: {check_name, severity, location.path, location.positions.begin.line, description}."""
     out: list[dict] = []
     for e in entries:
         loc = e.get("location") or {}
         begin = (loc.get("positions") or {}).get("begin") or {}
         out.append(
             {
-                "tool": "ty",
+                "tool": "pyrighter",
                 "rule": e.get("check_name", "unknown"),
                 "path": str(loc.get("path", "")).replace("\\", "/"),
                 "line": begin.get("line", 0),
@@ -451,7 +451,7 @@ def _is_excluded_path(path: str, prefixes: tuple[str, ...]) -> bool:
     return False
 
 
-def _is_blocking_ty(
+def _is_blocking_pyrighter(
     entry: dict,
     ignore_rules: frozenset[str],
     exclude_prefixes: tuple[str, ...],
@@ -477,20 +477,20 @@ def _escape_gha_data(value: str) -> str:
     return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def _emit_blocking_ty_errors(blocking: list[dict]) -> None:
+def _emit_blocking_pyrighter_errors(blocking: list[dict]) -> None:
     gha = os.environ.get("GITHUB_ACTIONS") == "true"
     for idx, e in enumerate(blocking):
         line = int(e.get("line") or 1)
         print(f"{e['path']}:{line}: [{e['rule']}] {e['message']}", file=sys.stderr)
         if gha and idx < _MAX_ANNOTATIONS:
             prop_file = _escape_gha_prop(e["path"])
-            prop_title = _escape_gha_prop(f"ty ({e['rule']})")
+            prop_title = _escape_gha_prop(f"pyrighter ({e['rule']})")
             data = _escape_gha_data(e["message"])
             print(f"::error file={prop_file},line={line},title={prop_title}::{data}")
     print(
-        f"ty gate failed: {len(blocking)} new blocking type error(s) in first-party/stdlib typing "
+        f"pyrighter gate failed: {len(blocking)} new blocking type error(s) in first-party/stdlib typing "
         "(isolated analysis env does not typecheck third-party SDK imports). "
-        "Fix them or suppress a verified false positive with `# ty: ignore[<rule>]`.",
+        "Fix them or suppress a verified false positive with `# pyright: ignore[<rule>]`.",
         file=sys.stderr,
     )
 
@@ -558,12 +558,29 @@ def _tool_report(
     return "\n".join(lines), new
 
 
-def main(argv: list[str] | None = None) -> int:
+class _Options(NamedTuple):
+    base_ruff: Path
+    head_ruff: Path
+    base_pyrighter: Path
+    head_pyrighter: Path
+    base_ref: str
+    head_ref: str
+    note: str
+    rename_map: Path | None
+    line_map: Path | None
+    line_tokens: Path | None
+    fail_on_new_pyrighter: bool
+    ignore_rules: frozenset[str]
+    exclude_prefixes: tuple[str, ...]
+    output: Path | None
+
+
+def _parse_options(argv: list[str] | None) -> _Options:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base-ruff", type=Path, required=True)
     ap.add_argument("--head-ruff", type=Path, required=True)
-    ap.add_argument("--base-ty", type=Path, required=True)
-    ap.add_argument("--head-ty", type=Path, required=True)
+    ap.add_argument("--base-pyrighter", type=Path, required=True)
+    ap.add_argument("--head-pyrighter", type=Path, required=True)
     ap.add_argument("--base-ref", default="base")
     ap.add_argument("--head-ref", default="HEAD")
     ap.add_argument("--note", default="", help="Optional mode note included in the summary")
@@ -580,83 +597,92 @@ def main(argv: list[str] | None = None) -> int:
         help="Optional JSON with normalized source line tokens for cross-hunk/cross-file move pairing",
     )
     ap.add_argument(
-        "--fail-on-new-ty", action="store_true",
-        help="Exit 1 when new blocking ty errors are introduced compared to base",
+        "--fail-on-new-pyrighter", action="store_true",
+        help="Exit 1 when new blocking pyrighter errors are introduced compared to base",
     )
     ap.add_argument(
-        "--ty-ignore-rule", action="append", default=[],
-        help="ty rule name kept advisory under --fail-on-new-ty (repeatable)",
+        "--pyrighter-ignore-rule", action="append", default=[],
+        help="pyrighter rule name kept advisory under --fail-on-new-pyrighter (repeatable)",
     )
     ap.add_argument(
-        "--ty-exclude-prefix", action="append", default=[],
-        help="POSIX path prefix kept advisory under --fail-on-new-ty (repeatable)",
+        "--pyrighter-exclude-prefix", action="append", default=[],
+        help="POSIX path prefix kept advisory under --fail-on-new-pyrighter (repeatable)",
     )
     ap.add_argument(
         "--output", type=Path, help="Write summary to this file instead of stdout"
     )
     args = ap.parse_args(argv)
+    prefixes = tuple(p.replace("\\", "/").strip("/") for p in args.pyrighter_exclude_prefix if p.strip("/"))
+    return _Options(
+        args.base_ruff, args.head_ruff, args.base_pyrighter, args.head_pyrighter, args.base_ref, args.head_ref,
+        args.note, args.rename_map, args.line_map, args.line_tokens, bool(args.fail_on_new_pyrighter),
+        frozenset(args.pyrighter_ignore_rule), prefixes, args.output)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_options(argv)
 
     renames = _load_rename_map(args.rename_map)
     line_map = _load_line_map(args.line_map)
     base_tokens, head_tokens = _load_line_tokens(args.line_tokens)
     base_ruff = _apply_renames(_normalize_ruff(_load_json(args.base_ruff)), renames)
     head_ruff = _normalize_ruff(_load_json(args.head_ruff))
-    raw_base_ty = _normalize_ty(_load_json(args.base_ty))
-    base_ty = _apply_renames(raw_base_ty, renames)
-    head_ty = _normalize_ty(_load_json(args.head_ty))
+    raw_base_pyrighter = _normalize_pyrighter(_load_json(args.base_pyrighter))
+    base_pyrighter = _apply_renames(raw_base_pyrighter, renames)
+    head_pyrighter = _normalize_pyrighter(_load_json(args.head_pyrighter))
 
     base_ruff_avail = args.base_ruff.exists() and args.base_ruff.stat().st_size > 0
-    base_ty_avail = args.base_ty.exists() and args.base_ty.stat().st_size > 0
+    base_pyrighter_avail = args.base_pyrighter.exists() and args.base_pyrighter.stat().st_size > 0
 
     ruff_md, _ = _tool_report(
         "ruff", base_ruff, head_ruff, base_ruff_avail,
         line_map=line_map, base_tokens=base_tokens, head_tokens=head_tokens,
     )
-    ty_md, _ = _tool_report(
-        "ty (type checker)", base_ty, head_ty, base_ty_avail,
+    pyrighter_md, _ = _tool_report(
+        "pyrighter (type checker)", base_pyrighter, head_pyrighter, base_pyrighter_avail,
         line_map=line_map, base_tokens=base_tokens, head_tokens=head_tokens,
     )
 
-    ignore_rules = frozenset(args.ty_ignore_rule)
-    exclude_prefixes = tuple(p.replace("\\", "/").strip("/") for p in args.ty_exclude_prefix if p.strip("/"))
-    if args.fail_on_new_ty:
+    ignore_rules, exclude_prefixes = args.ignore_rules, args.exclude_prefixes
+    if args.fail_on_new_pyrighter:
         # Filter both sides BEFORE subtracting, classifying base diagnostics by their original
         # path before rename mappings so warnings or tests/ diagnostics can never grandfather
         # blocking production errors.
         blocking_base = _apply_renames(
-            [e for e in raw_base_ty if _is_blocking_ty(e, ignore_rules, exclude_prefixes)],
+            [e for e in raw_base_pyrighter if _is_blocking_pyrighter(e, ignore_rules, exclude_prefixes)],
             renames,
         )
-        blocking_head = [e for e in head_ty if _is_blocking_ty(e, ignore_rules, exclude_prefixes)]
-        blocking_ty, _, _ = _diff(
+        blocking_head = [e for e in head_pyrighter if _is_blocking_pyrighter(e, ignore_rules, exclude_prefixes)]
+        blocking_pyrighter, _, _ = _diff(
             blocking_base, blocking_head,
             line_map=line_map, base_tokens=base_tokens, head_tokens=head_tokens,
         )
     else:
-        blocking_ty = []
+        blocking_pyrighter = []
 
     buf: list[str] = [f"# 🔎 Lint report: `{args.head_ref}` vs `{args.base_ref}`\n"]
     if args.note:
         buf.append(f"_{args.note}_\n")
-    if args.fail_on_new_ty and not base_ty_avail:
-        buf.append("_ty gate unavailable: base ty report missing or empty._\n")
-    elif blocking_ty:
-        buf.append(_section("❌ Blocking ty regressions", blocking_ty, limit=50))
+    if args.fail_on_new_pyrighter and not base_pyrighter_avail:
+        buf.append("_pyrighter gate unavailable: base pyrighter report missing or empty._\n")
+    elif blocking_pyrighter:
+        buf.append(_section("❌ Blocking pyrighter regressions", blocking_pyrighter, limit=50))
     buf.append(ruff_md)
-    buf.append(ty_md)
-    if args.fail_on_new_ty:
-        if not base_ty_avail:
-            buf.append("_ty gate failed closed because the base ty report was unavailable._\n")
-        elif blocking_ty:
+    buf.append(pyrighter_md)
+    if args.fail_on_new_pyrighter:
+        if not base_pyrighter_avail:
+            buf.append("_pyrighter gate failed closed because the base pyrighter report was unavailable._\n")
+        elif blocking_pyrighter:
             buf.append(
-                f"_ty gate failed: {len(blocking_ty)} new blocking type error(s) in first-party/stdlib typing "
-                "(isolated analysis env does not typecheck third-party SDK imports). "
-                "Fix them or suppress a verified false positive with `# ty: ignore[<rule>]`._\n"
+                f"_pyrighter gate failed: {len(blocking_pyrighter)} new blocking type error(s) in first-party/stdlib "
+                "typing (isolated analysis env does not typecheck third-party SDK imports). "
+                "Fix them or suppress a verified false positive with `# pyright: ignore[<rule>]`._\n"
             )
         else:
             buf.append(
-                "_ty gate passed: 0 new blocking type errors in first-party/stdlib typing "
-                "(pre-existing errors grandfathered; isolated analysis env does not typecheck third-party SDK imports)._\n"
+                "_pyrighter gate passed: 0 new blocking type errors in first-party/stdlib typing "
+                "(pre-existing errors grandfathered; isolated analysis env does not typecheck third-party SDK "
+                "imports)._\n"
             )
     else:
         buf.append("_Diagnostics are surfaced as warnings — this check never fails the build._\n")
@@ -667,12 +693,12 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print(summary)
 
-    if args.fail_on_new_ty:
-        if not base_ty_avail:
-            print("ty gate failed closed: base ty report unavailable", file=sys.stderr)
+    if args.fail_on_new_pyrighter:
+        if not base_pyrighter_avail:
+            print("pyrighter gate failed closed: base pyrighter report unavailable", file=sys.stderr)
             return 2
-        if blocking_ty:
-            _emit_blocking_ty_errors(blocking_ty)
+        if blocking_pyrighter:
+            _emit_blocking_pyrighter_errors(blocking_pyrighter)
             return 1
     return 0
 
