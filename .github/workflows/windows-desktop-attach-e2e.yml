@@ -7,13 +7,10 @@ name: Windows Desktop attach E2E
 # SID-checked named-pipe ticket mint through the runtime helper), first on the
 # dev tree, then on the electron-builder `--dir` build of the same commit.
 #
-# Dispatch-only plus pushes to wine2e-desktop/** (no other workflow listens
-# there), for iteration without the rest of CI.
+# hermes-slim: dispatch only. No push starts a Windows job.
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['wine2e-desktop/**']
 
 permissions:
   contents: read
