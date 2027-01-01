@@ -1,14 +1,13 @@
 name: slim-bundle
 
 # Build the hermes-slim bundle, then install and smoke-test it the way a client
-# would (slim/smoke_test.py). Pull requests and pushes to main build linux-x64
-# only; every target builds natively in the nightly run (dispatched with
+# would (slim/smoke_test.py). Pull requests build linux-x64 only; a merge to
+# main starts nothing; every target builds natively in the nightly run (dispatched with
 # `nightly` by slim-macos-installer.yml's schedule) and on v* tags, which
 # publish the bundles as a GitHub release.
 
 on:
   push:
-    branches: [main]
     tags: ["v*"]
   pull_request:
     branches: [main]

@@ -30,6 +30,20 @@ for workflow in slim-macos-installer slim-install-audit; do
   fi
 done
 
+# No push of these starts a Windows or macOS job, and only pm-bundle (Linux legs)
+# may run on a pull request.
+on_block() { sed -n '/^on:/,/^permissions:/p' "$root/.github/workflows/$1.yml"; }
+for workflow in windows-desktop-attach-e2e windows-install-update-e2e windows-bundle-sdk pm-bundle; do
+  ! on_block "$workflow" | grep -q '^  push' || fail "$workflow runs on push"
+  [ "$workflow" = pm-bundle ] || ! on_block "$workflow" | grep -q '^  pull_request' || fail "$workflow runs on PRs"
+done
+pr_matrix=$(grep -A1 "fromJSON(github.event_name == 'pull_request'" "$root/.github/workflows/pm-bundle.yml" | sed -n "2s/.*&& '\(.*\)'.*/\1/p")
+[ "$(jq -r '[.[].label] | join(",")' <<<"$pr_matrix")" = linux-x64,linux-arm64 ] \
+  || fail "pm-bundle stages macOS or Windows on PRs"
+
+! sed -n '/^on:/,/^permissions:/p' "$root/.github/workflows/slim-bundle.yml" | grep -A1 '^  push:' \
+  | grep -q 'branches' || fail "slim-bundle runs on a branch push"
+
 # Fake gh: `gh api <path> [--jq F]` serves $FIXTURES/<key>.json; issue writes are logged.
 cat > "$tmp/gh" <<'GH'
 #!/usr/bin/env bash
