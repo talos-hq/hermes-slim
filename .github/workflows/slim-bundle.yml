@@ -1029,6 +1029,10 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/wheels"
           gh release download latest -R hermes-slim/wheels -D "$RUNNER_TEMP/wheels" --pattern '*.whl' || echo "no extra wheels"
+      - name: Set up soldr (cross-compiles the macOS desktop helpers)
+        uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
+        env:
+          SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           pattern: hermes-slim-darwin-arm64

@@ -247,6 +247,17 @@ def main() -> int:
             check=True,
         )
 
+    step("OpenSSL loads its legacy provider without a warning")
+    _env.run_with_env(
+        [
+            str(py), "-W", "error", "-c",
+            "import ssl; from cryptography.hazmat.bindings._rust import openssl; "
+            "assert openssl._legacy_provider_loaded; print(openssl.openssl_version_text())",
+        ],
+        proc_env,
+        check=True,
+    )
+
     step("computer use: bundled cua-driver")
     computer_use_smoke(bundle, py, proc_env)
 

@@ -72,6 +72,18 @@ class TestEmitsOnRealProblems:
 
 
 
+class TestAppleStub:
+    @pytest.mark.platforms("macos")
+    def test_never_launches_python3_stub_without_developer_tools(self, monkeypatch, tmp_path):
+        """Launching it opens the "install developer tools" dialog on a clean Mac (#367)."""
+        monkeypatch.setenv("PATH", "/usr/bin")
+        monkeypatch.setenv("DEVELOPER_DIR", str(tmp_path))
+        launched = []
+        monkeypatch.setattr(env_probe, "_run", lambda cmd, **_kw: launched.append(cmd) or (0, "3.9.6", ""))
+        assert "python3=missing" in env_probe.get_environment_probe_line()
+        assert launched == []
+
+
 class TestSkipsRemoteBackends:
     """Remote backends have their own probe; this one must stay out."""
 

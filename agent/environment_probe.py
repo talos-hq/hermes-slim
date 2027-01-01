@@ -14,6 +14,7 @@ import threading
 from typing import Optional
 
 from hermes_cli._subprocess_compat import windows_hide_flags
+from hermes_platform.resolver.git import is_usable_python3_executable
 
 logger = logging.getLogger(__name__)
 
@@ -79,8 +80,11 @@ def _run(cmd: list[str], timeout: float = 3.0) -> tuple[int, str, str]:
 
 
 def _py_out(binary: str, *args: str) -> Optional[str]:
-    """stdout of ``<binary> *args`` when the binary is on PATH and exits 0, else None."""
-    if not shutil.which(binary):
+    """stdout of ``<binary> *args`` when the binary is on PATH and exits 0, else None.
+
+    Without the Command Line Tools, macOS's ``/usr/bin/python3`` is a stub whose launch opens
+    the "install developer tools" dialog; the gateway probes at boot, so it counts as missing (#367)."""
+    if not is_usable_python3_executable(shutil.which(binary)):
         return None
     rc, out, _err = _run([binary, *args])
     return out if rc == 0 else None

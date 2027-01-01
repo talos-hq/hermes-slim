@@ -339,6 +339,18 @@ def test_gui_close_preview_flag_forwards_to_packaged_exe(tmp_path, monkeypatch):
         assert launched == [[str(packaged_exe), "--close-preview"]]
 
 
+@pytest.mark.parametrize("release,supported", [("10.15.7", False), ("12.7.6", False), ("13.4", False), ("13.5", True), ("26", True)])
+def test_desktop_explains_a_macos_too_old_to_build_it(capsys, release, supported):
+    if supported:
+        main_desktop._refuse_macos_below_desktop_floor(release)
+        assert capsys.readouterr().out == ""
+        return
+    with pytest.raises(SystemExit) as exit_info:
+        main_desktop._refuse_macos_below_desktop_floor(release)
+    assert exit_info.value.code == 1
+    assert f"needs macOS 13.5 or newer; this Mac has macOS {release}" in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("exists,platform", [(True, "darwin"), (False, "darwin"), (True, "linux")])
 def test_launch_installed_macos_desktop_app_gates_on_bundle_and_platform(tmp_path, monkeypatch, exists, platform):
     monkeypatch.setattr(main_desktop.sys, "platform", platform)

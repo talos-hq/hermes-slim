@@ -98,7 +98,33 @@ and uses it in their place:
 Intel Macs compile it from source, which needs Rust and OpenSSL headers.
 hermes-slim/wheels builds it once in CI against a static OpenSSL 3.5 LTS with
 `MACOSX_DEPLOYMENT_TARGET=11.0`. Everything else in our closure has cp314
-wheels for all four targets.
+wheels for all four targets. That OpenSSL is configured with `no-module`, so its
+legacy provider is linked in; as a loadable module it would be searched for in the
+CI runner's build prefix and every import would warn (#367).
+
+### macOS without developer tools
+A customer's Mac has no Xcode or Command Line Tools, and `/usr/bin/{git,python3,xcrun,...}`
+are then stubs whose launch opens Apple's install dialog. Nothing Hermes runs by
+itself may launch one (#367):
+- The desktop build's two Objective-C helpers ship compiled in
+  `app/apps/desktop/electron/native/prebuilt/` (`stage_desktop_helpers`); the build
+  on the Mac copies them instead of calling `xcrun clang`.
+- git and python3 lookups go through `hermes_platform/resolver/git.py`, which
+  treats a stub without developer tools behind it as missing.
+- `slim/macos/clean_mac_smoke.sh` hides the developer tools on CI's Intel Mac,
+  installs, starts the login service, and builds, opens and reopens Desktop while
+  tracing every exec. It fails if any stub is launched.
+
+### Oldest macOS
+| Part | Needs | Set by |
+|---|---|---|
+| `hermes`, gateway, setup | macOS 11 | cryptography wheel, unpacker |
+| Desktop build, dashboard, TUI | macOS 13.5 | PM's Node 26 |
+| Packaged Desktop app | macOS 13.0 | Electron 44 |
+
+`install.sh` and the `.pkg` refuse older Macs before replacing an install, and
+`install.sh` and `hermes desktop` say so between 11 and 13.5. `slim/macos_floor.py`
+reads every shipped Mach-O and fails the bundle build if a pin raises these.
 
 ## Setup flow (`slim/setup` — `hermes-slim-setup`)
 Interactive TUI by default; every field has a CLI flag/env var so CI runs fully

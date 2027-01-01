@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { SidebarProvider } from '@/components/ui/sidebar'
-import { $interfaceMode, type InterfaceMode } from '@/store/interface-mode'
+import { type InterfaceMode, setInterfaceMode } from '@/store/interface-mode'
 
 import { ChatSidebar } from './index'
 
@@ -35,11 +35,11 @@ const renderSidebar = () =>
 describe('ChatSidebar Scheduled jobs row', () => {
   afterEach(() => {
     cleanup()
-    $interfaceMode.set('advanced')
+    setInterfaceMode('advanced')
   })
 
   it.each<InterfaceMode>(['simple', 'advanced'])('is in the nav in %s mode', mode => {
-    $interfaceMode.set(mode)
+    setInterfaceMode(mode)
     renderSidebar()
 
     expect(screen.getByRole('button', { name: 'Scheduled jobs' })).toBeTruthy()

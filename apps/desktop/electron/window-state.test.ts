@@ -136,16 +136,16 @@ test('computeWindowOptions caps to the display workArea on HiDPI / sub-minimum d
   // 1920x1080 @ 200% OS scale -> ~960x500 logical DIP workArea; height must not exceed 500
   const hidpi200 = [{ workArea: { x: 0, y: 0, width: 960, height: 500 } }]
   const saved = sanitizeWindowState({ x: 0, y: 0, width: 1400, height: 900 })
-  assert.deepEqual(computeWindowOptions(saved, hidpi200), { width: 960, height: 500, x: 0, y: 0 })
+  assert.deepEqual(computeWindowOptions(saved!, hidpi200), { width: 960, height: 500, x: 0, y: 0 })
 
   // 1366x768 @ 125% OS scale -> ~1093x574 logical DIP workArea
   const hidpi125 = [{ workArea: { x: 0, y: 0, width: 1093, height: 574 } }]
-  assert.deepEqual(computeWindowOptions(saved, hidpi125), { width: 1093, height: 574, x: 0, y: 0 })
+  assert.deepEqual(computeWindowOptions(saved!, hidpi125), { width: 1093, height: 574, x: 0, y: 0 })
 
   // Very compact display smaller than nominal MIN_WIDTH x MIN_HEIGHT still stays within workArea
   const tiny = [{ workArea: { x: 0, y: 0, width: 360, height: 480 } }]
   const huge = sanitizeWindowState({ width: 2000, height: 1500 })
-  assert.deepEqual(computeWindowOptions(huge, tiny), { width: 360, height: 480 })
+  assert.deepEqual(computeWindowOptions(huge!, tiny), { width: 360, height: 480 })
 })
 
 test('computeWindowOptions does not clamp when displays are unknown', () => {

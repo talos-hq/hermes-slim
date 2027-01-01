@@ -21,6 +21,7 @@ from hermes_platform.resolver.git import (
     inspect_git,
     is_git_command,
     is_usable_git_executable,
+    is_usable_python3_executable,
     resolve_usable_git,
 )
 
@@ -91,6 +92,23 @@ def test_macos_clt_stub_without_clt_is_rejected(tmp_path):
         developer_dir_probe=lambda _env: "",
         cache=cache,
     ) is None
+
+
+@pytest.mark.platforms("posix")
+def test_macos_python3_stub_is_usable_only_with_developer_tools(tmp_path):
+    stub = _make_exe(tmp_path / "usr_bin" / "python3")
+    developer = tmp_path / "developer"
+    _make_exe(developer / "usr" / "bin" / "python3")
+
+    def usable(executable: Path, developer_dir: str) -> bool:
+        return is_usable_python3_executable(
+            executable, {}, platform="darwin", apple_stub_path=str(stub),
+            developer_dir_probe=lambda _env: developer_dir, cache=_CltGitCache(),
+        )
+
+    assert not usable(stub, "")
+    assert usable(stub, str(developer))
+    assert usable(_make_exe(tmp_path / "homebrew" / "python3"), "")
 
 
 @pytest.mark.platforms("posix")

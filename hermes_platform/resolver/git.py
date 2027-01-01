@@ -1,8 +1,9 @@
-"""Usable-git resolution that refuses macOS's uninstalled ``/usr/bin/git`` CLT stub.
+"""Usable-git (and python3) resolution that refuses macOS's uninstalled ``/usr/bin`` CLT stubs.
 
 On macOS without Xcode Command Line Tools, ``/usr/bin/git`` exists and is executable, but
 spawning it pops Apple's modal "The git command requires the command line developer tools"
 dialog. Custom/Homebrew/Nix/PM git binaries live elsewhere and remain usable without CLT.
+``/usr/bin/python3`` is the same kind of stub (:func:`is_usable_python3_executable`).
 
 Deciding that runs ``/usr/bin/xcode-select -p``, the one spawn ``hermes_platform/AGENTS.md``
 allows a lookup.
@@ -23,6 +24,7 @@ from hermes_platform.resolver.core import ABSENT, LookupContext, locate_command
 GitStatus = Literal["usable", "missing", "clt_stub"]
 
 APPLE_GIT_STUB = "/usr/bin/git"
+APPLE_PYTHON3_STUB = "/usr/bin/python3"
 _XCODE_SELECT_PATH = "/usr/bin/xcode-select"
 _XCODE_SELECT_TIMEOUT_S = 2.0
 _NEGATIVE_CACHE_TTL_S = 5.0
@@ -89,11 +91,13 @@ class _CltGitCache:
 
 
 _CLT_CACHE = _CltGitCache()
+_CLT_PYTHON3_CACHE = _CltGitCache()
 
 
 def clear_git_usability_cache() -> None:
-    """Clear the process-wide macOS CLT git usability cache."""
+    """Clear the process-wide macOS CLT git and python3 usability caches."""
     _CLT_CACHE.clear()
+    _CLT_PYTHON3_CACHE.clear()
 
 
 def _env_lookup(env: Mapping[str, str], name: str, *, case_insensitive: bool) -> tuple[bool, str | None]:
@@ -143,13 +147,13 @@ def _effective_developer_dir(env: Mapping[str, str] | None) -> str:
     return (source.get("DEVELOPER_DIR") or "").strip()
 
 
-def _has_developer_git(dev_dir: str) -> bool:
+def _has_developer_tool(dev_dir: str, tool: str) -> bool:
     if not dev_dir:
         return False
     # A leftover empty developer dir after a macOS upgrade is not usable (mirrors scripts/install.sh).
     # xcode-select(1): DEVELOPER_DIR may also name the Xcode app, whose shims use Contents/Developer.
     for root in (dev_dir, os.path.join(dev_dir, "Contents", "Developer")):
-        candidate = os.path.join(root, "usr", "bin", "git")
+        candidate = os.path.join(root, "usr", "bin", tool)
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return True
     return False
@@ -207,6 +211,33 @@ def is_git_command(
     return False
 
 
+def _stub_is_usable(
+    executable: str | os.PathLike[str] | None,
+    env: Mapping[str, str] | None,
+    *,
+    tool: str,
+    stub_path: str,
+    cached: bool,
+    platform: str | None,
+    developer_dir_probe: Callable[[Mapping[str, str] | None], str] | None,
+    cache: _CltGitCache,
+    now_fn: Callable[[], float],
+) -> bool:
+    """False only when *executable* is the Apple stub at *stub_path* and no developer dir ships *tool*."""
+    if not executable:
+        return False
+    eff_platform = sys.platform if platform is None else platform
+    if eff_platform != "darwin":
+        return True
+    if os.path.realpath(os.fspath(executable)) != os.path.realpath(stub_path):
+        return True
+    dev_dir = _effective_developer_dir(env)
+    if dev_dir:
+        return _has_developer_tool(dev_dir, tool)
+    probe = developer_dir_probe or _probe_xcode_select_developer_dir
+    return cache.check(lambda: _has_developer_tool(probe(env), tool), cached=cached, now_fn=now_fn)
+
+
 def is_usable_git_executable(
     executable: str | os.PathLike[str] | None,
     env: Mapping[str, str] | None = None,
@@ -219,19 +250,28 @@ def is_usable_git_executable(
     now_fn: Callable[[], float] = time.monotonic,
 ) -> bool:
     """Return True unless *executable* is macOS's uninstalled ``/usr/bin/git`` CLT stub."""
-    if not executable:
-        return False
-    eff_platform = sys.platform if platform is None else platform
-    if eff_platform != "darwin":
-        return True
-    if os.path.realpath(os.fspath(executable)) != os.path.realpath(apple_stub_path):
-        return True
-    dev_dir = _effective_developer_dir(env)
-    if dev_dir:
-        return _has_developer_git(dev_dir)
-    probe = developer_dir_probe or _probe_xcode_select_developer_dir
-    active_cache = _CLT_CACHE if cache is None else cache
-    return active_cache.check(lambda: _has_developer_git(probe(env)), cached=cached, now_fn=now_fn)
+    return _stub_is_usable(
+        executable, env, tool="git", stub_path=apple_stub_path, cached=cached, platform=platform,
+        developer_dir_probe=developer_dir_probe, cache=_CLT_CACHE if cache is None else cache, now_fn=now_fn,
+    )
+
+
+def is_usable_python3_executable(
+    executable: str | os.PathLike[str] | None,
+    env: Mapping[str, str] | None = None,
+    *,
+    cached: bool = True,
+    platform: str | None = None,
+    apple_stub_path: str = APPLE_PYTHON3_STUB,
+    developer_dir_probe: Callable[[Mapping[str, str] | None], str] | None = None,
+    cache: _CltGitCache | None = None,
+    now_fn: Callable[[], float] = time.monotonic,
+) -> bool:
+    """Return True unless *executable* is macOS's uninstalled ``/usr/bin/python3`` CLT stub."""
+    return _stub_is_usable(
+        executable, env, tool="python3", stub_path=apple_stub_path, cached=cached, platform=platform,
+        developer_dir_probe=developer_dir_probe, cache=_CLT_PYTHON3_CACHE if cache is None else cache, now_fn=now_fn,
+    )
 
 
 def inspect_git(

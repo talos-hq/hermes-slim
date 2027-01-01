@@ -20,7 +20,11 @@ on:
     paths:
       - slim/macos/**
       - slim/install.sh
+      - slim/build_bundle.py
       - slim/build_zstd.sh
+      - apps/desktop/electron/native/*.m
+      - apps/desktop/scripts/build-*-monitor.mjs
+      - apps/desktop/scripts/macos-sysroot.mjs
       - slim/tests/**
       - .github/workflows/slim-macos-installer.yml
 
@@ -79,6 +83,11 @@ jobs:
             dist/*.tar.zst*
             dist/zstd-*
           retention-days: 3
+      # Last: it hides Xcode. A customer's Mac has no developer tools (#367).
+      - name: Install, start and open Desktop on a Mac without developer tools
+        if: matrix.target == 'darwin-x64'
+        timeout-minutes: 30
+        run: bash slim/macos/clean_mac_smoke.sh dist/hermes-slim-*-darwin-x64.tar.zst
 
   pkg:
     needs: bundle
