@@ -28,6 +28,12 @@ PYRIGHTER_WHEEL_URL = (
 )
 PYRIGHTER_PROJECT = Path("slim/pyproject.toml")
 PYRIGHTER_BASELINE = Path("slim/.pyrighter/baseline.json")
+# `pip install --target` writes a console script that cannot import from the
+# target directory, so the fallback puts it on sys.path itself.
+PYRIGHTER_FROM_TARGET = (
+    "import sys; sys.path.insert(0, sys.argv.pop(1)); "
+    "from pyrighter.pyright import main; sys.exit(main())"
+)
 FP_INCLUDES = (
     "slim/**/*.py",
     "slim/pyproject.toml",
@@ -97,7 +103,10 @@ def _ensure_pip_pyrighter(root: Path) -> list[str] | None:
         if install.returncode != 0 or not exe.is_file():
             return None
     return [
-        str(exe),
+        sys.executable,
+        "-c",
+        PYRIGHTER_FROM_TARGET,
+        str(target),
         "-p",
         str(root / PYRIGHTER_PROJECT),
         "--baselinefile",
