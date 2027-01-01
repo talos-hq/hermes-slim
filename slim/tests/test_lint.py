@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -117,6 +118,22 @@ class LintFingerprintTests(unittest.TestCase):
         self.assertIn("pyrighter", cmd)
         self.assertIn("--baselinefile", cmd)
         self.assertIn("--threads", cmd)
+
+    def test_pip_fallback_command_imports_from_its_target_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / ".cache" / "pyrighter-0.4.0"
+            exe = target / "bin" / ("pyrighter.exe" if sys.platform == "win32" else "pyrighter")
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            package = target / "pyrighter"
+            package.mkdir()
+            (package / "__init__.py").touch()
+            (package / "pyright.py").write_text("import sys\ndef main():\n    print(sys.argv[1])\n    return 0\n")
+            cmd = lint._ensure_pip_pyrighter(Path(tmp))
+            assert cmd is not None
+            out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False, timeout=60)
+
+        self.assertEqual((out.returncode, out.stdout.strip()), (0, "-p"), out.stderr)
 
     def test_python_only_runs_ruff_and_pyrighter(self):
         ran: list[tuple[tuple[str, ...], Path]] = []

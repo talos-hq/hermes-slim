@@ -44,6 +44,11 @@ pr_matrix=$(grep -A1 "fromJSON(github.event_name == 'pull_request'" "$root/.gith
 ! sed -n '/^on:/,/^permissions:/p' "$root/.github/workflows/slim-bundle.yml" | grep -A1 '^  push:' \
   | grep -q 'branches' || fail "slim-bundle runs on a branch push"
 
+# bundle runs beside unit on a PR, so release itself must wait for unit.
+job_needs() { sed -n "/^  $1:\$/,/^    needs:/p" "$root/.github/workflows/slim-bundle.yml" | tail -n 1; }
+[[ "$(job_needs release)" == *unit* ]] || fail "release does not need unit"
+[[ "$(job_needs bundle)" != *unit* ]] || fail "bundle waits for unit"
+
 # Fake gh: `gh api <path> [--jq F]` serves $FIXTURES/<key>.json; issue writes are logged.
 cat > "$tmp/gh" <<'GH'
 #!/usr/bin/env bash

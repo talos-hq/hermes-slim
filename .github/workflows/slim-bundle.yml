@@ -666,8 +666,10 @@ jobs:
           path: dist/zstd-*
           retention-days: 3
 
+  # Does not wait for `unit`: the two run side by side, so a pull request pays
+  # for the longer one, not for both. `release` needs both.
   bundle:
-    needs: [unit, legs, zstd-helpers]
+    needs: [legs, zstd-helpers]
     strategy:
       fail-fast: false
       matrix:
@@ -1040,11 +1042,17 @@ jobs:
             archive="$smoke/$(basename "$archive")"
           fi
           ${{ steps.py.outputs.bin }} slim/smoke_test.py "$archive" --record-imports "$RUNNER_TEMP/imports-${{ matrix.target }}.txt"
+      # Nothing in a pull request run reads the archive: it was smoke-tested
+      # from dist/ above. Release, parity-gate and nightly runs upload it; for a
+      # PR build, dispatch this workflow on the branch. dist/ is compressed
+      # already, so zipping it again only costs time.
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
           name: hermes-slim-${{ matrix.target }}
           path: dist/
           retention-days: 3
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: imports-${{ matrix.target }}
@@ -1190,7 +1198,7 @@ jobs:
 
   release:
     if: fromJSON(needs.legs.outputs.plan).run_release
-    needs: [legs, bundle]
+    needs: [legs, unit, bundle]
     runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted || '"ubuntu-latest"') }}
     permissions:
       contents: write
