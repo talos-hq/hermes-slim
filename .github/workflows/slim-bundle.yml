@@ -652,14 +652,29 @@ jobs:
             slim/build_zstd.sh
             slim/binary_headers.py
           sparse-checkout-cone-mode: false
+      # The helpers depend only on these two files, so a pull request that leaves
+      # them alone reuses the last build. Every other run builds from source.
+      - uses: actions/cache/restore@v4
+        id: cached
+        if: github.event_name == 'pull_request'
+        with:
+          path: dist/zstd-*
+          key: zstd-helpers-${{ hashFiles('slim/build_zstd.sh', 'slim/binary_headers.py') }}
       - name: Set up soldr
+        if: steps.cached.outputs.cache-hit != 'true'
         uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
         env:
           SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - name: Cross-build all 5 standalone zstd helpers
+        if: steps.cached.outputs.cache-hit != 'true'
         run: |
           sh slim/build_zstd.sh dist all
           ls -la dist
+      - uses: actions/cache/save@v4
+        if: steps.cached.outputs.cache-hit != 'true'
+        with:
+          path: dist/zstd-*
+          key: zstd-helpers-${{ hashFiles('slim/build_zstd.sh', 'slim/binary_headers.py') }}
       - uses: actions/upload-artifact@v4
         with:
           name: zstd-helpers
