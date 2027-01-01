@@ -119,7 +119,7 @@ def _run_fresh_recovery_process(
     # The child inherits this environ's values but not their provenance: without it, a sibling's restart
     # env keeps every name only a secret source (or a since-removed .env line) supplied (#135792).
     from hermes_cli.env_loader import env_provenance
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "input": json.dumps({
             "profiles": profiles, "supervisors": candidates,
             "serve_units": {"recover": recover_serve, "skip": _qualified_serve_skips(skip_units)},
@@ -158,7 +158,7 @@ def _parse_serve_units(raw_serve, *, recover_serve: bool) -> dict[str, list]:
 
 def _recover_gateway_restart_after_abort(
     plan, *, gateway_mode: bool, skip_profiles: set[str] | None = None,
-    skip_units: set[str] | None = None) -> dict[str, list]:
+    skip_units: set[str] | None = None) -> dict[str, Any]:
     """Retry supervised gateway restarts from a clean Python process. Only inventory-classified
     supervisor-owned profiles.
 
@@ -181,7 +181,7 @@ def _recover_gateway_restart_after_abort(
     if not profiles and not recover_serve:
         return _result([], [], [], [])
 
-    def _all_failed() -> dict[str, list]:
+    def _all_failed() -> dict[str, Any]:
         return _result(profiles, [], [], profiles)
 
     result = _run_fresh_recovery_process(

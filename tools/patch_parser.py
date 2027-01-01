@@ -421,7 +421,7 @@ def apply_v4a_operations(operations: list[PatchOperation], file_ops: Any) -> Pat
         try:
             ok, payload, lsp, lint, write, op_notes = handler(op, file_ops)
         except Exception as e:
-            ok, payload = None, str(e)
+            ok, payload, lsp, lint, write, op_notes = None, str(e), None, None, None, []  # the op is skipped below
         if not ok:
             prefix = f"Failed to {verb}" if ok is False else "Error processing"
             errors.append(f"{prefix} {op.file_path}: {payload}")

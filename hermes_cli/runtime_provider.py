@@ -977,7 +977,7 @@ class _OAuthRuntimeSpec:
     """Env/auth-store OAuth providers resolved by a single credential call."""
 
     resolve: Callable[[], dict[str, Any]]
-    api_mode: Any  # str, or callable(model) -> str
+    api_mode: str | Callable[[str], str]
     default_source: str
     expiry_key: str
     failure_msg: str

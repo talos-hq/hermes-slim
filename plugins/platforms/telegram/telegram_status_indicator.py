@@ -100,9 +100,10 @@ async def set_status_indicator(adapter: TelegramAdapter, online: bool) -> None:
             return
         # Re-read before Offline too: a BotFather edit made while connected is saved, not overwritten.
         if online or getattr(adapter, "_status_capture_saved", False):
-            adapter._status_capture_saved = False
+            marked: Any = adapter  # _status_capture_saved is a runtime attribute; TelegramAdapter does not declare it
+            marked._status_capture_saved = False
             await _capture_original(adapter, bot)
-            adapter._status_capture_saved = True
+            marked._status_capture_saved = True
     except Exception as e:  # health: allow BLE001 -- best-effort profile text; never blocks connect/disconnect
         logger.debug("[%s] Bot short description capture/restore failed: %s", adapter.name,
                      _redact_telegram_error_text(e), exc_info=True)

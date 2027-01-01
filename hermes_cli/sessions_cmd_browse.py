@@ -263,6 +263,7 @@ def _session_browse_picker(sessions: list, store=None) -> Optional[str]:
     _annotate_session_statuses(sessions, store)
 
     def _delete_session(session_id: str) -> bool:
+        assert store is not None  # the browser is given this only when a store was passed
         try:
             from hermes_cli.sessions_cmd import get_hermes_home
             sessions_dir = get_hermes_home() / "sessions"

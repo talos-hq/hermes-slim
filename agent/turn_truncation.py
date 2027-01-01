@@ -13,7 +13,7 @@ import logging
 import re
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from agent.error_classifier import FailoverReason
 from agent.message_metadata import append_message
@@ -45,7 +45,7 @@ _CONTEXT_OVERFLOW_PARTIAL_FINAL = (
 
 def collapse_continuation_trail(
     agent: Any, messages: list[dict[str, Any]], current_turn_user_idx: Any, *,
-    finish_reason: str, parts: Optional[list[str]] = None,
+    finish_reason: str, parts: Optional[Sequence[str | tuple[str, bool]]] = None,
 ) -> str:
     """Drop this turn's ``_length_continuation_fragment``/``_nudge`` rows and append one
     assistant row holding the joined, think-stripped partial (a held turn's rewrite); returns
@@ -403,7 +403,8 @@ def boosted_output_cap(agent: Any, requested_cap: Optional[int], n: int, base: O
     ceiling past the model limit only buys a provider 400 (#79715).
     """
     if base is None:
-        base = agent.max_tokens or requested_cap or 4096
+        fallback: int = agent.max_tokens or requested_cap or 4096  # a declared int, else Any narrows base to None
+        base = fallback
     anchor = requested_cap or base
     limit = _model_output_limit(agent)
     if limit and anchor >= limit:

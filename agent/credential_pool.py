@@ -253,7 +253,7 @@ class PooledCredential:
     @classmethod
     def from_dict(cls, provider: str, payload: dict[str, Any]) -> PooledCredential:
         field_names = {f.name for f in fields(cls) if f.name != "provider"}
-        data = {k: payload.get(k) for k in field_names if k in payload}
+        data: dict[str, Any] = {k: payload.get(k) for k in field_names if k in payload}
         # Rehydrated last_status_at may be an ISO string from to_dict() — normalize to float epoch
         if isinstance(data.get("last_status_at"), str):
             data["last_status_at"] = _parse_absolute_timestamp(data["last_status_at"])
@@ -750,7 +750,7 @@ def _write_through_provider_state_to_global_root(
         logger.debug("%s pool refresh: write-through to global root failed: %s", provider_id, exc)
 
 
-def _singleton_target_for_entry(pool: CredentialPool, entry: PooledCredential) -> Optional[Path]:
+def _singleton_target_for_entry(pool: CredentialPoolSelectionMixin, entry: PooledCredential) -> Optional[Path]:
     """Root ``.anthropic_oauth.json`` when *entry* is a borrowed hermes_pkce row, else None."""
     if entry.source != "hermes_pkce" or entry.id not in getattr(pool, "_borrowed_root_ids", ()):
         return None
@@ -840,7 +840,7 @@ def _update_root_pool_rows(
                 continue
             updated = auth_mod._merge_pool_row_generation(
                 incoming, disk_entry, provider,
-                base_pair=bases.get(did), status_cleared=did in cleared,
+                base_pair=bases.get(did) if did else None, status_cleared=did in cleared,
             )
             if updated != disk_entry:
                 changed = True
@@ -1604,7 +1604,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
                 ),
                 store=str(source_path or "credential store"),
             ))
-        refreshed = refresh_anthropic_oauth_pure(entry.refresh_token, use_json=entry.source.endswith("hermes_pkce"))
+        refreshed = refresh_anthropic_oauth_pure(entry.refresh_token or "", use_json=entry.source.endswith("hermes_pkce"))
         updated = replace(
             entry,
             access_token=refreshed["access_token"],
@@ -1695,7 +1695,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
                     try:
                         from agent.anthropic_credentials import refresh_anthropic_oauth_pure
                         refreshed = refresh_anthropic_oauth_pure(
-                            synced.refresh_token, use_json=synced.source.endswith("hermes_pkce"),
+                            synced.refresh_token or "", use_json=synced.source.endswith("hermes_pkce"),
                         )
                         # Commit to the authoritative singleton BEFORE marking or persisting the pool row, or a failed
                         # write leaves an "ok" row that the next load_pool() re-seeds over.
@@ -1837,7 +1837,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             logger.debug("Failed to clear terminal %s OAuth state: %s", display, clear_exc)
         return False
 
-    def _clear_terminal_nous_state(self, entry: PooledCredential, exc: Exception) -> None:
+    def _clear_terminal_nous_state(self, entry: PooledCredential, exc: Any) -> None:  # exc: a terminal AuthError
         try:
             with _auth_store_lock():
                 auth_store = _load_auth_store()
@@ -2099,6 +2099,7 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             # entitlement rejection: bench this model only, the credential stays
             # available for its siblings. The store first: a reset run elsewhere must
             # not come back with this pool's older cooldowns.
+            assert model is not None  # _is_model_scoped_failure is False for a missing model
             with self._store_synced():
                 self._cool_down_model(entry, model, error_context, failure_reason=failure_reason)
             logger.info("credential pool: %s unavailable for model %s; other models stay available", _label, model)
@@ -2172,7 +2173,6 @@ class CredentialPool(CredentialPoolSelectionMixin, CredentialPoolAdminMixin, Cre
             available, pending_refresh = self._available_entries(clear_expired=True, refresh=True)
             if not available:
                 return None, pending_refresh
-
             below_cap = [e for e in available if self._active_leases.get(e.id, 0) < self._max_concurrent]
             chosen = min(
                 below_cap or available,
@@ -2529,7 +2529,7 @@ def _seed_tokens_singleton(seed: _Seeder, auth_store: dict[str, Any]) -> None:
     if owned_profile_reads_root_state(auth_store, seed.provider, source_path):
         return
     tokens = state.get("tokens") if isinstance(state, dict) else None
-    if not (isinstance(tokens, dict) and tokens.get("access_token")):
+    if not (isinstance(tokens, dict) and tokens.get("access_token")) or not isinstance(state, dict):
         return
     if seed.provider == "openai-codex":
         base_url = auth_mod.DEFAULT_CODEX_BASE_URL
@@ -2785,7 +2785,7 @@ def load_pool(provider: str) -> CredentialPool:
         # before the clone-strip / root write-through existed (#100339).
         auth_mod.heal_forked_single_use_oauth_grants(provider)
     raw_entries = read_credential_pool(provider)
-    disk_ids = {e.get("id") for e in raw_entries if isinstance(e, dict) and e.get("id")}
+    disk_ids = {e["id"] for e in raw_entries if isinstance(e, dict) and e.get("id")}
     # Ownership (auth.json read) after the heal above; re-read at the tail only if _persist() ran.
     owns_provider: Optional[bool] = None
     changed = any(

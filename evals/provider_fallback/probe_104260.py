@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 REPO = sys.argv[1]
 sys.dont_write_bytecode = True
@@ -48,19 +49,25 @@ logging.basicConfig(level=logging.WARNING)
 requests = []
 
 
+class ProbeServer(ThreadingHTTPServer):
+    kind: str
+    failure_status: int
+
+
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
+        server: Any = self.server
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
         requests.append({
-            "endpoint": self.server.kind,
+            "endpoint": server.kind,
             "path": self.path,
             "model": body.get("model"),
         })
-        if self.server.kind == "cloud-simulator":
-            status = self.server.failure_status
+        if server.kind == "cloud-simulator":
+            status = server.failure_status
             data = {
                 "error": {
                     "message": "weekly usage limit exceeded",
@@ -98,7 +105,7 @@ class Handler(BaseHTTPRequestHandler):
 
 servers = []
 for kind in ("cloud-simulator", "healthy-local"):
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    srv = ProbeServer(("127.0.0.1", 0), Handler)
     srv.kind = kind
     srv.failure_status = 402
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -135,7 +142,7 @@ from agent.backend_identity import BackendIdentity, FailureScope, should_skip_ca
 
 assert aux.__file__.startswith(REPO)
 print("PRODUCTION_IMPORT", aux.__file__, flush=True)
-args = dict(
+args: dict[str, Any] = dict(
     provider="custom",
     model="cloud-probe-model",
     base_url=cloud,
@@ -145,7 +152,7 @@ args = dict(
     timeout=2,
     max_tokens=8,
 )
-local_args = dict(args, model="local-probe-model", base_url=local)
+local_args: dict[str, Any] = dict(args, model="local-probe-model", base_url=local)
 results = []
 for mode, status in [("sync", 402), ("async", 402), ("sync", 429)]:
     aux._reset_aux_unhealthy_cache()

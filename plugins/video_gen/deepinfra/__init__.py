@@ -19,8 +19,14 @@ logger = logging.getLogger(__name__)
 class DeepInfraVideoGenProvider(OpenAICompatibleVideoGenProvider):
     """Text-to-video and image-to-video via DeepInfra's OpenAI-compatible API."""
 
-    name = "deepinfra"
-    display_name = "DeepInfra"
+    @property
+    def name(self) -> str:
+        return "deepinfra"
+
+    @property
+    def display_name(self) -> str:
+        return "DeepInfra"
+
     _env_key = "DEEPINFRA_API_KEY"
     _default_base_url = "https://api.deepinfra.com/v1/openai"
 

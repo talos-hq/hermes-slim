@@ -15,6 +15,7 @@ included) with this session's toolsets marked (gateway/session_info_reads.py).
 from __future__ import annotations
 
 import shlex
+from typing import Any
 
 # Canonical command -> mirror(cli, arg) run after the owner applied it (None: nothing local).
 _BUSY_MODES = frozenset({"queue", "steer", "interrupt"})
@@ -82,7 +83,8 @@ def run(cli, canonical, cmd):
         return True
     if reply is STOPPED:
         return True
-    for line in str((reply or {}).get("output") or "").splitlines():
+    reply_view: Any = reply or {}
+    for line in str(reply_view.get("output") or "").splitlines():
         _cprint(f"  {line}" if line and canonical not in _VERBATIM else line)
     mirror = GATEWAY_SETTINGS[canonical]
     if mirror is not None:

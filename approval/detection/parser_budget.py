@@ -22,7 +22,7 @@ import contextlib
 import contextvars
 import hashlib
 import re
-from typing import Any
+from typing import Callable, Iterator, Literal, TypeVar, overload
 import threading
 
 from approval.detection.ansi_c import _is_shell_comment_start
@@ -48,7 +48,7 @@ class _Budget:
         self.remaining = limit
         # (fn, *args) -> result of a pure scanner call: every command-start and word pass re-asks
         # for the same substitution ends and command words, and only a fresh call is real work.
-        self.memo: dict[tuple, object] = {}
+        self.memo: dict[tuple, Any] = {}  # memoized results of arbitrary pure callables
 
     def spend(self, units: int) -> None:
         self.remaining -= units
@@ -80,7 +80,10 @@ def charge(units: int) -> None:
         budget.spend(units)
 
 
-def memo(fn, *args):
+_T = TypeVar("_T")
+
+
+def memo(fn: Callable[..., _T], *args: Any) -> _T:
     """``fn(*args)`` for a pure *fn*, memoized for the active detection call (a plain call outside
     one). A repeat costs one unit; the work of a fresh call is charged by the scanners it runs."""
     budget = _active.get()
@@ -221,9 +224,21 @@ def substitution_depth(command: str) -> int:
     return deepest
 
 
+@overload
+def _scan_shell(text: str, start: int = 0, end: int | None = None, *, subst: str = "",
+                brace: bool = False, stop_unterminated: Literal[False] = False, naive_backtick: bool = False,
+                comments: bool = False) -> Iterator[tuple[str, int, int, str | None]]: ...
+
+
+@overload
+def _scan_shell(text: str, start: int = 0, end: int | None = None, *, subst: str = "",
+                brace: bool = False, stop_unterminated: bool = True, naive_backtick: bool = False,
+                comments: bool = False) -> Iterator[tuple[str, int, int | None, str | None]]: ...
+
+
 def _scan_shell(text: str, start: int = 0, end: int | None = None, *, subst: str = "",
                 brace: bool = False, stop_unterminated: bool = False, naive_backtick: bool = False,
-                comments: bool = False):
+                comments: bool = False) -> Iterator[tuple[str, int, int | None, str | None]]:
     """Yield ``(kind, i, j, quote)`` lexical steps over ``text[start:end]`` without expanding.
 
     The single quote/escape state machine behind every detection scanner. ``kind`` is ``"char"``

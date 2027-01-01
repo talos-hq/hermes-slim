@@ -13,7 +13,7 @@ import os
 import shutil
 import threading
 import time
-from typing import Any, NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 from agent.i18n import t
 from hermes_constants import is_termux as _is_termux_environment
@@ -123,6 +123,38 @@ def banner_plan(cli, console) -> BannerPlan:
 class CLIInfoMixin:
     """Informational views and reload flows for the interactive CLI: banner, help, tools, usage,
     insights, MCP/skills reload, bang shell."""
+
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        from collections.abc import Callable
+        from contextlib import AbstractContextManager
+        from datetime import datetime
+
+        from rich.console import Console
+
+        agent: Any | None  # HermesCLI.__init__: ``self.agent: Optional[Any] = None``
+        config: dict[str, Any]
+        console: Console
+        conversation_history: list[dict[str, Any]]
+        disabled_toolsets: Optional[list[str]]
+        model: str
+        session_id: str
+        session_start: datetime
+        verbose: bool
+        _command_running: bool
+
+        def _busy_command(self, status: str, *, blocks_input: bool = True) -> Any: ...
+        def _console_print(self, *args, **kwargs) -> None: ...
+        def _current_reasoning_callback(self) -> Any: ...
+        def _handle_focus_command(self, cmd_original: str) -> None: ...
+        def _print_nous_balance(self, usage, lines: list[str]) -> bool: ...
+        def _print_usage_cta(self) -> None: ...
+        def _show_status(self) -> None: ...
+        def _show_tool_availability_warnings(self) -> None: ...
+        def _slow_command_status(self, command: str) -> str: ...
+        def _status_bar_cache_warm_until(self, agent) -> float | None: ...
+        def process_command(self, command: str, *, redispatch: bool = False) -> bool: ...
 
     def _show_gateway_banner(self, build_welcome_banner, inventory, banner_kw):
         """Main's banner from the gateway session's snapshot (the TUI banner's data): the CLI

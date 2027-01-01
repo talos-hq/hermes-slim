@@ -154,7 +154,9 @@ def run_one(scenario, mode, rep, out_dir: Path):
         agent = AIAgent(provider="openrouter", model=model, quiet_mode=True,
                         save_trajectories=False, skip_context_files=True,
                         skip_memory=True, platform="cli", max_iterations=15)
-        import agent.turn_usage as _cl
+        import importlib
+        from typing import Any
+        _cl: Any = importlib.import_module("agent.turn_usage")
         _orig_norm = _cl.normalize_usage
         def _norm_spy(raw, **kw):
             cu = _orig_norm(raw, **kw)

@@ -24,6 +24,7 @@ import io
 import re
 import urllib.request
 from pathlib import Path
+from typing import TypedDict
 
 import storage
 
@@ -80,7 +81,15 @@ def ca_candidate_urls(today: datetime.date | None = None) -> list[str]:
 # wired as first-class portal sources (official URL surfaced to the operator) rather than scraped.
 # Adding any state that later publishes a CSV is a one-line "format: csv" entry (the parser is
 # column-detection based, not CA-specific).
-SOURCES = {
+class _Source(TypedDict):
+    jurisdiction: str
+    format: str
+    url: str
+    has_drop: bool
+    name: str
+
+
+SOURCES: dict[str, _Source] = {
     "ca": {"jurisdiction": "US-CA", "format": "csv", "url": DEFAULT_URL, "has_drop": True,
            "name": "California Data Broker Registry (CPPA)"},
     "vt": {"jurisdiction": "US-VT", "format": "portal", "has_drop": False,

@@ -102,7 +102,9 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         # ``gateway_replay_gap``: admission -> the reply segment shown when a gap cut it; own prompts awaiting
         # their terminal, in admission order; those whose reply the hole lost for good; per session, the gap
         # re-attaches sent and adopted (a snapshot covers the submits sent before its resume).
-        self._cut, self._inflight, self._lost, self._resumes, self._adopted = {}, {}, {}, {}, {}
+        self._cut, self._inflight = {}, {}
+        self._lost: dict[str, GatewayClientError] = {}
+        self._resumes, self._adopted = {}, {}
         self._pending_cancels = set()
         # (session, tool_call_id) -> (tool name, args, admission) of a call still open on the editor.
         self._tool_args = {}
@@ -325,6 +327,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         from acp_adapter.gateway_session_meta import available_commands_update
         await asyncio.sleep(0)  # after the session reply: the editor routes updates by a known id
         try:
+            assert self._conn is not None  # None raised AttributeError here, caught by the same except
             await self._conn.session_update(session_id=editor_id, update=available_commands_update())
             await self._project_usage(session_id, editor_id,
                                       await (await self._client()).rpc("session.stats", session_id=session_id))
@@ -714,6 +717,8 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
                     if self._link != link:
                         # Our transport died before this turn's outcome reached us: ambiguous,
                         # never retried on the replacement connection.
+                        # Set together with the link bump above; raising None would fail here anyway.
+                        assert self._lost_failure is not None
                         raise self._lost_failure
                     if self._failure:
                         raise self._failure
@@ -814,6 +819,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         if self._adopted.get(session_id, 0) > resumes:
             # Held behind a full queue, never dropped: a full queue parks the reader, not the link.
             from hermes_cli.gateway_client import put_behind
+            assert self._gateway is not None
             put_behind(self._gateway.events, (session_id, admission_id))
 
     async def _recover(self, session_id, admission_id):
@@ -829,6 +835,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         if status:
             return
         try:
+            assert self._gateway is not None
             receipt = await self._gateway.rpc("prompt.receipt", session_id=session_id, admission_id=admission_id,
                                               include_result=True)
         except (GatewayClientError, OSError, TimeoutError):
@@ -941,6 +948,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
     async def _events(self):
         gateway = self._gateway
         try:
+            assert gateway is not None
             while True:
                 frame = await gateway.events.get()
                 if isinstance(frame, Exception):
@@ -1031,6 +1039,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
             # Re-attach that session alone (a refusal still fails the pump: the next call redials).
             params = {"editor": self._editor_mcp[sid]} if sid in self._editor_mcp else {}
             self._resumes[sid] = self._resumes.get(sid, 0) + 1
+            assert self._gateway is not None
             snapshot = await self._gateway.rpc("session.resume", session_id=sid, **params)
             await self._adopt(sid, snapshot, self._resumes[sid])
             for prompt in snapshot.get("prompts", []):
@@ -1142,6 +1151,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         viewer, the approval or clarify timeout) cancels this wait; the card then closes as ``failed``
         too, or the editor keeps a pending card whose buttons answer a request already gone."""
         try:
+            assert self._conn is not None
             response = await self._conn.request_permission(session_id=editor_id, tool_call=tool_call, options=options)
         except asyncio.CancelledError:
             await self._close_card(editor_id, tool_call, options, None)
@@ -1177,6 +1187,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
         editor_id = self._editor_id(session_id)
         try:
             if self._form_elicitation:
+                assert self._conn is not None
                 answer = elicited_answer(await self._conn._conn.send_request(
                     ELICITATION_METHOD, build_clarify_elicitation(editor_id, prompt)))
             else:
@@ -1189,6 +1200,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
             # No answer (editor transport loss) leaves the canonical waiter to other viewers.
             if answer is None:
                 return False
+            assert self._gateway is not None
             await self._gateway.rpc("clarify.respond", session_id=session_id, prompt_id=prompt["prompt_id"],
                 execution_generation=prompt["execution_generation"], answer=answer)
             return True
@@ -1219,6 +1231,7 @@ class GatewayACPAgent(GatewayReplyMixin, acp.Agent):
                 return False
             if response.outcome.option_id not in {option.option_id for option in options}:
                 return False
+            assert self._gateway is not None
             await self._gateway.rpc("approval.respond", session_id=session_id,
                 prompt_id=prompt["prompt_id"], execution_generation=prompt["execution_generation"],
                 choice=_OPTION_ID_TO_HERMES[response.outcome.option_id])

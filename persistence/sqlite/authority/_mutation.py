@@ -9,6 +9,7 @@ write, run at that point when no live guard refuses.
 import json
 import time
 from functools import partial
+from typing import Any
 
 from persistence.authority.runtime import (
     COMPACTED_TARGET_DETAIL, ClaimHistory, SessionGone, mutation_receipt_key, parse_mutation, parse_project_membership,
@@ -100,7 +101,8 @@ def mutate_runtime_session(holder, *, epoch: int, principal_id: str, session_id:
                                             media_root=media_root, owner=owner, memberships=memberships)
         gone = None
         if operation == 'delete':
-            gone = SessionGone(tuple(projection.get('deleted_ids') or (session_id,)), 'delete')
+            deleted_ids: Any = projection.get('deleted_ids') or (session_id,)  # JSON-shaped id list from the apply
+            gone = SessionGone(tuple(deleted_ids), 'delete')
         elif payload.get('archived') is True and session is not None and not session['archived']:
             gone = SessionGone(tuple(affected) or (session_id,), 'archive')
         conn.executemany('UPDATE sessions SET runtime_revision=runtime_revision+1 WHERE id=?',

@@ -72,7 +72,7 @@ def guaranteed_window(agent: Any) -> Optional[tuple[float, float]]:
 
     window = cache_window(agent)
     ttl_s = TTL_SECONDS.get(getattr(window, "tier", None) or "")
-    if ttl_s is None or not cache_certainly_warm(window):
+    if window is None or ttl_s is None or window.guaranteed_until is None or not cache_certainly_warm(window):
         return None
     return float(window.guaranteed_until), float(ttl_s)
 
@@ -816,7 +816,7 @@ class PromptCacheWarmer:
         """A pool-bound Anthropic agent's 401: force-refresh the row that sent it, as the turn's pool
         recovery does (a token revoked before its local expiry is otherwise never renewed), without
         rotating to or benching another row."""
-        renew = getattr(self.agent, "_refresh_rejected_bound_anthropic_row", None)
+        renew: Optional[Callable[[], bool]] = getattr(self.agent, "_refresh_rejected_bound_anthropic_row", None)
         return callable(renew) and renew()
 
     def _send_with(self, run: _Run, client: Any) -> Any:

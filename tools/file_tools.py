@@ -67,8 +67,9 @@ def _get_max_read_chars() -> int:
         val = load_config_readonly().get("file_read_max_chars")
     except Exception:
         val = None
-    valid = isinstance(val, (int, float)) and val > 0
-    return int(val) if valid else _DEFAULT_MAX_READ_CHARS
+    if isinstance(val, (int, float)) and val > 0:
+        return int(val)
+    return _DEFAULT_MAX_READ_CHARS
 
 
 def _truncate_to_char_budget(content: str, max_chars: int) -> tuple[str, int, bool]:
@@ -497,7 +498,7 @@ def _read_extracted_document(path: str, _resolved, offset: int, limit: int, task
     page_text = "\n".join(lines[offset - 1:end_line])
     max_line_length = get_max_line_length()
     truncated_lines = any(len(line) > max_line_length for line in page_text.split('\n'))
-    result_dict = {
+    result_dict: dict[str, Any] = {
         "content": file_ops._add_line_numbers(page_text, offset) if page_text else "",
         "total_lines": total_lines,
         "file_size": binary.file_size,
@@ -1478,7 +1479,7 @@ def _handle_patch(args, **kw):
 def _handle_search_files(args, **kw):
     tid = kw.get("task_id") or "default"
     target_map = {"grep": "content", "find": "files"}
-    raw_target = args.get("target", "content")
+    raw_target: str = args.get("target", "content")
     target = target_map.get(raw_target, raw_target)
     # The schema documents path='.'; a present-but-blank (or JSON null) value
     # is not a missing key for dict.get, so apply the default here (#112424).

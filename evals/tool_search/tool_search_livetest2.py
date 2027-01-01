@@ -110,7 +110,9 @@ def run_one(scenario: dict[str, Any], mode: str, rep: int, out_dir: Path) -> dic
         # Belt-and-braces: normalize_usage in agent.turn_usage (the conversation loop's usage recorder) is called
         # exactly once per API response (streaming AND non-streaming). Wrap it
         # to capture canonical usage the hook path may miss.
-        import agent.turn_usage as _cl
+        import importlib
+        from typing import Any
+        _cl: Any = importlib.import_module("agent.turn_usage")
         _orig_norm = _cl.normalize_usage
         def _norm_spy(raw, **kw):
             cu = _orig_norm(raw, **kw)

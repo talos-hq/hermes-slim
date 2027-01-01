@@ -35,6 +35,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -55,7 +56,7 @@ class _FakeResponses:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_a):
+            def log_message(self, format, *_a):
                 pass
 
             def do_POST(self):
@@ -107,7 +108,8 @@ def _text_response(text: str, input_tokens: int, *, compaction_chars: int = 0) -
 def _make_agent(base_url: str, session_id: str | None = None):
     from run_agent import AIAgent
 
-    agent = AIAgent(
+    # Annotated Any: the probe attaches counters and reads compressor fields the types do not declare.
+    agent: Any = AIAgent(
         api_key="test-key", base_url=base_url, provider="openai-codex", model="gpt-5.6",
         quiet_mode=True, skip_context_files=True, skip_memory=True, enabled_toolsets=[],
         max_iterations=3, session_id=session_id,
@@ -193,6 +195,7 @@ def scenario_capture(wire: _FakeResponses, *, usage_after: int, reload_history: 
 def scenario_restore(wire: _FakeResponses, tmp: Path) -> dict:
     from persistence.conversation.messages import NewMessage
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
 
     wire.requests.clear()
@@ -205,7 +208,7 @@ def scenario_restore(wire: _FakeResponses, tmp: Path) -> dict:
     r1 = agent.run_conversation("first request")
     scope = profile_scope(home=tmp)
     db = open_persistence(scope, eager=True)
-    db.sessions.create(NewSession(session_id=sid, source="cli"))
+    db.sessions.create(NewSession(session_id=SessionId(sid), source="cli"))
     for m in r1["messages"]:
         if m.get("role") not in ("user", "assistant", "tool"):
             continue

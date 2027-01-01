@@ -14,6 +14,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from typing import Any
 import threading
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,7 +31,7 @@ class WireCapture(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"Local schema capture only")
 
-    def log_message(self, *_):
+    def log_message(self, format, *_):
         pass
 
 
@@ -101,7 +102,7 @@ def main():
         import providers
 
         providers.get_provider_profile("gemini")
-        adapter = importlib.import_module("plugins.model_providers.google.native_adapter")
+        adapter: Any = importlib.import_module("plugins.model_providers.google.native_adapter")
         baseline = types.ModuleType("baseline_gemini_schema")
         source = subprocess.check_output(
             ["git", "show", f"{args.base}:agent/gemini_schema.py"], cwd=root, text=True,

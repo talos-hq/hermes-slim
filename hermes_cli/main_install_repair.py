@@ -7,7 +7,7 @@ import sys
 import time as _time
 
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 from hermes_cli import _early_recovery as _early_recovery_mod
 from hermes_cli._startup_fast import project_root_str
 
@@ -152,6 +152,7 @@ def _cleanup_pending_shim_renames(scripts_dir: Path) -> int:
     if not _is_windows():
         return 0
     try:
+        winreg: Any
         import winreg
         with winreg.OpenKey(
             winreg.HKEY_LOCAL_MACHINE, _PENDING_RENAME_KEY, 0,

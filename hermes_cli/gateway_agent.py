@@ -9,7 +9,7 @@ Event contract: wave_a.md (frozen). Every frame is a gateway ``event`` with para
 ``{type, session_id, execution_generation, admission_id?, payload}``.
 """
 from __future__ import annotations
-from typing import Any
+from typing import Any, Callable
 
 import json
 import logging
@@ -69,10 +69,10 @@ class _CompressorView:
 
     def __init__(self):
         self.last_prompt_tokens = 0
-        self.last_real_prompt_tokens = None
+        self.last_real_prompt_tokens: int | None = None
         self.context_length = 0
         self.compression_count = 0
-        self._config_context_length = None
+        self._config_context_length: int | None = None
         self.threshold_tokens = 0
 
 
@@ -106,10 +106,13 @@ class _Turn:
 class GatewayAgent:
     """Gateway-backed stand-in for ``run_agent.AIAgent`` (constructed at the same call site)."""
 
+    _finite: bool  # set by the CLI for -q/-Q (a finite gateway admission); read with a False default
+
     # A compaction this viewer did not run moved the figure past its transcript (``apply_session_usage``).
     _usage_outran_transcript = False
 
     platform = "cli"
+    session_api_calls: int  # set by setattr from _COUNTER_FROM_USAGE, like the other session_* counters
     _supports_active_turn_redirect = True
 
     def __init__(self, *, session_db=None, persistence=None, session_id=None, model=None, provider=None, base_url=None,
@@ -162,16 +165,16 @@ class GatewayAgent:
         self._open_request = None  # (request id, method, asking thread) of the server request a modal is answering
         # Set by the CLI after construction: a ``session.control.update`` mid-turn (a tool moved the goal
         # or loop) marks its mirrored managers stale; the dock re-reads them off this thread.
-        self.control_update_callback = None
+        self.control_update_callback: Callable[[], None] | None = None
         # Set by the CLI: paints a turn another surface sent into this session (``gateway_tools_notify``)
         # from frames this agent reads between or ahead of its own turns.
-        self.viewer_turn_callback = None
+        self.viewer_turn_callback: Callable[[Any], None] | None = None
         # Set by the CLI: repaints its bar once a usage frame is applied. The idle bar redraws only on
         # input or its cache timer, so a frame landing between turns (a background compaction's new
         # size and cold cache) otherwise stays unseen until the next keypress.
-        self.usage_update_callback = None
+        self.usage_update_callback: Callable[[], object] | None = None
         self.suppress_status_output = False
-        self._print_fn = None
+        self._print_fn: Callable[..., None] | None = None
         # Inert private attributes main's CLI writes (CALLMAP §3.2).
         self._last_flushed_db_idx = 0
         self._session_messages: list = []
@@ -314,7 +317,7 @@ class GatewayAgent:
             logger.debug("session.mutate reasoning failed: %s", exc)
             return False
 
-    def _route_off_session(self, model, provider="", alias=""):
+    def _route_off_session(self, model, provider: str | None = "", alias=""):
         """``{model, provider}`` the turn sends when the session runs another route, else None.
 
         ``alias``, the ``model_aliases`` entry the pick resolved through, is sent instead of the bare
@@ -510,7 +513,7 @@ class GatewayAgent:
             self.context_compressor.context_length = int(info["context_length"])
 
     @property
-    def tools(self):
+    def tools(self) -> list[dict[str, Any]]:
         """Tool schemas the gateway session will load (``info.tools`` {toolset: [names]})."""
         groups = (self._state().info or {}).get("tools") or {}
         names = [name for members in groups.values() for name in (members or [])]
@@ -1019,7 +1022,8 @@ class GatewayAgent:
 
     # event handlers (agent thread) ------------------------------------------------------------
     def _on_delta(self, payload, stream_callback, starts):
-        text, turn = payload.get("text"), self._turn
+        text = payload.get("text")
+        turn: Any = self._turn  # a delta with no turn raises here; _dispatch logs it, as before
         if not isinstance(text, str):
             return self._close_segment(starts, separator=True)
         if turn.gapped:

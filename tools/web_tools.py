@@ -194,7 +194,7 @@ def _get_extract_backend() -> str:
 def _ddgs_package_importable() -> bool:
     """ddgs is the only backend gated on package presence; single symbol so tests can patch it."""
     try:
-        import ddgs  # ty: ignore[import-not-found]  # optional dependency probed at runtime
+        import ddgs  # optional dependency probed at runtime
         return True
     except ImportError:
         return False
@@ -317,7 +317,7 @@ def web_search_tool(query: str, limit: int = 5) -> str:
         limit = min(max(int(limit), 1), 100)
     except (TypeError, ValueError):
         limit = 5
-    debug_call_data = {
+    debug_call_data: dict[str, Any] = {
         "parameters": {"query": query, "limit": limit}, "error": None, "results_count": 0,
         "original_response_size": 0, "final_response_size": 0,
     }
@@ -332,7 +332,7 @@ def web_search_tool(query: str, limit: int = 5) -> str:
             return tool_error("Interrupted", success=False)
         # Sync only — every provider's search() is sync.
         _ensure_web_plugins_loaded()
-        from agent.web_search_registry import get_active_search_provider, get_provider as _wsp_get_provider  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
+        from agent.web_search_registry import get_active_search_provider, get_provider as _wsp_get_provider
         backend = _get_search_backend()
         provider = _wsp_get_provider(backend) if backend else None
         if provider is None or not provider.supports_search():
@@ -412,7 +412,9 @@ async def web_extract_tool(urls: list[Any], format: str | None = None, char_limi
     normalized_urls, normalized_indices, invalid_urls, blocked = _validate_extract_urls(urls)
     if blocked is not None:
         return blocked
-    debug_call_data = {
+    # _validate_extract_urls returns its lists whenever it returns no blocked_json
+    assert normalized_urls is not None and normalized_indices is not None and invalid_urls is not None
+    debug_call_data: dict[str, Any] = {
         "parameters": {"urls": normalized_urls, "format": format, "char_limit": char_limit}, "error": None,
         "pages_extracted": 0, "pages_truncated": 0, "original_response_size": 0, "final_response_size": 0,
         "truncation_metrics": [], "processing_applied": [],

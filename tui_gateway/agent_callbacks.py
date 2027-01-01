@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Agent callback wiring: child-session live mirror, per-session agent callbacks, personality
 overlay, background/preview agent kwargs, agent reset. Bodies are rebound onto server.py's
 globals at install time (method_ctx.bind_module), so they reference server.py globals bare."""
@@ -10,6 +11,75 @@ import contextlib
 import threading
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from collections.abc import Callable
+    from tui_gateway import git_probe
+    import os
+    import time
+    from .agent_factory import (
+        _config_model_target,
+        _load_disabled_toolsets,
+        _load_enabled_toolsets,
+        _load_reasoning_config,
+        _load_service_tier,
+        _load_show_reasoning,
+        _load_tool_progress_mode,
+        _make_agent,
+        _resolve_model,
+        _session_show_reasoning,
+        _session_verbose,
+        _tool_lifecycle_required_for_ui,
+        _tool_progress_enabled,
+    )
+    from .methods_onboarding import _setup_beat_request
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        DESKTOP_BACKEND_CONTRACT,
+        _active_config_path,
+        _ask,
+        _clarify_block,
+        _clear_session_context,
+        _emit,
+        _get_db,
+        _load_cfg,
+        _load_interim_assistant_messages,
+        _open_profile_session_db,
+        _preview_action_request,
+        _project_info_for_cwd,
+        _restart_slash_worker,
+        _session_info,
+        _sessions,
+        _sessions_lock,
+        _set_session_context,
+        _status_update,
+        _tool_ctx,
+        _tour_request,
+        _transfer_db_to_agent,
+    )
+    from .session_registry import (
+        _bind_build_profile_scopes,
+        _find_live_session_by_key,
+        _release_build_profile_scopes,
+    )
+    from .session_workdir import (
+        _context_cwd_is_launch_artifact,
+        _persist_session_cwd_and_schedule_git_meta,
+        _register_session_cwd,
+        _session_source,
+    )
+    from .store_handles import _is_handle, _persistence_beside, _release_persistence
+    from .tool_progress import (
+        _fmt_tool_duration,
+        _on_tool_complete,
+        _on_tool_progress,
+        _on_tool_start,
+        _prepare_tool_result_metadata,
+        _tool_summary,
+    )
+    from logging import Logger
+    logger: Logger
 
 
 # Child-session live mirror: a delegated child's activity reaches the gateway only as
@@ -155,7 +225,7 @@ def _agent_cbs(sid: str) -> dict:
             method, sid, {k: v for k, v in (("start", start), ("count", count)) if v is not None},
             timeout=timeout)
 
-    callbacks = {
+    callbacks: dict[str, Callable[..., object]] = {
         "tool_start_callback": lambda tc_id, name, args: _on_tool_start(sid, tc_id, name, args),
         "tool_complete_callback": lambda tc_id, name, args, result: _on_tool_complete(sid, tc_id, name, args, result),
         "tool_result_metadata_callback": lambda tc_id, name, args, result: _prepare_tool_result_metadata(
@@ -570,7 +640,7 @@ def _rebuild_session_agent(sid: str, session: dict, **kwargs):
     """
     old_agent = session.get("agent")
     profile_home = session.get("profile_home")
-    session_db, persistence = getattr(old_agent, "_session_db", None), getattr(old_agent, "persistence", None)
+    session_db, persistence =getattr(old_agent, "_session_db", None), getattr(old_agent, "persistence", None)
     # No live agent to inherit from (rebuild before the deferred build ran): open the profile's store the
     # same FAIL-CLOSED way _start_agent_build does rather than letting _make_agent reach for the launch db.
     opened = session_db is None and bool(profile_home)
@@ -617,16 +687,18 @@ def _rebuild_session_agent(sid: str, session: dict, **kwargs):
                 if old_agent is not None:
                     old_agent._owns_session_db = False
             elif opened:
+                closing_db: Any = session_db  # None only if the open above never set it; close() then raises into suppress
                 with contextlib.suppress(Exception):
-                    session_db.close()
+                    closing_db.close()
                 _release_persistence(persistence)
     if closed_midbuild:
         with contextlib.suppress(Exception), _session_profile_runtime_scope(session):
             if hasattr(agent, "close"):
                 agent.close()
         if opened:
+            late_db: Any = session_db  # as above: an unset db raises inside suppress, as it always did
             with contextlib.suppress(Exception):
-                session_db.close()
+                late_db.close()
             _release_persistence(persistence)
         raise RuntimeError("session was closed while its agent was being rebuilt")
     return agent

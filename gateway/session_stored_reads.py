@@ -226,11 +226,11 @@ def _window(store, target, latest, after, count, lineage, whole=None):
     if whole is None:
         whole = _whole_lineage(store, target, lineage)
     if whole:
-        *window, ids = _lineage_window(store, target, latest, after, count, lineage)
-        return (*window, lineage, lambda candidates: shown_occurrences(
+        rows, keys, beyond, edge, ids = _lineage_window(store, target, latest, after, count, lineage)
+        return (rows, keys, beyond, edge, lineage, lambda candidates: shown_occurrences(
             message for messages in handoff_rows(store, ids, lineage).values() for message in messages))
-    *window, start = _segment_window(store, target, latest, after, count)
-    return (*window, [target], lambda candidates: set() if start is None else shown_occurrences(
+    rows, keys, beyond, edge, start = _segment_window(store, target, latest, after, count)
+    return (rows, keys, beyond, edge, [target], lambda candidates: set() if start is None else shown_occurrences(
         row.as_wire_row() for row in store.messages.transcript_handoffs_shown_before(
             target, start, [(message.get('message_uid'), message.get('content')) for message in candidates])))
 
@@ -429,9 +429,9 @@ def _read(store, target, lineage, order, held, limit, whole, page):
         return rows, key, None if whole else (target, None, None), held is None, whole
     holds = (held is not None and held['segment'] == target
              and store.messages.transcript_cursor_state(target, held['through'], lineage) == held['state'])
-    after = held['key'] if holds else None
+    after = held['key'] if held is not None and holds else None
     rows, key, through = read_page(store, target, order, after, limit, lineage=lineage, whole=whole, **page)
-    through = max(through, held['through'] if holds else 0)
+    through = max(through, held['through'] if held is not None and holds else 0)
     state = store.messages.transcript_cursor_state(target, through, lineage)
     return rows, key if key is not None else after, (target, through, state), not holds, whole
 
@@ -449,6 +449,7 @@ def _poll(store, target, lineage, order, held, limit, **page):
     the index never stays whole."""
     _whole_lineage(store, target, lineage)  # may backfill a legacy display index: before the snapshot
     missing = False
+    whole = None  # bound by the first attempt; the loop always runs
     for attempt in range(_STABLE_READS):
         with store.messages.read_snapshot() as consistent:
             whole = _scope(store, target, lineage)

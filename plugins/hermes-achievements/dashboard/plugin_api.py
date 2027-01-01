@@ -44,13 +44,18 @@ def _ach(
     """Build one catalog entry. ``kind`` is derived: ``requires`` -> multi_condition; a
     ``max_*`` metric is a per-session best (best_session); anything else accumulates over
     the whole history (lifetime)."""
-    kind = "multi_condition" if requires is not None else ("best_session" if metric.startswith("max_") else "lifetime")
+    if requires is not None:
+        kind = "multi_condition"
+    else:
+        assert metric is not None  # every entry without ``requires`` names its metric (None crashed here already)
+        kind = "best_session" if metric.startswith("max_") else "lifetime"
     item: dict[str, Any] = {"id": id, "name": name, "description": description, "category": category, "kind": kind, "icon": icon}
     if secret:
         item["secret"] = True
     if requires is not None:
         item["requirements"] = [{"metric": m, "gte": gte} for m, gte in requires]
     else:
+        assert tiers is not None  # likewise: a tiered entry names its tier thresholds
         item["threshold_metric"] = metric
         item["tiers"] = [{"name": n, "threshold": t} for n, t in zip(TIER_NAMES, tiers)]
     return item
@@ -537,7 +542,7 @@ def display_achievement(item: dict[str, Any]) -> dict[str, Any]:
 # ---- Scanning + aggregation ----
 
 def _scan_meta(mode: str, total: int, *, rescanned: int = 0, reused: int = 0, scanned_so_far: Optional[int] = None, expected_total: Optional[int] = None) -> dict[str, Any]:
-    meta = {"mode": mode, "sessions_total": total, "sessions_rescanned": rescanned, "sessions_reused": reused}
+    meta: dict[str, Any] = {"mode": mode, "sessions_total": total, "sessions_rescanned": rescanned, "sessions_reused": reused}
     if scanned_so_far is not None:
         meta.update(sessions_scanned_so_far=scanned_so_far, sessions_expected_total=expected_total)
     return meta
@@ -680,9 +685,10 @@ def aggregate_stats(sessions: list[dict[str, Any]]) -> dict[str, Any]:
         provider_names.update(filter(None, (model_provider(str(m)) for m in session_models)))
         if any(is_local_model_name(str(m)) for m in session_models):
             agg["local_model_chat_sessions"] += 1
-        if s.get("started_at"):
+        started_at = s.get("started_at")
+        if started_at:
             try:
-                lt = time.localtime(float(s.get("started_at")))
+                lt = time.localtime(float(started_at))
                 if lt.tm_wday >= 5:
                     agg["weekend_sessions"] += 1
                 if lt.tm_hour < 6 or lt.tm_hour >= 23:
@@ -695,7 +701,9 @@ def aggregate_stats(sessions: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def evidence_for(definition: dict[str, Any], sessions: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
-    key = _SESSION_MAX_METRICS.get(definition.get("threshold_metric"))
+    threshold_metric = definition.get("threshold_metric")
+    # Keys are all str, so a non-str threshold can never match (same result as get() on it).
+    key = _SESSION_MAX_METRICS.get(threshold_metric) if isinstance(threshold_metric, str) else None
     if not sessions or key is None:
         return None
     s = max(sessions, key=lambda x: x.get(key, 0))

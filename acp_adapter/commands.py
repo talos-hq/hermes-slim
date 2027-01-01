@@ -10,6 +10,13 @@ from typing import Any
 from acp.schema import AvailableCommand, AvailableCommandsUpdate, UnstructuredCommandInput
 
 from acp_adapter.session import SessionState, _expand_acp_enabled_toolsets
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import acp
+    from acp_adapter.server import HermesACPAgent
+    from acp_adapter.session import SessionManager
+    from typing import Optional
 
 logger = logging.getLogger("acp_adapter.server")
 
@@ -22,7 +29,7 @@ def _estimate_tokens(history: list, agent: Any, system_prompt: str | None = None
         system_prompt = getattr(agent, "_cached_system_prompt", "") or ""
     if tools is None:
         tools = getattr(agent, "tools", None) or None
-    return estimate_request_tokens_rough(history, system_prompt=system_prompt, tools=tools)
+    return estimate_request_tokens_rough(history, system_prompt=system_prompt or "", tools=tools)
 
 
 def _queue_prompt(state: SessionState, text: str) -> int:
@@ -43,6 +50,13 @@ _MID_TURN_BLOCKED_COMMANDS = frozenset({"reset", "compress", "model"})
 class SlashCommandsMixin:
     """Slash-command surface for ``HermesACPAgent``; relies on ``_conn``, ``_send``, ``_schedule_soon``,
     ``session_manager`` and ``_switch_model`` from the host class."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _conn: Optional[acp.Client]
+        _schedule_soon = HermesACPAgent._schedule_soon
+        _send = HermesACPAgent._send
+        _switch_model = HermesACPAgent._switch_model
+        session_manager: SessionManager
 
     # name -> (help text, advertised description, input hint)
     _COMMANDS: dict[str, tuple[str, str, str | None]] = {

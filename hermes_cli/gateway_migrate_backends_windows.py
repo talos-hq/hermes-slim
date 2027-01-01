@@ -19,7 +19,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 _TASK_NS = "{http://schemas.microsoft.com/windows/2004/02/mit/task}"
 _TASK_HEADER = re.compile(r"<!--\s*(\\[^>]*?)\s*-->")
@@ -77,8 +77,9 @@ def _ancestors(pid: int) -> list[tuple[int, str]]:
 
 def _schedule_service_pid() -> Optional[int]:
     import psutil
+    win_psutil: Any = psutil
     with contextlib.suppress(Exception):
-        return psutil.win_service_get("Schedule").pid()
+        return win_psutil.win_service_get("Schedule").pid()
     return None
 
 

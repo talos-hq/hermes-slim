@@ -30,6 +30,7 @@ Usage (from a checkout root, venv python)::
 """
 
 from __future__ import annotations
+from typing import Any
 
 import argparse
 import hashlib
@@ -64,7 +65,7 @@ class _FakeChat:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_a):
+            def log_message(self, format, *_a):
                 pass
 
             def do_POST(self):
@@ -126,7 +127,7 @@ class _FakeChat:
 def _make_agent(base_url: str, session_id: str | None = None, persistence=None):
     from run_agent import AIAgent
 
-    agent = AIAgent(
+    agent: Any = AIAgent(
         api_key="test-key", base_url=base_url, provider="custom", model="replay-model",
         quiet_mode=True, skip_context_files=True, skip_memory=True, enabled_toolsets=[],
         max_iterations=3, session_id=session_id, persistence=persistence,
@@ -194,6 +195,7 @@ def scenario(wire: _FakeChat, *, shape: str, real: int, chars: int, tmp: Path) -
     # restore: turn 1 in one process/agent, persisted; fresh agent + reopened DB for the rest.
     from persistence.conversation.messages import NewMessage
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
 
     wire.requests.clear()
@@ -203,7 +205,7 @@ def scenario(wire: _FakeChat, *, shape: str, real: int, chars: int, tmp: Path) -
     db = open_persistence(scope, eager=True)
     # The prior transcript is already durable (run_conversation treats ``conversation_history``
     # as persisted and flushes only the new rows).
-    db.sessions.create(NewSession(session_id=sid, source="cli"))
+    db.sessions.create(NewSession(session_id=SessionId(sid), source="cli"))
     for m in history:
         db.messages.append(sid, NewMessage(role=m["role"], content=m["content"]))
     history = [m.as_openai_message() for m in db.messages.read_conversation(sid)]

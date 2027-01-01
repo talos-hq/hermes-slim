@@ -18,7 +18,7 @@ import sys
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from agent.i18n import t
 from gateway.chat_mute import any_mutes, clear_chat_mute, event_muted, format_remaining, parse_mute_duration, set_chat_mute
@@ -35,6 +35,26 @@ from gateway.slash_commands_status import GatewayStatusCommandsMixin, history_un
 from hermes_cli.config import atomic_config_write, cfg_get
 from utils import atomic_json_write, is_truthy_value
 from hermes_cli._startup_fast import project_root_str
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.hooks import ProfileHookRegistries
+    from gateway.platforms.base import _reply_anchor_for_event
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_background import GatewayBackgroundMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_notifications_update import GatewayUpdateNotificationsMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
+    from gateway.run_voice import GatewayVoiceMixin
+    from gateway.session import SessionSource, SessionStore
 
 logger = logging.getLogger("gateway.run")
 
@@ -117,7 +137,7 @@ def _restart_notify_payload(event: MessageEvent) -> dict:
     ``profile`` is persisted so the notice leaves through the requester's own profile bot after the
     restart (a bare platform lookup would resolve the default profile's adapter)."""
     source = event.source
-    data = {"platform": source.platform.value if source.platform else None,
+    data: dict[str, object] = {"platform": source.platform.value if source.platform else None,
             "chat_id": source.chat_id, "chat_type": source.chat_type}
     if source.delivered_via_upstream_relay is True:
         data["delivered_via_upstream_relay"] = True
@@ -189,7 +209,62 @@ class GatewaySlashCommandsMixin(
     GatewayGoalCommandsMixin):
     """In-session slash-command handlers for GatewayRunner (plus the helpers the sibling mixins share)."""
 
-    async_session_store: AsyncSessionStore
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        @property
+        def async_session_store(self) -> AsyncSessionStore: ...
+
+        _UPDATE_ALLOWED_PLATFORMS = GatewayRunner._UPDATE_ALLOWED_PLATFORMS
+        _active_profile_name = GatewayRunner._active_profile_name
+        _background_tasks: set
+        _busy_profile_name_for_source = GatewayConfigLoadersMixin._busy_profile_name_for_source
+        _chat_scoped_run_keys = GatewayBusySessionMixin._chat_scoped_run_keys
+        _check_slash_access = GatewayBusySessionMixin._check_slash_access
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _draining: bool
+        _effective_busy_input_mode = GatewayConfigLoadersMixin._effective_busy_input_mode
+        _effective_busy_text_mode = GatewayConfigLoadersMixin._effective_busy_text_mode
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _execute_mcp_reload = GatewayTurnMixin._execute_mcp_reload
+        _get_guild_id = GatewayVoiceMixin._get_guild_id
+        _handle_voice_channel_join = GatewayVoiceMixin._handle_voice_channel_join
+        _handle_voice_channel_leave = GatewayVoiceMixin._handle_voice_channel_leave
+        _hm_stop_owner_turn = GatewayInboundMixin._hm_stop_owner_turn
+        _intake_adapter_for = GatewayAuthorizationMixin._intake_adapter_for
+        _interrupt_and_clear_session = GatewayAgentCacheMixin._interrupt_and_clear_session
+        _is_stale_restart_redelivery = GatewayBusySessionMixin._is_stale_restart_redelivery
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _load_busy_text_mode = GatewayConfigLoadersMixin._load_busy_text_mode
+        _pause_failed_platform = GatewayShutdownMixin._pause_failed_platform
+        _peek_session_state = GatewayRunner._peek_session_state
+        _read_user_config = GatewayBusySessionMixin._read_user_config
+        _reply_anchor_for_event = staticmethod(_reply_anchor_for_event)  # as run.py binds it
+        _request_slash_confirm = GatewayBusySessionMixin._request_slash_confirm
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _restart_command_source: Optional[SessionSource]
+        _restart_requested: bool
+        _resume_paused_platform = GatewayShutdownMixin._resume_paused_platform
+        _run_background_task = GatewayBackgroundMixin._run_background_task
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _running_agent_count = GatewayRunner._running_agent_count
+        _running_agents = GatewayRunner._running_agents
+        _same_chat_runs = GatewayBusySessionMixin._same_chat_runs
+        _save_voice_modes = GatewayVoiceMixin._save_voice_modes
+        _schedule_update_notification_watch = GatewayUpdateNotificationsMixin._schedule_update_notification_watch
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _set_adapter_auto_tts_disabled = GatewayVoiceMixin._set_adapter_auto_tts_disabled
+        _set_adapter_auto_tts_enabled = GatewayVoiceMixin._set_adapter_auto_tts_enabled
+        _sibling_thread_run_keys = GatewayBusySessionMixin._sibling_thread_run_keys
+        _snapshot_profile_busy_modes = GatewayConfigLoadersMixin._snapshot_profile_busy_modes
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        _under_authorization_profile = GatewayRunner._under_authorization_profile
+        _update_in_flight = GatewayUpdateNotificationsMixin._update_in_flight
+        _voice_key_for_source = GatewayVoiceMixin._voice_key_for_source
+        _voice_mode: dict[str, str]
+        adapters: dict[Platform, BasePlatformAdapter]
+        config = GatewayRunner.config
+        request_restart = GatewayShutdownMixin.request_restart
+        session_store: SessionStore
 
     # ------------------------------------------------------------------ shared helpers
     def _cached_agent_for(self, session_key: str, *, lockless_fallback: bool = False):
@@ -253,7 +328,7 @@ class GatewaySlashCommandsMixin(
         if not cp["checkpoints_enabled"]:
             return None
         # AIAgent kwargs are ``checkpoint_<field>``; CheckpointManager takes the bare field names.
-        fields = {k[len("checkpoint_"):]: v for k, v in cp.items() if k.startswith("checkpoint_")}
+        fields: dict[str, Any] = {k[len("checkpoint_"):]: v for k, v in cp.items() if k.startswith("checkpoint_")}
         return CheckpointManager(enabled=True, **fields)
 
     def _write_approval_setter(self, section: str, event: MessageEvent):
@@ -321,7 +396,7 @@ class GatewaySlashCommandsMixin(
         with ``multiplex_profiles`` on report ``source.profile`` and resolve home under that
         profile's runtime scope; when off the stamp is ignored, mirroring ``_run_agent``."""
         from hermes_constants import display_hermes_home
-        source = getattr(event, "source", None)
+        source: Any = getattr(event, "source", None)
         profile_name = display = ""
         if getattr(getattr(self, "config", None), "multiplex_profiles", False):
             profile_name = (getattr(source, "profile", "") or "").strip()
@@ -407,7 +482,7 @@ class GatewaySlashCommandsMixin(
 
         def _field(name: str) -> Optional[str]:
             return str(getattr(source, name, "") or "") or None
-        platform = getattr(source, "platform", None)
+        platform: Any = getattr(source, "platform", None)
         platform_str = (platform.value if hasattr(platform, "value") else str(platform or "")).lower()
         chat_id, chat_type = _field("chat_id"), _field("chat_type")
         delivery_metadata = self._reply_metadata(event) or None
@@ -802,7 +877,8 @@ class GatewaySlashCommandsMixin(
             label = t(f"gateway.voice.label_{mode}") if mode in ("off", "voice_only", "all") else mode
             lines = [t("gateway.voice.status_mode", label=label)]
             guild_id = self._get_guild_id(event)  # append voice channel info if connected
-            info = adapter.get_voice_channel_info(guild_id) if guild_id and hasattr(adapter, "get_voice_channel_info") else None
+            voice_adapter: Any = adapter  # voice is a Discord-adapter member, not on BasePlatformAdapter
+            info = voice_adapter.get_voice_channel_info(guild_id) if guild_id and hasattr(voice_adapter, "get_voice_channel_info") else None
             if info:
                 lines += [t("gateway.voice.status_channel", channel=info['channel_name']),
                           t("gateway.voice.status_participants", count=info['member_count'])]
@@ -1351,7 +1427,7 @@ class GatewaySlashCommandsMixin(
         logger.info("User approved %d dangerous command(s) via /approve (%s)", count, choice)
         return await self._deliver_approval_confirmation(event, confirmation_text, "approve")
 
-    async def _handle_deny_command(self, event: MessageEvent) -> str:
+    async def _handle_deny_command(self, event: MessageEvent) -> Optional[str]:
         """Handle /deny — reject pending dangerous command(s) with a definitive BLOCKED result, as in
         the CLI. ``/deny`` denies the oldest; ``/deny all`` denies everything.
 

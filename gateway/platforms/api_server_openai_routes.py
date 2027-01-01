@@ -16,13 +16,18 @@ import re
 import time
 import uuid
 from contextlib import suppress
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from agent.i18n import t
+
+if TYPE_CHECKING:
+    from gateway.platforms.api_server import APIServerAdapter
 
 try:
     from aiohttp import web
 except ImportError:  # pragma: no cover - mirrors api_server's optional import
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     web: Any = None
 
 # Logger parity with the origin module (moved log records keep their name).
@@ -213,7 +218,7 @@ def _cap_history_tool_outputs(history: list[dict[str, Any]], max_chars: int) -> 
                         for k, v in args.items():
                             if isinstance(v, str) and len(v) > max_chars:
                                 args[k] = _cap_text(v, max_chars)
-                        call = {**call, "function": {**fn, "arguments": json.dumps(args)}}
+                        call = {**call, "function": {**(fn or {}), "arguments": json.dumps(args)}}  # fn is a dict here
                 capped_calls.append(call)
             msg = {**msg, "tool_calls": capped_calls}
         out.append(msg)
@@ -782,6 +787,31 @@ def _parse_conversation_history(raw_history: Any) -> tuple:
 class OpenAICompatRoutesMixin:
     """/v1/chat/completions and /v1/responses handlers + SSE writers."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _MAX_SESSION_HEADER_LEN = APIServerAdapter._MAX_SESSION_HEADER_LEN
+        _api_key: str
+        _check_auth = APIServerAdapter._check_auth
+        _concurrency_limited_response = APIServerAdapter._concurrency_limited_response
+        _current_response_store = APIServerAdapter._current_response_store
+        _direct_model_requests: bool
+        _ensure_store_async = APIServerAdapter._ensure_store_async
+        _history_tool_output_max_chars: int
+        _message_response = APIServerAdapter._message_response
+        _model_name: str
+        _run_approval_sessions: dict[str, str]
+        _run_owners: dict[str, str]
+        _parse_session_key_header = APIServerAdapter._parse_session_key_header
+        _release_run_owner_if_forgotten = APIServerAdapter._release_run_owner_if_forgotten
+        _request_route_conflict_error = APIServerAdapter._request_route_conflict_error
+        _resolve_route = APIServerAdapter._resolve_route
+        _run_agent = APIServerAdapter._run_agent
+        _run_idempotency_scope = APIServerAdapter._run_idempotency_scope
+        _set_run_status = APIServerAdapter._set_run_status
+        _sse_headers = APIServerAdapter._sse_headers
+        _store_beside = APIServerAdapter._store_beside
+        _tool_progress_events: bool
+        gateway_runner: Optional[Any]
+
     def _select_request_route(
         self, body: dict[str, Any], *, session_id, gateway_session_key, model_alias) -> tuple:
         """Resolve the model_routes alias + per-request overrides ->
@@ -947,7 +977,7 @@ class OpenAICompatRoutesMixin:
             model_alias=model_name)
         if selection_error is not None:
             return selection_error
-        run_kwargs = dict(
+        run_kwargs: dict[str, Any] = dict(
             user_message=user_message, conversation_history=history,
             ephemeral_system_prompt=system_prompt, session_id=session_id,
             gateway_session_key=gateway_session_key, **agent_overrides, route=route,
@@ -1043,7 +1073,7 @@ class OpenAICompatRoutesMixin:
             response_headers["X-Hermes-Partial"] = "true" if is_partial else "false"
             return web.json_response(err_body, status=502, headers=response_headers)
         # Soft partial (some text, run incomplete): 200 + finish_reason="length"/Hermes extras.
-        response_data = {
+        response_data: dict[str, Any] = {
             "id": completion_id, "object": "chat.completion", "created": created,
             "model": model_name,
             "choices": [{"index": 0, "message": {"role": "assistant", "content": "" if presentation_muted else final_response},
@@ -1319,7 +1349,7 @@ class OpenAICompatRoutesMixin:
         headers = replay.get('headers') or {}
         response = await self._prepare_sse_response(
             request, headers.get('X-Hermes-Session-Id'), headers.get('X-Hermes-Session-Key'))
-        events = replay.get('events')
+        events: Any = replay.get('events')  # a replay record read back from the store
         if not events:
             env = replay['response']
             created = {k: env[k] for k in ('id', 'object', 'created_at', 'model')}
@@ -1465,6 +1495,7 @@ class OpenAICompatRoutesMixin:
             response_store = self._current_response_store()
             replay = await response_store.off_loop(response_store.get, durable_key[0])
             if _settled(replay):
+                assert replay is not None  # _settled() is False for None
                 return web.json_response(replay['response'], headers=replay.get('headers') or {})
         result, usage = outcome
         final_response = _resolve_media_to_data_urls(result.get("final_response", ""))

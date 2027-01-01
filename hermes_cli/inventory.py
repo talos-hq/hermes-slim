@@ -409,7 +409,7 @@ def _pool_usage_accounts(slug: str, wire_windows, account_resets_at,
             state = "unknown"
         else:
             state = "ready"
-        account_row = {
+        account_row: dict[str, Any] = {
             "id": identity_id, "label": str(entry.label or ""), "windows": windows,
             "state": state, "resets_at": account_resets_at(snapshot, live_cooldown),
         }
@@ -690,7 +690,7 @@ def _provider_auth_hint(slug: str) -> tuple[str, str]:
     return auth_type, key_env
 
 
-def _row(slug: str, name: str, is_current: bool, **extra: Any) -> dict:
+def _row(slug: str, name: str | None, is_current: bool, **extra: Any) -> dict:
     return {"slug": slug, "name": name, "is_current": is_current, "is_user_defined": False, **extra}
 
 
@@ -1015,7 +1015,8 @@ def _apply_pricing(rows: list[dict], *, force_fresh_nous_tier: bool = False, cac
                 row["usage_basis_name"] = basis["name"] if basis else None
                 # Rows that draw nothing from the window (never dimmed; "Free" unless subscription-billed).
                 row["usage_free_models"] = usage_free_models(list(models), raw_pricing)
-                row["plan_usage"] = plan_usage.with_pricing({m: raw_pricing.get(m) for m in models}).to_payload()
+                priced: Any = {m: raw_pricing.get(m) for m in models}
+                row["plan_usage"] = plan_usage.with_pricing(priced).to_payload()
                 # Window plans: the picker shows the multiplier, not per-token prices.
                 row.pop("pricing", None)
 

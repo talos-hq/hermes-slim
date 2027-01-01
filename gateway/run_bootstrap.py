@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from gateway.config import GatewayConfig
 
@@ -349,8 +349,9 @@ async def _start_gateway_start_control_socket(runner):
                     payload['capabilities'] = []
             if payload.get('state') == 'draining' and descriptor.get('drain_reason'):
                 payload['drain_reason'] = descriptor['drain_reason']
+            supervisor_kind: Any = payload.get("supervisor")
             payload["supervisor"] = {"manual": "none", "desktop": "none"}.get(
-                payload.get("supervisor"), payload.get("supervisor", "none"))
+                supervisor_kind, payload.get("supervisor", "none"))
             return payload
         # pause-for-update: the updater asks us to drain + exit (freeing venv handles) vs. a tree-kill
         # (same path as SIGUSR1). Handler runs on the socket executor thread, so marshal onto the loop.
@@ -677,7 +678,8 @@ def _reload_config_keeping_multiplex_verdict(first: GatewayConfig) -> GatewayCon
     reloaded.multiplex_profiles = first.multiplex_profiles
     reserved = getattr(first, "_runtime_profile_homes", None)
     if reserved:
-        reloaded._runtime_profile_homes = reserved
+        reloaded_attrs: Any = reloaded  # attached at runtime; GatewayConfig does not declare it
+        reloaded_attrs._runtime_profile_homes = reserved
     return reloaded
 
 
@@ -771,7 +773,8 @@ def _start_gateway_install_signal_handlers(loop, shutdown_signal_handler, restar
     from contextlib import suppress
     if threading.current_thread() is threading.main_thread():
         # add_signal_handler raises NotImplementedError on Windows; SIGUSR1 is POSIX-only.
-        handlers = [(sig, shutdown_signal_handler, (sig,)) for sig in (signal.SIGINT, signal.SIGTERM)]
+        handlers: list[tuple[signal.Signals, Callable[..., Any], tuple[Any, ...]]] = [
+            (sig, shutdown_signal_handler, (sig,)) for sig in (signal.SIGINT, signal.SIGTERM)]
         if hasattr(signal, "SIGUSR1"):
             handlers.append((signal.SIGUSR1, restart_signal_handler, ()))  # windows-footgun: ok — hasattr-guarded
         for sig, handler, args in handlers:
@@ -993,7 +996,8 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
         return False
     # Freeze discovery: later profile additions must restart and reserve before opening stores.
     if profile_homes:
-        resolved_config._runtime_profile_homes = tuple(profile_homes)
+        resolved_attrs: Any = resolved_config  # attached at runtime; GatewayConfig does not declare it
+        resolved_attrs._runtime_profile_homes = tuple(profile_homes)
     # PID file BEFORE adapters: of two concurrent `run --replace`, only the O_EXCL winner opens sockets.
     # Only --force skips the host-lock refusal. Every generated unit carries --replace, so reading it as
     # --force there disabled the one arbiter of the two-units-at-once race; a replace that took the

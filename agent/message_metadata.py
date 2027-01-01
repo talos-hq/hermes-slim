@@ -268,7 +268,7 @@ def is_compaction_scaffolding(msg: Mapping[str, Any]) -> bool:
     return bool(scaffolding_replay_fields(msg))
 
 
-_IDENTITY_FIELD_TYPES = ((MESSAGE_UID, str), (ABSORBED_MESSAGE_UIDS, list), (TOOL_CALL_UIDS, dict), (TOOL_CALL_UID, str))
+_IDENTITY_FIELD_TYPES: tuple[tuple[str, type], ...] = ((MESSAGE_UID, str), (ABSORBED_MESSAGE_UIDS, list), (TOOL_CALL_UIDS, dict), (TOOL_CALL_UID, str))
 
 
 def copy_identity_fields(src: Mapping[str, Any], dst: MutableMapping[str, Any]) -> None:

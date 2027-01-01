@@ -171,7 +171,7 @@ def _plugin_registry_lookup(env_type: str, fn_name: str, default, *args):
         return default
 
 
-def _plugin_env_flag(env_type: str, attr: str, default=False):
+def _plugin_env_flag(env_type: str, attr: str, default: Any = False):
     """Classification flag of a plugin-registered backend (fail-soft, see above)."""
     return _plugin_registry_lookup(env_type, "provider_flag", default, attr, default)
 

@@ -17,7 +17,7 @@ import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import List, Optional, Tuple, TYPE_CHECKING
+from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from hermes_cli.config import cfg_get
 from plugins import plugin_loader as _loader
@@ -248,7 +248,9 @@ def load_memory_provider(name: str, *, register_skills: Optional[bool] = None,
             return None
         return _load_provider_from_entry_point(entry_point, register_skills=register_skills)
 
-    return _loader.load_named(name, provider_dir, _load, kind="Memory provider", noun="provider", logger=logger)
+    # load_named only hands this to _load, which ignores it and reads the provider_dir closure (None-checked there).
+    loaded_dir: Any = provider_dir
+    return _loader.load_named(name, loaded_dir, _load, kind="Memory provider", noun="provider", logger=logger)
 
 
 def import_memory_provider_module(name: Optional[str] = None) -> bool:
@@ -290,6 +292,7 @@ def _load_package(provider_dir: Path, name: str):
     """Import the provider package at *provider_dir* under the module name the loader owns
     (``plugins.memory.<name>`` bundled, synthetic user namespace otherwise); None when refused,
     the package's own exception when it fails to import."""
+    assert __package__ is not None
     return _loader.load_plugin_module(
         _module_name(provider_dir, name), provider_dir,
         parents=(__package__.rpartition(".")[0], __package__),
@@ -664,7 +667,7 @@ def discover_plugin_cli_commands() -> list[dict]:
     argparse setup. At most one dict: name/help/description/setup_fn/handler_fn/plugin."""
     active_provider = _get_active_memory_provider() if _MEMORY_PLUGINS_DIR.is_dir() else None
     plugin_dir = find_provider_dir(active_provider) if active_provider else None
-    if not plugin_dir or not (plugin_dir / "cli.py").exists():
+    if not plugin_dir or not active_provider or not (plugin_dir / "cli.py").exists():
         return []
 
     module_name = _module_name(plugin_dir, active_provider) + ".cli"

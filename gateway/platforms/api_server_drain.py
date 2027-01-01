@@ -17,7 +17,10 @@ import logging
 import threading
 import time
 from contextlib import suppress
-from typing import Any
+from typing import Any, Callable, ParamSpec, TypeVar, cast
+
+_P = ParamSpec("_P")
+_T = TypeVar("_T")
 
 logger = logging.getLogger("gateway.platforms.api_server")
 
@@ -51,11 +54,11 @@ class DrainGate:
         with self._lock:
             return self._lock.wait_for(lambda: self._live <= 0, timeout)
 
-    async def to_thread(self, fn, /, *args, **kwargs):
+    async def to_thread(self, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
         """``asyncio.to_thread`` counted on this gate until the worker thread returns."""
         return await _run_counted(self, None, fn, *args, **kwargs)
 
-    async def run_in_executor(self, executor, fn, /, *args, **kwargs):
+    async def run_in_executor(self, executor: Any, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
         """``loop.run_in_executor`` counted on this gate until the worker thread returns."""
         return await _run_counted(self, executor, fn, *args, **kwargs)
 
@@ -82,7 +85,8 @@ def live_count() -> int:
     return _GLOBAL_GATE.live_count()
 
 
-async def _run_counted(gate: DrainGate, executor: Any, fn, /, *args, **kwargs):
+async def _run_counted(
+        gate: DrainGate, executor: Any, fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
     call = functools.partial(contextvars.copy_context().run, fn, *args, **kwargs)
     gates = (gate,) if gate is _GLOBAL_GATE else (gate, _GLOBAL_GATE)
     state_lock = threading.Lock()
@@ -92,10 +96,10 @@ async def _run_counted(gate: DrainGate, executor: Any, fn, /, *args, **kwargs):
         for item in gates:
             item.release()
 
-    def _counted():
+    def _counted() -> _T:
         with state_lock:
             if state["abandoned"]:  # cancelled/failed before it started: settlement released the count
-                return None
+                return cast(_T, None)  # nobody awaits an abandoned call
             state["ran"] = True
         try:
             return call()
@@ -122,7 +126,7 @@ async def _run_counted(gate: DrainGate, executor: Any, fn, /, *args, **kwargs):
     return await future
 
 
-async def to_thread(fn, /, *args, **kwargs):
+async def to_thread(fn: Callable[_P, _T], /, *args: _P.args, **kwargs: _P.kwargs) -> _T:
     """``asyncio.to_thread`` whose call stays counted until it returns, whatever happens to the awaiting handler."""
     return await _GLOBAL_GATE.to_thread(fn, *args, **kwargs)
 
@@ -159,7 +163,7 @@ class _DrainedAwaitableRepository:
         self._gate = gate
 
     def __getattr__(self, name: str) -> Any:
-        real = getattr(self._repo, name)
+        real: Callable[..., Any] = getattr(self._repo, name)
         if name.startswith("_") or not callable(real):
             return real
         from persistence.core.aio import AwaitableRepository

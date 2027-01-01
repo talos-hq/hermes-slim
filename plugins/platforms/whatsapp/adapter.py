@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 # Owner-typed inbound text is prefixed at MessageEvent construction so transcripts stay disambiguated before silent_ingest.
 _OWNER_REPLY_PREFIX = "[owner reply] "
 
-_RUN_TEXT = dict(capture_output=True, text=True, encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL)
+_RUN_TEXT: dict[str, Any] = dict(capture_output=True, text=True, encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL)
 
 
 def _listener_pids_on_port(port: int) -> list:
@@ -619,7 +619,7 @@ _NATIVE_MEDIA_TYPES = {"location": MessageType.LOCATION, "live_location": Messag
 # Inbound mediaType substring → kind; ptt = WhatsApp voice note, so "ptt" must precede "audio".
 _MEDIA_NEEDLES = (("image", MessageType.PHOTO), ("video", MessageType.VIDEO), ("ptt", MessageType.VOICE), ("audio", MessageType.AUDIO))
 # MessageType → (bridge label, default mime); documents take their mime from SUPPORTED_DOCUMENT_TYPES instead.
-_MEDIA_INFO = {
+_MEDIA_INFO: dict[Optional[MessageType], tuple[str, str]] = {  # looked up with None for unknown bridge kinds
     MessageType.PHOTO: ("image", "image/jpeg"), MessageType.VOICE: ("audio", "audio/ogg"), MessageType.AUDIO: ("audio", "audio/mpeg"),
     MessageType.VIDEO: ("video", "video/mp4"), MessageType.DOCUMENT: ("document", ""),
 }
@@ -883,6 +883,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         data: dict = {}
         for attempt in range(15):
             await asyncio.sleep(1)
+            assert self._bridge_process is not None  # None already fails on the next line
             if self._bridge_process.poll() is not None:
                 # bridge.pid must not name a dead PID: the next connect()'s pidfile reap would find
                 # nothing there while the real port holder (if any) survives its port scan.
@@ -1290,14 +1291,16 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         except Exception:
             return await super().send_image(chat_id, image_url, caption, reply_to, metadata)
 
-    async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+                              metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_to_bridge(chat_id, image_path, "image", caption)
 
-    async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+                         metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_to_bridge(chat_id, video_path, "video", caption)
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
-                         is_voice: Optional[bool] = None, **kwargs) -> SendResult:
+                         metadata: Optional[dict[str, Any]] = None, is_voice: Optional[bool] = None, **kwargs) -> SendResult:
         # The bridge turns every "audio" send into a voice note (ptt, transcoded to Opus); a plain
         # audio MEDIA file (is_voice=False: music, a sound effect) goes as a named document instead.
         if is_voice is False:
@@ -1305,7 +1308,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         return await self._send_media_to_bridge(chat_id, audio_path, "audio", caption)
 
     async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None,
-                            reply_to: Optional[str] = None, **kwargs) -> SendResult:
+                            reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_to_bridge(chat_id, file_path, "document", caption, file_name or os.path.basename(file_path))
 
     async def send_typing(self, chat_id: str, metadata=None) -> None:
@@ -1314,7 +1317,8 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         with suppress(Exception):
             import aiohttp
             # ``async with`` — a bare ``await session.post(...)`` leaves the response (and its CLOSE_WAIT socket) alive until GC.
-            async with self._http_session.post(self._bridge_url("typing"), json={"chatId": to_whatsapp_jid(chat_id)}, timeout=aiohttp.ClientTimeout(total=5)):
+            session: Any = self._http_session  # None raises inside the suppress() below
+            async with session.post(self._bridge_url("typing"), json={"chatId": to_whatsapp_jid(chat_id)}, timeout=aiohttp.ClientTimeout(total=5)):
                 pass
 
     async def get_chat_info(self, chat_id: str) -> dict[str, Any]:
@@ -1374,7 +1378,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         if event:
             # Fire-and-forget: a slow bridge /read must not delay dispatch.
             receipt = asyncio.create_task(self._send_read_receipt(msg_data))
-            tasks = self.__dict__.setdefault("_background_tasks", set())  # object.__new__ fixtures lack it
+            tasks = vars(self).setdefault("_background_tasks", set())  # object.__new__ fixtures lack it
             tasks.add(receipt)
             receipt.add_done_callback(tasks.discard)
             if event.message_type == MessageType.TEXT:
@@ -1481,10 +1485,10 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 accepted.append((url, "unknown"))
         return [u for u, _ in accepted], [m for _, m in accepted]
 
-    def _inject_document_text(self, cached_urls: list, body: str) -> tuple[str, list[bool]]:
+    def _inject_document_text(self, cached_urls: list, body: str) -> tuple[str, list[Optional[bool]]]:
         """Prepend text-readable document contents (≤100KB) so the agent reads them inline; returns
         ``(body, media_text_inlined)`` with one flag per ``cached_urls`` entry (True = injected)."""
-        inlined = [False] * len(cached_urls)
+        inlined: list[Optional[bool]] = [False] * len(cached_urls)
         for i, doc_path in enumerate(cached_urls):
             p = Path(doc_path)
             if p.suffix.lower() not in _TEXT_INJECT_EXTS:
@@ -1566,7 +1570,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
                 for path, mime in self._quoted_media(data, raw_reply_id):
                     cached_urls.append(path)
                     media_types.append(mime)
-            media_text_inlined: list[bool] = []
+            media_text_inlined: list[Optional[bool]] = []
             if msg_type == MessageType.DOCUMENT and cached_urls and not caption_is_command(body):
                 body, media_text_inlined = self._inject_document_text(cached_urls, body)
             native_metadata = data.get("nativeMetadata")

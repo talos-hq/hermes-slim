@@ -26,7 +26,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import Any, Literal, Optional
 
 from hermes_cli import gateway_migrate_backends_timeouts as _timeouts
 
@@ -440,7 +440,7 @@ class SystemHost:
             return None
         if home is None and account is None:
             return self.same_home(str(_get_platform_default_hermes_home()))
-        user_home = Path(home) if home else account
+        user_home: Any = Path(home) if home else account
         return self.same_home(str(_platform_default_hermes_home(env, lambda: user_home)))
 
     def unit_props(self, unit: str, scope: str) -> dict[str, str]:
@@ -636,7 +636,7 @@ class SystemHost:
             drop_other_access(staged)
             return _publish(staged, path)
 
-    def set_env(self, values: dict[str, str], *, expect: object = False) -> Optional[bytes]:
+    def set_env(self, values: dict[str, str], *, expect: str | None | Literal[False] = False) -> Optional[bytes]:
         """Write sign-in keys into ``.env``, which is private (0600) before the first secret byte lands;
         returns the exact bytes published. With *expect* it works on a private copy checked against the
         backup first, as :meth:`set_config` does."""
@@ -668,7 +668,8 @@ class SystemHost:
         import copy
         from gateway.webapp_listener import webapp_settings
         document = copy.deepcopy(self.effective_config())
-        block = document.get("webapp") if isinstance(document.get("webapp"), dict) else {}
+        webapp = document.get("webapp")
+        block = webapp if isinstance(webapp, dict) else {}
         document["webapp"] = {**block, "enabled": True, "host": host, "port": port,
                               **({"public_url": public_url} if public_url else {})}
         return webapp_settings(self.home, document=document).reason
@@ -769,8 +770,8 @@ class SystemHost:
         from gateway.status import live_gateway_pid_for_home
         from hermes_cli import gateway as gw
         kind = self.gateway_kind()
-        state = {"kind": kind, "installed": False, "enabled": False, "active": False, "running_pid": None,
-                 "unit": None}
+        state: dict[str, Any] = {"kind": kind, "installed": False, "enabled": False, "active": False,
+                                 "running_pid": None, "unit": None}
         with contextlib.suppress(Exception):
             state["running_pid"] = live_gateway_pid_for_home(self.home)
         if kind == "systemd":

@@ -6,6 +6,7 @@ or an ABC-subclass fallback."""
 from __future__ import annotations
 
 import contextlib
+import importlib._bootstrap  # already loaded by CPython at startup; its module-lock table is read below
 import importlib.machinery
 import importlib.util
 import logging
@@ -248,6 +249,7 @@ def _exec_parent_shell(parent: str) -> None:
         return
     spec = importlib.util.find_spec(parent)
     if spec is not None and spec.has_location and spec.submodule_search_locations:
+        assert spec.origin is not None  # a located spec names its file; Path(None) would fail on the next line
         _exec(_new_module(parent, Path(spec.origin), list(spec.submodule_search_locations)))
 
 

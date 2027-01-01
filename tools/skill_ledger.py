@@ -306,7 +306,7 @@ def append_entry(
         # pre-rollback deliberately records before == after (the current state of every touched path).
         if action != "pre-rollback":
             before, after = _delta(before or [], after or [])
-        entry = {
+        entry: dict[str, Any] = {
             "id": uuid.uuid4().hex[:12], "ts": datetime.now(UTC).isoformat(),
             "actor": actor if actor in _VALID_ACTORS else derive_actor(),
             "action": action, "skill": skill, "evidence": evidence or {},

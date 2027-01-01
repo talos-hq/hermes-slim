@@ -47,7 +47,7 @@ _FALLBACK_DETAIL_MAX_CHARS = 200
 
 def fallback_reason_text(reason: FailoverReason | None) -> str:
     """Return a concise operator-facing explanation for a fallback switch."""
-    label = _FALLBACK_REASON_LABELS.get(reason)
+    label = _FALLBACK_REASON_LABELS.get(reason) if reason is not None else None
     return label or str(getattr(reason, "value", None) or reason or "provider failure").replace("_", " ")
 
 

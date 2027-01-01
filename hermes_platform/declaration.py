@@ -5,9 +5,12 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Mapping, Optional
 
 from hermes_platform.resolver.app import LOCATION_KINDS, AppDef, AppLocation
+
+if TYPE_CHECKING:
+    from typing import TypeIs
 
 __all__ = [
     "KEY_NAME_RE",
@@ -112,7 +115,7 @@ def location_is_rooted(location: str, osf: str) -> bool:
     return location.startswith("/")
 
 
-def _is_relative_name(value: Any, *, allow_dirs: bool) -> bool:
+def _is_relative_name(value: Any, *, allow_dirs: bool) -> TypeIs[str]:
     """Checks the stripped value, the one later joined: an empty part rejects a leading / or \\, a colon rejects a drive."""
     if not isinstance(value, str) or not value.strip() or "://" in value:
         return False
@@ -164,7 +167,7 @@ def _parse_app_os(where: str, name: str, osf: str, raw: Any) -> AppDef:
         raise DeclarationError(f"{where}: app.{osf}.location is required")
     version = raw.get("version") or {"kind": "none"}
     _require_mapping(where, f"app.{osf}.version", version)
-    vkind = version.get("kind", "none")
+    vkind: Any = version.get("kind", "none")
     if vkind not in _APP_VERSION_KINDS:
         raise DeclarationError(f"{where}: app.{osf}.version.kind must be one of {sorted(_APP_VERSION_KINDS)}")
     only_on = _APP_VERSION_KINDS[vkind]

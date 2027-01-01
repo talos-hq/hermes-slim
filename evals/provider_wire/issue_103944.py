@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import threading
+from typing import Any
 
 REPO = Path(sys.argv[1]).resolve()
 arm = sys.argv[2]
@@ -22,7 +23,7 @@ captures = []
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -103,7 +104,7 @@ loaded = get_compatible_custom_providers(load_config())
 rows = []
 for provider in ["custom:my-gateway", "custom"]:
     for model, model_spec in models.items():
-        agent = AIAgent(
+        agent: Any = AIAgent(
             model=model,
             provider=provider,
             base_url=base_url,

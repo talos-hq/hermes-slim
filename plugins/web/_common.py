@@ -288,8 +288,13 @@ class BaseWebSearchProvider(WebSearchProvider):
     EXTRACT: bool = False
     KEYLESS: bool = False
 
-    name = property(lambda self: self.NAME)
-    display_name = property(lambda self: self.DISPLAY_NAME)
+    @property
+    def name(self) -> str:
+        return self.NAME
+
+    @property
+    def display_name(self) -> str:
+        return self.DISPLAY_NAME
 
     def is_available(self) -> bool:
         return bool(provider_env(self.KEY_ENV))

@@ -89,7 +89,7 @@ def _stream_damaged(stream, header: re.Pattern | None) -> bool:
         empty = False
         if b"\0" in chunk:
             return True
-        if not seen:
+        if not seen and header is not None:  # seen starts True when header is None, so this never changes behaviour
             window = carry + chunk
             seen = bool(header.search(window))
             carry = window[-64:]

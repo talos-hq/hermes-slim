@@ -410,6 +410,7 @@ def _sync_with_upstream_if_needed(git_cmd: list[str], cwd: Path, *, assume_yes: 
     if origin_ahead < 0 or upstream_ahead < 0:
         print("  ✗ Could not compare branches. Skipping upstream sync.")
         return False
+    assert upstream is not None  # upstream None gives origin_ahead == -1, which returned above
     if origin_ahead > 0:
         print(
             f"\nℹ Your fork has {origin_ahead} commit(s) not on upstream.\n"
@@ -430,6 +431,7 @@ def _sync_with_upstream_if_needed(git_cmd: list[str], cwd: Path, *, assume_yes: 
         # The marker's ``pre`` is what a killed move is restored to: never arm ``pre=``.
         print("  ✗ Could not resolve HEAD. Skipping upstream sync.")
         return False
+    assert pre is not None  # is_object_id(None) is False, which returned above
     target = upstream  # the counted commit is the marker's target and the merge's (m2)
     # Judged BEFORE the move, like the origin target's preflight: the marker goes on git's exit 0,
     # so a broken target must never land on the strength of the caller's later guard (review G1).
@@ -579,7 +581,12 @@ def _print_fetch_failure(stderr: str, *, git_cmd=None, root: Optional[Path] = No
     installer repair instead."""
     stderr = (stderr or "").strip()
     damaged = root is not None and _checkout_rejected_by_git(stderr, git_cmd, Path(root))
-    print(_damaged_checkout_message(Path(root)) if damaged else _classify_fetch_failure(stderr))
+    if damaged:
+        assert root is not None  # damaged is only ever True with a root
+        diagnosis = _damaged_checkout_message(Path(root))
+    else:
+        diagnosis = _classify_fetch_failure(stderr)
+    print(diagnosis)
     if stderr:
         lines = stderr.splitlines()
         for line in lines[:15]:

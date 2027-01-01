@@ -4,6 +4,7 @@ import logging
 from contextvars import ContextVar
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import replace
+from typing import Any, Callable, Optional
 
 from gateway.platforms.event import MessageEvent, ProcessingOutcome
 from gateway.session_envelope import restore_native
@@ -17,16 +18,16 @@ from persistence.core.errors import AuthorityRefusal
 
 logger = logging.getLogger(__name__)
 
-admission_author = ContextVar('admission_author', default=None)
+admission_author: ContextVar[dict[str, Any] | None] = ContextVar('admission_author', default=None)
 executing_admission = ContextVar('executing_admission', default=False)
 # The live session while the executing turn is one its viewer submitted (``is_viewer_input``), else None.
 viewer_turn: ContextVar = ContextVar('viewer_turn', default=None)
 # Set by a busy-path caller that must be released once its input is durably queued.
-busy_acceptance = ContextVar('busy_acceptance', default=None)
+busy_acceptance: ContextVar[asyncio.Future | None] = ContextVar('busy_acceptance', default=None)
 # Set beside it by a caller that must also know when the row is durably committed (a busy burst's
 # commit task, which command barriers and /restart wait on): ``busy_acceptance`` may already resolve
 # once the input's FIFO position is fixed behind an earlier input of its chat still capturing.
-busy_commit = ContextVar('busy_commit', default=None)
+busy_commit: ContextVar[asyncio.Future | None] = ContextVar('busy_commit', default=None)
 # ``_validate_native`` clauses about the message's own content, safe to name to the sender's chat.
 _CONTENT_CLAUSES = frozenset({
     'text', 'auto_skill', 'channel_prompt', 'channel_context', 'reply_expected',
@@ -57,7 +58,7 @@ def allows_volatile_busy_queue(store, session_key):
         resolve_store_db_path,
     )
 
-    resolver = getattr(store, "resolve_session_id_for_key", None)
+    resolver: Optional[Callable[[str], Optional[tuple[str, Any]]]] = getattr(store, "resolve_session_id_for_key", None)
     try:
         resolved = resolver(session_key) if callable(resolver) else None
         if resolved is None:
@@ -350,8 +351,9 @@ async def execute_admission(authority, ref, row):
         event = restore_native(row['payload'], authority.runner)
     else:
         from gateway.session_ingress_media import restore_attachments
+        attachments: dict[str, Any] = restore_attachments(row['payload'])
         event = MessageEvent(text=row['payload']['text'], source=live.source,
-                             message_id=row['admission_id'], **restore_attachments(row['payload']))
+                             message_id=row['admission_id'], **attachments)
         if 'local_automation_v1' in row['payload']:
             from gateway.session_automation import restore_local_automation
             event = restore_local_automation(authority, ref, row)
@@ -395,7 +397,7 @@ async def execute_admission(authority, ref, row):
         async with _admission_scope(authority, ref, home, row, event, captured):
             if is_api:
                 # Committed media resolves under the owning profile's home, like admission did.
-                prepared = prepare_api_execution(authority, ref, row['payload'])
+                prepared: dict[str, Any] = prepare_api_execution(authority, ref, row['payload'])
                 api_execution.set(prepared)
                 if isinstance(event.text, list):
                     # The durable transcript keeps the committed media references (the same
@@ -508,6 +510,7 @@ async def _execution_scope(authority, home):
 
     @contextmanager
     def bound():
+        assert prepared is not None  # only the no-home branch above leaves it None, and it returned already
         with _profile_runtime_scope(scope_home, prepared[0], prepared_terminal_scope=prepared[1]), \
                 remember_prepared(scope_home, prepared, generation):
             yield

@@ -17,7 +17,7 @@ import functools
 import logging
 from pathlib import Path
 import time
-from typing import Callable, Iterable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Optional
 
 from agent.async_utils import consume_detached_task_result
 from gateway.config import Platform
@@ -25,6 +25,11 @@ from gateway.platforms.base import BasePlatformAdapter
 from gateway.platforms.helpers import carry_inbound_dedup, hand_over_held_inbound
 from gateway.restart import is_foreign_startup_conflict
 from gateway.run_shutdown import _log_suppressed
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
+    from gateway.run_adapters import _UnresolvedProfileHome
 
 logger = logging.getLogger("gateway.run")
 # One adapter of each of these platforms per connect wave, in profile order, as the serial sweep connected
@@ -166,6 +171,86 @@ class _SecondaryConnectBatch:
 class GatewaySecondaryReconnectMixin:
     """Queue, rebuild and reconnect a secondary profile's platform, plus the capped plugin-load re-arm
     that both reconnect lanes (launch profile and secondaries) share."""
+
+    if TYPE_CHECKING:  # host (GatewayRunner, gateway/run.py) members, declared for the checker only
+        _running: bool
+        _shutdown_event: asyncio.Event
+        _profile_adapters: dict[str, dict[Platform, BasePlatformAdapter]]
+
+        async def _safe_adapter_disconnect(self, adapter, platform) -> None: ...
+
+        @staticmethod
+        def _adapter_disconnect_timeout_secs() -> float: ...
+
+        async def _connect_adapter_with_timeout(
+            self, adapter, platform, *, is_reconnect: bool = False, initial: bool = False
+        ) -> bool: ...
+
+        def _retain_background_task(self, task: asyncio.Task) -> asyncio.Task: ...
+
+        def _flag_reconnect_needs_attention(
+            self, platform, info: dict, now: float, *, status_key: Optional[str] = None
+        ) -> bool: ...
+
+        def _mark_platform_fatal(self, status_key: str, adapter) -> None: ...
+
+        def _adapter_may_heal(self, platform, platform_config) -> bool: ...
+
+        def _max_boot_timeout_platform(self, platforms) -> Optional[Platform]: ...
+
+        def _duplicate_credential_origins(
+            self, owner: str, profile_name: str, profile_home, platform: Platform, adapter: Any,
+        ) -> tuple: ...
+
+        def _refuse_duplicate_claim(
+            self, claim, claimed: dict[tuple, str], profile_name: str, platform: Platform, kind: str,
+            *, owner_origin: Optional[str] = None, incoming_origin: Optional[str] = None,
+        ) -> bool: ...
+
+        async def _connect_prepared_profile_adapter(
+            self, item: _StagedProfileAdapter, claimed: dict[tuple, str],
+            *, started: Optional[set[int]] = None, disconnected: Optional[set[int]] = None,
+            boot_platform: Optional[Platform] = None,
+        ) -> int: ...
+
+        def _configure_profile_adapter(
+            self, adapter: BasePlatformAdapter, profile_name: str, platform: Platform
+        ) -> None: ...
+
+        @staticmethod
+        def _routed_profile_home(profile_name: str) -> Path | _UnresolvedProfileHome | None: ...
+
+        @staticmethod
+        def _scope_or_null(scope_factory, profile_home) -> AbstractContextManager[Any]: ...
+
+        @staticmethod
+        def _adapter_credential_claim(platform: Platform, adapter: Any) -> Optional[tuple]: ...
+
+        @staticmethod
+        def _adapter_listener_claim(platform: Platform, adapter: Any) -> Optional[tuple]: ...
+
+        async def _create_adapter_off_loop_deps(
+            self, platform: Platform, config: Any) -> Optional[BasePlatformAdapter]: ...
+
+        def _live_resource_claims(self, active: str) -> dict[tuple, str]: ...
+
+        def _sync_voice_mode_state_to_adapter(self, adapter) -> None: ...
+
+        def _schedule_resume_pending_sessions(self, platform=None) -> int: ...
+
+        def _schedule_restart_notice_replay(self) -> None: ...
+
+        async def _redeliver_failed_obligations_for_platform(
+            self, platform: Platform, *, profile: Optional[str] = None,
+        ) -> int: ...
+
+        def _update_platform_runtime_status(
+            self, platform: str, *, platform_state: Optional[str] = None,
+            error_code: Optional[str] = None, error_message: Optional[str] = None,
+            needs_attention: Optional[bool] = None, retrying_since: Any = ...,
+        ) -> None: ...
+
+        async def _run_in_executor_with_context(self, func, *args) -> Any: ...
 
     def _token_contention_reconnect_delay(self, status_key: str, adapter: BasePlatformAdapter) -> float:
         """Delay before reconnecting a fatal adapter, shared by the launch profile and secondaries: 0 unless another

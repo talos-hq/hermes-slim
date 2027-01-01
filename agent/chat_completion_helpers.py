@@ -23,7 +23,7 @@ import hermes_time
 import uuid
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from hermes_cli.timeouts import get_provider_request_timeout, get_provider_stale_timeout
 from hermes_constants import PARTIAL_STREAM_STUB_ID, FINISH_REASON_LENGTH
@@ -250,8 +250,7 @@ def _provider_stream_error_from_json_decode_error(error: json.JSONDecodeError, *
                 {"code": PROVIDER_STREAM_EMPTY_FRAME_ERROR_CODE,
                     "message": "Provider stream returned an empty SSE data frame (keepalive with no payload)."},
                 None,
-            ),
-            raw_text="",
+            ), raw_text="",
             headers=headers,
         )
     safe_text = redact_sensitive_text(_sanitize_surrogates(raw_text), force=True)
@@ -1241,7 +1240,7 @@ def _resolve_nonstream_watchdogs(agent, api_kwargs: dict) -> _NonStreamWatchdogs
 
 
 def _codex_silent_hang_hint(agent, api_kwargs: dict) -> Optional[str]:
-    hint_fn = getattr(agent, "_codex_silent_hang_hint", None)
+    hint_fn: Callable[..., Optional[str]] | None = getattr(agent, "_codex_silent_hang_hint", None)
     with contextlib.suppress(Exception):
         if callable(hint_fn):
             return hint_fn(model=api_kwargs.get("model"))
@@ -1579,7 +1578,7 @@ def _assistant_tool_call_dict(agent, tool_call, index: int) -> dict:
         response_item_id if isinstance(response_item_id, str) else None)
     # Arguments are deliberately NOT redacted: this dict is replayed to the model every
     # turn, so a ``***`` mask would break credential-dependent commands (#43083).
-    tc_dict = {"id": call_id, "call_id": call_id, "response_item_id": response_item_id,
+    tc_dict: dict[str, Any] = {"id": call_id, "call_id": call_id, "response_item_id": response_item_id,
         "type": tool_call.type,
         "function": {"name": tool_call.function.name, "arguments": tool_call.function.arguments}}
     if type(output_index := getattr(tool_call, "_codex_output_index", None)) is int:
@@ -1705,7 +1704,7 @@ def build_assistant_message(agent, assistant_message, finish_reason: str) -> dic
         # Gemini text-turn signature / profile-declared reasoning carriers: top-level for the live
         # history, a private reasoning_details record for persistence (reasoning_carriers.py).
         msg.update({k: v for k, v in record.items() if k != "type"})
-        msg["reasoning_details"] = [*msg.get("reasoning_details", ()), record]
+        msg["reasoning_details"] = [*(msg.get("reasoning_details") or ()), record]
 
     if assistant_tool_calls:
         msg["tool_calls"] = [_assistant_tool_call_dict(agent, tc, i) for i, tc in enumerate(assistant_tool_calls)]
@@ -2455,7 +2454,7 @@ class _BedrockStream:
         self.agent = agent
         self.api_kwargs = api_kwargs
         self.on_first_delta = on_first_delta
-        self.result = {"response": None, "error": None}
+        self.result: dict[str, Any] = {"response": None, "error": None}
         self.first_delta_fired = False
         self.response_started = False
         # Liveness for the boto3 worker: ``for event in event_stream`` has NO read timeout,
@@ -2507,7 +2506,7 @@ class _BedrockStream:
             from agent import relay_llm
             from agent.bedrock_adapter import stream_converse_with_callbacks
             intercepted_events = []
-            writer_token = {"value": None}
+            writer_token: dict[str, Any] = {"value": None}
 
             def _stream_created(_stream: Any) -> None:
                 writer_token["value"] = claim_stream_writer(agent)
@@ -3303,7 +3302,7 @@ class _StreamingCall(StreamingWaitMonitor):
         _diag = self._new_diag()
         self._writer_token = self._attempt_stream_response = None
         self._attempt_request_client = request_client
-        _stream_context = {"manager": None, "stream": None}
+        _stream_context: dict[str, Any] = {"manager": None, "stream": None}
         base_final_message = None
         text_watch, thinking_watch = RunawayStreamWatch(), RunawayStreamWatch()
         runaway = None
@@ -3365,6 +3364,7 @@ class _StreamingCall(StreamingWaitMonitor):
                             runaway = "content"
                             break
                     elif delta_type == "thinking_delta" and getattr(delta, "thinking", ""):
+                        assert delta is not None  # getattr is truthy only on a real delta object
                         self._emit_reasoning(delta.thinking)
                         if thinking_watch.feed(delta.thinking):
                             runaway = "reasoning"

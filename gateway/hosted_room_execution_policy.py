@@ -56,7 +56,7 @@ class RoomExecutionPolicy:
         max_iterations = bounded_int(
             value["max_iterations"], error=RoomExecutionPolicyError, message="max_iterations is invalid", low=1,
             high=MAX_POLICY_ITERATIONS)
-        unsigned = {
+        unsigned: dict[str, Any] = {
             "version": POLICY_VERSION, "target_profile": target_profile, "enabled_toolsets": list(toolsets),
             "approval_mode": approval_mode, "max_iterations": max_iterations}
         supplied = str(value["policy_digest"] or "").strip().lower()
@@ -99,9 +99,11 @@ def execution_policy_mapping(*, target_profile: str, config: Mapping[str, Any] |
     from approval.gate import _YOLO_MODE_FROZEN
     from approval.context import _normalize_approval_mode
     toolsets = sorted({*_get_platform_tools(dict(config), "api_server"), "bot_room"})
-    agent = config.get("agent") if isinstance(config.get("agent"), Mapping) else {}
-    approvals = config.get("approvals") if isinstance(config.get("approvals"), Mapping) else {}
-    unsigned = {
+    agent_section = config.get("agent")
+    agent = agent_section if isinstance(agent_section, Mapping) else {}
+    approvals_section = config.get("approvals")
+    approvals = approvals_section if isinstance(approvals_section, Mapping) else {}
+    unsigned: dict[str, Any] = {
         "version": POLICY_VERSION, "target_profile": _identifier(target_profile, field="target_profile"),
         "enabled_toolsets": toolsets,
         "approval_mode": ("off" if _YOLO_MODE_FROZEN else _normalize_approval_mode(approvals.get("mode", "manual"))),

@@ -558,7 +558,9 @@ async def _start_profile_device_login(provider_id: str, profile: Optional[str]) 
     profile scope; ``_profile_device_poller`` polls and saves."""
     def _begin():
         prof = _device_login_profile(provider_id)
-        return (prof, dict(prof.start_device_login() or {})) if prof is not None else (None, {})
+        # _device_login_profile only returns a profile whose start_device_login is set.
+        start = prof.start_device_login if prof is not None else None
+        return (prof, dict(start() or {})) if start is not None else (None, {})
 
     prof, login = await scoped_to_thread(profile, _begin)
     if prof is None or not login:
@@ -879,8 +881,10 @@ async def _end_oauth_setup_metric(flow, exc: Exception) -> None:
     with contextlib.suppress(Exception):
         # A 401/403 from the start route is the provider refusing this account/client; a 504 is the
         # provider not answering in time.
-        status = exc.status_code if isinstance(exc, HTTPException) else None
-        failure = {401: "auth", 403: "auth", 504: "network"}.get(status) or setup_failure_class(exc)
+        http_exc: Any = exc  # fastapi's HTTPException, typed Any where the checker lacks fastapi
+        status = http_exc.status_code if isinstance(exc, HTTPException) else None
+        failure_by_status: dict[int | None, str] = {401: "auth", 403: "auth", 504: "network"}
+        failure = failure_by_status.get(status) or setup_failure_class(exc)
         await asyncio.to_thread(finish_provider_setup, flow, "failed", failure)
 
 

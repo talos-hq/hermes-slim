@@ -50,14 +50,18 @@ def _is_template_value(value: str) -> bool:
 def _mask_query_params(query: str) -> str:
     out, pos = [], 0
     while (key := _QUERY_PW_KEY_RE.search(query, pos)) is not None:
-        head_end = _QUERY_PW_HEAD_RE.match(query, key.end()).end()
+        head_match = _QUERY_PW_HEAD_RE.match(query, key.end())
+        assert head_match is not None  # the pattern is possessive ``*+``, so it always matches
+        head_end = head_match.end()
         head = query[key.end():head_end]
         out.append(query[pos:key.end()])
         if _is_template_value(head) and _SIBLING_KEY_RE.match(query, head_end):
             out.append(head)  # rescan from the sibling's ``;``; nothing past it was read: linear
             pos = head_end
             continue
-        pos = _QUERY_PW_REST_RE.match(query, head_end).end()
+        rest_match = _QUERY_PW_REST_RE.match(query, head_end)
+        assert rest_match is not None  # same: a possessive ``*+`` class always matches, even when empty
+        pos = rest_match.end()
         # A template is kept only as the whole value: ``PASSWORD;Zq7x`` or ``{pw};Zq7x`` is data.
         out.append(head if pos == head_end and _is_template_value(head) else "***" if pos > key.end() else "")
     out.append(query[pos:])

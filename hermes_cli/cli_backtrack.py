@@ -19,6 +19,20 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from agent.i18n import t
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes_cli.cli_commands_mixin import CLICommandsMixin
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_modal_mixin import CLIModalMixin
+    from hermes_cli.cli_session_mixin import CLISessionMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
+    from hermes_cli.cli_tui_mixin import CLITuiMixin
+    from hermes_cli.cli_tui_runtime_mixin import CLITuiRuntimeMixin
+    from pathlib import Path
+
+    class _TuiSuper(CLITuiRuntimeMixin, CLITuiMixin):  # what super() reaches from this mixin in HermesCLI
+        pass
 
 
 _BROWSE_KEYS = ("left", "right", "h", "l", "up", "down", "j", "k", "pageup", "pagedown", "enter", "q", "f")
@@ -38,8 +52,32 @@ class BacktrackResend(str):
         return (str(self),), {k: getattr(self, k) for k in self.__slots__}
 
 
-class CLIBacktrackMixin:
+class CLIBacktrackMixin(_TuiSuper if TYPE_CHECKING else object):  # super() reaches the TUI methods
     # browse: {"entries": [(ordinal, text)] newest first, "selected", "turns", "_scroll_offset", "_reveal"}
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _agent_running: Any
+        _approval_state: Any
+        _attached_images: list[Path]
+        _clarify_state: Any
+        _command_palette_state: Any
+        _command_running: Any
+        _connection_state = CLIModalMixin._connection_state
+        _handle_branch_command = CLICommandsMixin._handle_branch_command
+        _inline_pastes = CLIModalMixin._inline_pastes
+        _invalidate = CLITerminalMixin._invalidate
+        _model_picker_state: Any
+        _pending_input: Any
+        _prefill_input_buffer = CLIModalMixin._prefill_input_buffer
+        _prompt_stash: Any
+        _rewind_to_user_ordinal = CLISessionMixin._rewind_to_user_ordinal
+        _secret_state: Any
+        _slash_confirm_state: Any
+        _sudo_state: Any
+        _tui_overlay_widget = CLITuiMixin._tui_overlay_widget
+        _undo_content_to_text = CLISessionMixin._undo_content_to_text
+        conversation_history: list[dict[str, Any]]
+        session_id: Any
+
     _backtrack_state: Optional[dict[str, Any]] = None
     _backtrack_edit = None  # pending edit & resend: {"ordinal", "expected", "session_id", "number"}
     _backtrack_primed = None  # None | "hint" | "silent": the first Esc on an idle, empty composer
@@ -274,7 +312,7 @@ class CLIBacktrackMixin:
 
     def _tui_submit_buffer(self, event, buf):
         from cli import _looks_like_slash_command
-        edit = self._backtrack_edit
+        edit: dict[str, Any] | None = self._backtrack_edit
         if edit is None:
             return super()._tui_submit_buffer(event, buf)
         text = buf.text.strip()

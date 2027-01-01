@@ -258,6 +258,7 @@ class _Collector:
         self.notifier_profiles.update(str(p).strip() for p in self.profile_adapters if str(p).strip())
         config = getattr(runner, "config", None)
         if getattr(config, "multiplex_profiles", False):
+            assert config is not None  # getattr on None is False, so a truthy flag means a config
             self.notifier_profiles.update(
                 route.profile for route in config.profile_routes
                 if route.enabled and route.platform in _platform_names(runner.adapters)
@@ -297,15 +298,16 @@ class _Collector:
         """Cheap read-only probe before the writable connect() (schema init, WAL
         sidecars, checkpoints); a probe failure falls back to the writable open."""
         try:
+            profiles: Any = self.notifier_profiles  # a set that may hold None, which the checker cannot see
             count = _kbn().count_notify_subs(
-                board=slug, notifier_profiles=self.notifier_profiles, include_unowned=self.include_unowned)
+                board=slug, notifier_profiles=profiles, include_unowned=self.include_unowned)
         except Exception as exc:
             logger.debug("kanban notifier: read-only subscription probe failed "
                          "for board %s (%s); falling back to writable open", slug, exc)
             return True
         if count == 0:
             logger.debug("kanban notifier: board %s has no subscriptions owned by %s; skipping open",
-                         slug, sorted(self.notifier_profiles))
+                         slug, sorted(profiles))
         return count != 0
 
     def _gc_stale_subs(self, conn: Any, slug: str) -> None:
@@ -356,7 +358,8 @@ class _Collector:
             # No explicit init_db(): connect() already runs the migration once per
             # process, and init_db() would re-run it on a second connection racing
             # the first.
-            subs = _kbn().list_notify_subs(conn, notifier_profiles=self.notifier_profiles, include_unowned=self.include_unowned)
+            profiles: Any = self.notifier_profiles  # a set that may hold None, which the checker cannot see
+            subs = _kbn().list_notify_subs(conn, notifier_profiles=profiles, include_unowned=self.include_unowned)
             if not subs:
                 logger.debug("kanban notifier: board %s has no subscriptions", slug)
             for sub in subs:

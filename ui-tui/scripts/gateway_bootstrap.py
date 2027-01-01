@@ -63,6 +63,7 @@ def bootstrap(start: bool, recover: bool = False) -> dict:
     if attached.ticket is None:
         raise RuntimeError(failure_message(attached.receipt))
     endpoint = attached.receipt.endpoint
+    assert endpoint is not None
     url, protocols = gateway_ws_target(endpoint, attached.ticket)
     return {"url": url, "protocols": protocols,
             "profile_id": endpoint.profile_id, "instance_id": endpoint.instance_id}

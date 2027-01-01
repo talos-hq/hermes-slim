@@ -234,6 +234,7 @@ class HostTerminalRegistry(PtySessionRegistry):
         self.exits.clear()
         # Every drain is cancelled by now; a read still in flight returns within its
         # timeout, so let it finish behind us. A closed registry never spawns again.
+        assert self._drain_executor is not None  # HostTerminalRegistry always passes a ThreadPoolExecutor
         self._drain_executor.shutdown(wait=False)
 
 
@@ -305,7 +306,7 @@ async def _admit(ws: WebSocket, registry: HostTerminalRegistry):
         raise TerminalDenied()
     if token is not None and not TOKEN_RE.fullmatch(token):
         raise TerminalExpired()
-    if action == "close" and token not in registry._sessions:
+    if action == "close" and token is not None and token not in registry._sessions:
         # Missing is idempotent, but never bypass auth/host policy.
         await _send_closed(ws, token)
         return None

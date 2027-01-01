@@ -158,7 +158,7 @@ async def edit(target: PostTarget, message_id: Optional[str], text: str, *, plug
             except Exception as exc:  # a raised edit falls back like a refused one
                 logger.debug("plugin_message plugin=%s edit_message raised", plugin_id, exc_info=True)
                 sent, edited, edit_error = None, False, str(exc) or type(exc).__name__
-            if edited:
+            if edited and sent is not None:  # edited is only ever True for a non-None sent
                 result = {"ok": True, "message_id": str(sent.message_id or message_id), "edited": True}
             else:
                 result = {**await _send(target, text), "edited": False, "fallback": True,

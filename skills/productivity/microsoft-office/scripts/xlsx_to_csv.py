@@ -48,6 +48,7 @@ def main(argv=None):
 
     wb = load_workbook(args.file, data_only=args.data_only)
     ws = wb[args.sheet] if args.sheet else wb.active
+    assert ws is not None
 
     with open(args.output, "w", newline="", encoding=args.encoding) as fh:
         writer = csv.writer(fh, delimiter=args.delimiter)

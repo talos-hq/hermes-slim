@@ -348,7 +348,7 @@ def _expand_choice_from_dotenv(raw: dict) -> dict:
     if not isinstance(val, str) or "${" not in val:
         return raw
     env_path = get_env_path()
-    dotenv_map = {}
+    dotenv_map: dict[str, str] = {}
     if env_path.is_file():
         try:
             from dotenv import dotenv_values
@@ -460,10 +460,10 @@ def service_unavailable_reason() -> str | None:
     if backend is None:
         return "unsupported"
     if backend == "windows":
+        from hermes_cli.gateway_windows_store import (
+            AliasUnavailable, _python, is_packaged_program, logon_program,
+        )
         try:
-            from hermes_cli.gateway_windows_store import (
-                AliasUnavailable, _python, is_packaged_program, logon_program,
-            )
             python = _python()
             if is_packaged_program(python):
                 logon_program(python)

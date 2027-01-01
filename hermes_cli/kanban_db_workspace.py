@@ -301,7 +301,8 @@ def _managed_scratch_path_info(p: Path) -> tuple[bool, Optional[str]]:
         home_real = home.resolve(strict=False)
     except OSError:
         home = None
-    if home is not None:
+        home_real = None
+    if home is not None and home_real is not None:
         _add_root(home, home_real, ("kanban", "workspaces"), _kb.DEFAULT_BOARD)
         entries: list[Path] = []
         with contextlib.suppress(OSError):
@@ -746,7 +747,7 @@ def _resolve_worktree_workspace(task: Task, *, board: Optional[str] = None) -> t
 
     if requested.exists() and _is_linked_worktree_checkout(requested):
         actual_branch = _git_current_branch(requested)
-        if actual_branch == branch_name:
+        if actual_branch is not None and actual_branch == branch_name:
             return requested_resolved, actual_branch
         # The requested path is an existing checkout of a DIFFERENT task's
         # branch (decompose children inherit the root's workspace_path
@@ -793,7 +794,7 @@ def resolve_workspace(task: Task, *, board: Optional[str] = None) -> Path:
         return _resolve_worktree_workspace(task, board=board)[0]
     if kind == "scratch" and not task.workspace_path:
         p = _kb.workspaces_root(board=board) / task.id
-    elif kind == "scratch":
+    elif kind == "scratch" and task.workspace_path:
         # Legacy explicit-path scratch tasks get the same absolute-path guard
         # as dir: — same threat model.
         p = Path(task.workspace_path).expanduser()

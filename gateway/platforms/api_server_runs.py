@@ -16,18 +16,22 @@ import uuid
 from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 try:
     from aiohttp import web
 except ImportError:
-    web = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    web = None
 try:
     from aiohttp.web_request import RequestKey
 except ImportError:
     # Separate block: aiohttp < 3.14 lacks RequestKey, and a shared except
     # would reset the already-imported ``web`` to None (500 on POST /v1/runs).
-    RequestKey = None  # type: ignore[assignment,misc]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    RequestKey = None
 
 from gateway.platforms import api_server_drain
 from gateway.platforms.api_server_room_grants import _json_error, _room_grant_error_response, room_run_claims
@@ -115,7 +119,7 @@ class _ReleaseUnlessRun(concurrent.futures.Executor):
         return future
 
 
-def _submit_api_worker(loop, fn, *, drain_gate=None):
+def _submit_api_worker(loop, fn, *, drain_gate=None) -> Any:
     """``loop.run_in_executor(api_turn_executor(), fn)`` with the worker-lifetime count held for the submission.
 
     Increment on the submitting (handler) thread so the count is live before the worker can
@@ -308,12 +312,12 @@ def _initialize_run_state(self, *, store_factory) -> None:
     # agent/task refs for cooperative stop (the executor thread may outlive the request,
     # hence the separate stopping set), pollable statuses, and approval session keys
     # (approval core resolves by session key, clients by run_id).
-    self._run_idempotency_ids: set[str] = set()
-    self._stopping_run_ids: set[str] = set()
-    self._shutdown_interrupted_run_ids: set[str] = set()
-    self._run_shutdown_requested_at: Optional[float] = None
+    self._run_idempotency_ids = set()
+    self._stopping_run_ids = set()
+    self._shutdown_interrupted_run_ids = set()
+    self._run_shutdown_requested_at = None
     # Streaming run id -> its canonical admission id, held while that request observes the turn.
-    self._run_admission_aliases: dict[str, str] = {}
+    self._run_admission_aliases = {}
     (
         self._run_owners, self._run_streams, self._run_streams_created, self._active_run_agents,
         self._active_run_tasks, self._run_statuses, self._run_approval_sessions,
@@ -1400,6 +1404,7 @@ async def _handle_run_approval(self, request: web.Request, *, _api_server) -> we
         self, request, _api_server=_api_server, permission="approve", active_fallback=False)
     if err is not None:
         return err
+    assert run_id is not None
     try:
         body = await request.json()
     except Exception:
@@ -1482,6 +1487,7 @@ async def _handle_steer_run(self, request: web.Request, *, _api_server) -> web.R
         self, request, _api_server=_api_server, permission=None, active_fallback=False)
     if err is not None:
         return err
+    assert run_id is not None and status is not None
     owned = None
     if getattr(self.gateway_runner, 'session_authority', None) is not None:
         from gateway.platforms.api_server_authority_runs import run_admission
@@ -1518,8 +1524,9 @@ async def _handle_steer_run(self, request: web.Request, *, _api_server) -> web.R
             _person_steer_joined(owned)
             _mark_run_event(self, run_id, "run.steered", accepted=True)
             return web.json_response({"object": "hermes.run.steer", "run_id": run_id, "accepted": True})
+    steerable: Any = agent  # may be None when latched; the AttributeError is handled by the except below
     try:
-        accepted = bool(agent.steer(steer_text))
+        accepted = bool(steerable.steer(steer_text))
     except Exception as exc:
         logger.exception("[api_server] steer failed for run %s", run_id)
         return _json_error(_openai_error, _api_server._redact_api_error_text(exc), code="steer_failed", status=500)
@@ -1550,6 +1557,7 @@ async def _handle_stop_run(self, request: web.Request, *, _api_server) -> web.Re
         self, request, _api_server=_api_server, permission="stop", active_fallback=True)
     if err is not None:
         return err
+    assert status is not None
     # A run whose turn a live Bot Chat owns (``_execute_run_via_live_owner``) is not an API
     # admission: its stop is the legacy in-process task cancel below, never ``stop_run``.
     if (getattr(self.gateway_runner, 'session_authority', None) is not None

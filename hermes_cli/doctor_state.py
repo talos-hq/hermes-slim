@@ -13,6 +13,19 @@ from hermes_cli.doctor_report import (
 from hermes_cli.sizefmt import format_bytes as _human_bytes
 from hermes_platform.resolver.git import resolve_usable_git
 from persistence_assembly import open_store_admin
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from persistence.core.admin import StoreAdmin
+
+
+def _physical_store_admin(state_db_path: Path, *, read_only: bool = True) -> StoreAdmin:
+    """The store's physical admin handle. Doctor reaches these helpers only on a backend that has the capability
+    (``_check_state_db`` returns first otherwise); anywhere else the next attribute access failed regardless."""
+    from persistence.core.admin import AdminUnsupported
+    admin = open_store_admin(state_db_path, read_only=read_only)
+    assert not isinstance(admin, AdminUnsupported)
+    return admin
 
 
 def _doctor_memory_config(hermes_home: Path | None = None) -> dict:
@@ -284,7 +297,7 @@ def _check_scratch_dir(hermes_home: Path, _DHH: str) -> None:
 
 def _session_count(state_db_path: Path):
     # Read-only: doctor is a reader; a writable open of a gateway-held WAL DB is the second-writer class (#103339).
-    return open_store_admin(state_db_path).session_row_count()
+    return _physical_store_admin(state_db_path).session_row_count()
 
 
 def _write_health_reason(state_db_path: Path, *, should_fix: bool):
@@ -292,7 +305,7 @@ def _write_health_reason(state_db_path: Path, *, should_fix: bool):
     that probe is the second-writer class (#103339), so the admin probes a read-only snapshot instead; a quiet
     store is probed in place. Returns the failure reason, or None when healthy or skipped."""
     from persistence.core.admin import WRITE_PROBE_SKIPPED
-    reason = open_store_admin(state_db_path).write_health_reason(should_fix=should_fix)
+    reason = _physical_store_admin(state_db_path).write_health_reason(should_fix=should_fix)
     if reason == WRITE_PROBE_SKIPPED:
         check_info(reason)
         return None
@@ -330,7 +343,7 @@ def _repair_state_db(f: Finding, should_fix: bool, state_db_path: Path, kind: st
     ok_label, not_fixed_label, failed_issue, fix_hint = _STATE_DB_REPAIRS[kind]
     if not should_fix:
         return f.issues.append(fix_hint)
-    report = open_store_admin(state_db_path, read_only=False).repair_schema()
+    report = _physical_store_admin(state_db_path, read_only=False).repair_schema()
     if not report.get("repaired"):
         check_warn(not_fixed_label, f"({report.get('error')}; backup: {report.get('backup_path')})")
         return f.issues.append(failed_issue)
@@ -346,7 +359,7 @@ def _repair_state_db(f: Finding, should_fix: bool, state_db_path: Path, kind: st
 
 def _report_structural_damage(f: Finding, should_fix: bool, state_db_path: Path, _DHH: str, reason) -> bool:
     """True (and reported/repaired) when the canonical b-tree, not just the FTS index, is damaged."""
-    if not open_store_admin(state_db_path).has_structural_damage():
+    if not _physical_store_admin(state_db_path).has_structural_damage():
         return False
     check_warn(f"{_DHH}/state.db has structural corruption (canonical tables/indexes damaged, "
                "not the FTS index)", f"({reason})")
@@ -393,7 +406,7 @@ def _state_db_stats(issues: list, state_db_path: Path) -> None:
     """Health/stats snapshot: strictly read-only (mode=ro) so it is safe against a live DB held by
     the gateway; any failure degrades to one info line rather than failing doctor."""
     with warn_on_error("state.db stats unavailable ({e})", "", report=lambda t, _d: check_info(t)):
-        admin = open_store_admin(state_db_path)
+        admin = _physical_store_admin(state_db_path)
         rows = _render_state_db_stats(admin.stats(), holders=admin.holder_count(), host_note=host_gateway_note())
         for _kind, _text, _detail in rows:
             if _kind != "warn":
@@ -417,7 +430,7 @@ def _state_db_wal(f: Finding, should_fix: bool, state_db_path: Path) -> None:
             # Holder scan first (any other process holding the DB, or an unknown, fails closed), then run the
             # checkpoint on the exclusive repair guard so an opener arriving in between is refused, not joined.
             from persistence import StoreContention
-            admin = open_store_admin(state_db_path)
+            admin = _physical_store_admin(state_db_path)
             title = f"WAL file is large ({size // (1024*1024)} MB)"
             _SKIP = ("Large WAL file — cannot prove state.db is quiet (stop the profile's gateway first, then "
                      "run 'hermes doctor --fix' to checkpoint)")
@@ -456,7 +469,7 @@ def _retired_wal_holders(f: Finding, state_db_path: Path, _DHH: str) -> bool:
     "0 holding the DB open" beside a green state.db line — the opposite of the truth."""
     from hermes_constants import profile_cli_selector
     from sqlite_support import describe_holder_pid
-    pids = list(dict.fromkeys(pid for pid, _ in open_store_admin(state_db_path).deleted_sidecar_holders()))
+    pids = list(dict.fromkeys(pid for pid, _ in _physical_store_admin(state_db_path).deleted_sidecar_holders()))
     if not pids:
         return False
     rendered = ", ".join(describe_holder_pid(pid) for pid in pids)
@@ -596,7 +609,7 @@ def _check_skills_hub(should_fix: bool, f: Finding) -> None:
 
 # provider -> (checker, ImportError row, ImportError issue, label for "check failed"); every provider
 # still bundled or catalog-installed uses the generic check.
-_MEMORY_PROVIDER_CHECKS: dict = {}
+_MEMORY_PROVIDER_CHECKS: dict[str, tuple[Any, tuple[str, str] | None, str, str]] = {}
 
 
 def _memory_provider_generic(name: str) -> None:
@@ -634,7 +647,8 @@ def _check_memory_provider(should_fix: bool, f: Finding) -> None:
         if missing_row is None:
             check_warn(f"{label} check failed", str(_e))
         else:
-            _fail_and_issue(*missing_row, missing_issue, f.issues)
+            issue_text: Any = missing_issue  # the default tuple's None is unreachable: a real row always has its issue
+            _fail_and_issue(*missing_row, issue_text, f.issues)
     except Exception as _e:
         check_warn(f"{label} check failed", str(_e))
 

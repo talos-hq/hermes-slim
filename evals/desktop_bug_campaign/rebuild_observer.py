@@ -7,12 +7,14 @@ SessionDB teardown remain real.
 import inspect
 import os
 from pathlib import Path
+from typing import Any
 
 from tui_gateway import server
 from persistence_assembly import live_stores, store_location
 
-
-original_target = server._config_model_target
+# Split-module helpers are bound onto the server module at runtime (method_ctx.bind_module).
+server_attrs: Any = server
+original_target = server_attrs._config_model_target
 marker = Path(os.environ["HERMES_HOME"]) / "fail-rebuild"
 
 
@@ -24,7 +26,7 @@ def config_target():
     return original_target()
 
 
-server._config_model_target = config_target
+server_attrs._config_model_target = config_target
 
 
 def ownership(rid, params):

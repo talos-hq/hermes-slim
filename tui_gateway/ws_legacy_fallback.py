@@ -110,11 +110,11 @@ def _ticket_profile_request(server: Any, req: dict, home: str) -> tuple[dict, st
     request plus the home to scope ("" = launch), or an error frame and None."""
     from hermes_constants import profile_name_for_home
     from tui_gateway.contracts.registry import METHODS
-    params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    params = p if isinstance(p := req.get("params"), dict) else {}
     refused = _unavailable(req)
     if (explicit := _explicit_profile_request(server, req)) is not None:
         return explicit
-    contract = METHODS.get(req.get("method"))
+    contract = METHODS.get(req.get("method") or "")
     if contract is None or "profile" not in contract.params.model_fields:
         return req, home
     name = profile_name_for_home(home)
@@ -132,7 +132,7 @@ def _own_profile_read(server: Any, req: dict, home: str) -> dict:
     to the LAUNCH profile's store and ``session.active_list`` lists every profile's live sessions, so
     the ticket's own profile is named (or the read refused), never the launch profile's served."""
     from hermes_constants import profile_name_for_home
-    params = req.get("params") if isinstance(req.get("params"), dict) else {}
+    params = p if isinstance(p := req.get("params"), dict) else {}
     name = params.get("profile") or profile_name_for_home(home)
     try:
         resolved = server._profile_home(name) if name else None

@@ -1316,7 +1316,7 @@ def _bounded_dimensions(metric_name: str, data: Any) -> dict[str, str] | None:
         expected_fields -= set(GROUP_CHAT_SNAPSHOT_FIELDS)  # an unreadable room store leaves out only these
     if not isinstance(data, dict) or set(data) != expected_fields:
         return None
-    dimensions = {field: data.get(field) for field in sorted(expected_fields)}
+    dimensions: dict[str, Any] = {field: data.get(field) for field in sorted(expected_fields)}
     valid = counter_dimensions_are_valid(metric_name, dimensions) and _catalog_holds(metric_name, dimensions)
     return dimensions if valid else None
 

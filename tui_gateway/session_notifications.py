@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Per-session notification poller: kanban/loop/delegation events routed to the owning session,
 desktop UI wiring, HUD surface note. Bodies are rebound onto server.py's globals at install time
 (method_ctx.bind_module), so they reference server.py globals bare."""
@@ -7,6 +8,34 @@ from __future__ import annotations
 import contextlib
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from typing import Optional
+    import sys
+    import threading
+    import time
+    from .methods_session_control import _publish_session_control_snapshot
+    from .model_switch import _session_profile_runtime_scope
+    from .prompt_turn import _run_prompt_submit
+    from .server import (
+        _emit,
+        _get_db,
+        _load_cfg,
+        _methods,
+        _sessions,
+        _sessions_lock,
+        _stdio_is_rpc_channel,
+        _stdio_transport,
+    )
+    from .session_lifecycle import _session_turn_admission
+    from .session_registry import _session_lookup_key
+    from .session_transports import _session_has_live_transport
+    from .session_workdir import _session_db
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 def _notif_locked_sessions(fn, default):
@@ -314,7 +343,8 @@ def _maybe_fire_tui_heartbeat_tick(sid: str, session: dict) -> None:
     if not (sid_key := session.get("session_key") or ""):
         return
     mgr = HeartbeatManager(session_id=sid_key)
-    if not mgr.is_active() or not mgr.state.is_due() or _notif_gateway_owns_heartbeat(session, sid_key):
+    state: Any = mgr.state
+    if not mgr.is_active() or not state.is_due() or _notif_gateway_owns_heartbeat(session, sid_key):
         return  # not due, or the gateway poller owns the routed conversation — stays due there
     if not _notif_claim_turn(session):
         return  # busy — the tick coalesces to the next idle poll
@@ -323,8 +353,9 @@ def _maybe_fire_tui_heartbeat_tick(sid: str, session: dict) -> None:
         _notif_release_turn(session)
         return
     started = False
+    state_now: Any = mgr.state
     try:
-        _emit("status.update", sid, {"kind": "heartbeat", "text": f"♥ heartbeat #{mgr.state.fire_count} firing…"})
+        _emit("status.update", sid, {"kind": "heartbeat", "text": f"♥ heartbeat #{state_now.fire_count} firing…"})
         started = bool(_run_prompt_submit(f"__heartbeat__{int(time.time() * 1000)}", sid, session, prompt))
     except Exception as exc:
         _notif_log_failure("heartbeat dispatch failed", exc)
@@ -920,11 +951,12 @@ def _wire_desktop_sinks() -> None:
             return ""
         with _sessions_lock:
             return next((sid for sid, s in _sessions.items() if str(s.get("session_key") or "") == session_key), "")
+    marked: Any = process_registry
     if getattr(process_registry, "on_output", None) is None:
-        process_registry.on_output = lambda session, chunk: _emit(
+        marked.on_output = lambda session, chunk: _emit(
             "agent.terminal.output", _owner_sid(session), {"process_id": session.id, "chunk": chunk})
     if getattr(process_registry, "on_close", None) is None:
-        process_registry.on_close = lambda session, pid: _emit("terminal.close", _owner_sid(session), {"process_id": pid})
+        marked.on_close = lambda session, pid: _emit("terminal.close", _owner_sid(session), {"process_id": pid})
     if not _desktop_ui_wired:
         with contextlib.suppress(Exception):
             from tools import desktop_ui

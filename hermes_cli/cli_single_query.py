@@ -16,7 +16,7 @@ from agent.i18n import t
 from agent.interrupt_compat import request_hard_interrupt
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, overload
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("cli")
@@ -25,7 +25,11 @@ if TYPE_CHECKING:
     from cli import HermesCLI
 
 
-def _int_or(value, default: int) -> int:
+@overload
+def _int_or(value, default: None) -> int | None: ...
+@overload
+def _int_or(value, default: int) -> int: ...
+def _int_or(value, default: int | None) -> int | None:
     """``int(value)``, or ``default`` when it does not parse."""
     try:
         return int(value)
@@ -81,7 +85,9 @@ def _run_kanban_goal_loop_q(cli: HermesCLI, first_response: str, run_turn=None, 
         return
 
     def _quiet_turn(prompt: str) -> dict:
-        result = cli.agent.run_conversation(user_message=prompt, conversation_history=cli.conversation_history)
+        _agent = cli.agent
+        assert _agent is not None
+        result = _agent.run_conversation(user_message=prompt, conversation_history=cli.conversation_history)
         _sync_cli_session_id_from_agent(cli)
         resp = result.get("final_response", "") if isinstance(result, dict) else str(result)
         if resp:
@@ -200,6 +206,7 @@ def _run_quiet_single_query(cli, effective_query, emitter=None):
     turn_report_path = take_turn_report_path()
     author_kwargs = {"turn_author": author} if author is not None and _accepts_keyword(cli.agent.run_conversation, "turn_author") else {}
     with bind_quiet_session_key(getattr(cli, "session_id", "") or "default"):
+        result = None  # always rebound below: the KeyboardInterrupt branch exits (exit_single_query never returns)
         try:
             result = cli.agent.run_conversation(
                 user_message=effective_query, conversation_history=cli.conversation_history, **author_kwargs,

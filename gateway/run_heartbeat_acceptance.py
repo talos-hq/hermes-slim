@@ -95,6 +95,7 @@ async def admit_heartbeat(runner, adapter, source, session_id, route) -> bool:
     if prompt is None:
         return True
     state = manager.state
+    assert state is not None  # state.created_at below already raises AttributeError on None
     identity = json.dumps(['heartbeat', session_id, state.created_at, state.fire_count], separators=(',', ':'))
     event = MessageEvent(text=prompt, source=source, internal=True, message_id=identity,
         metadata={'gateway_session_key': route, 'gateway_session_id': session_id})

@@ -6,6 +6,7 @@ import inspect
 import logging
 import os
 import re
+from typing import Any
 
 from agent.redact import redact_sensitive_text
 
@@ -154,7 +155,8 @@ def _optional_sender_kwargs(sender, **kwargs):
 async def _registry_standalone_send(platform_name, pconfig, chat_id, message, thread_id=None):
     """One-shot text send through a plugin's ``standalone_sender_fn``."""
     sender, err = _plugin_standalone_sender(platform_name)
-    return err or await sender(pconfig, chat_id, message, thread_id=thread_id)
+    send_fn: Any = sender
+    return err or await send_fn(pconfig, chat_id, message, thread_id=thread_id)
 
 
 async def _resolve_slack_user_target(token, chat_id):

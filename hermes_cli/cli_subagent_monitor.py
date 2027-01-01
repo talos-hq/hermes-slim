@@ -157,7 +157,7 @@ class SubagentMonitor:
 
     def control(self, action, message=None, *, target=None):
         target = target or self.selected_id
-        if any(r['key'] == target for r in self.processes):
+        if target is not None and any(r['key'] == target for r in self.processes):
             if action != 'stop':
                 return {'error': t('cli.subagents.cannot_steer_process')}
             return procs.kill(target)

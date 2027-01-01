@@ -258,6 +258,7 @@ class A2ARequestHandler(BaseHTTPRequestHandler):
             (lambda: not adapter._security_context.is_trusted_peer(identity), 403, protocol.ERR_UNTRUSTED_PEER, f"peer '{identity}' not trusted"),
             (lambda: not handler_name, 200, protocol.ERR_METHOD_NOT_FOUND, f"method not found: {method}"),
         )
+        msg: Any  # the route's error text, present whenever its lambda reports a failure
         for failed, http, code, msg in checks:
             if failed():
                 if code == protocol.ERR_RATE_LIMITED:
@@ -336,14 +337,15 @@ class A2AAdapter(BasePlatformAdapter):
         # Capture the gateway loop so the HTTP thread can marshal events via run_coroutine_threadsafe.
         self._loop = asyncio.get_running_loop()
         try:
-            self._httpd = _http_server_class(self.host)((self.host, self.port), A2ARequestHandler)
+            httpd = _http_server_class(self.host)((self.host, self.port), A2ARequestHandler)
         except OSError as e:
             logger.error("A2A: could not bind %s:%s — %s", self.host, self.port, e)
             self._set_fatal_error("bind_failed", f"A2A bind failed: {e}", retryable=True)
             return False
-        self._httpd.daemon_threads = True
-        self._httpd.adapter = self  # type: ignore[attr-defined]
-        self._server_thread = _daemon_thread(self._httpd.serve_forever, "a2a-http")
+        self._httpd = httpd
+        httpd.daemon_threads = True
+        httpd.adapter = self  # type: ignore[attr-defined]
+        self._server_thread = _daemon_thread(httpd.serve_forever, "a2a-http")
         self._watchdog_stop.clear()  # disconnect sets it; reset for reconnection
         self._watchdog_thread = _daemon_thread(self._watchdog_loop, "a2a-watchdog")
         self._mark_connected()
@@ -530,7 +532,8 @@ class A2AAdapter(BasePlatformAdapter):
     def _forget_forwarded_input(self, input_id: Optional[str]) -> None:
         """Drop a fresh id a pre-admission guard refused, so its resend is refused again."""
         with self._pending_lock:
-            self._forwarded_inputs.pop(input_id, None)
+            if input_id is not None:  # keys are str: popping None would find nothing anyway
+                self._forwarded_inputs.pop(input_id, None)
 
     def _pop_pending(self, task_id: str) -> None:
         with self._pending_lock:
@@ -789,6 +792,7 @@ class A2AAdapter(BasePlatformAdapter):
         return task_id, rec, None if rec else _err(req_id, protocol.ERR_TASK_NOT_FOUND, f"task not found: {task_id}")
 
     def _rpc_tasks_get(self, req_id: Any, params: dict, agent: Optional[dict] = None) -> dict:
+        rec: Any  # set whenever error is None (see _find_task)
         _task_id, rec, error = self._find_task(req_id, params, agent)
         return error or _ok(req_id, protocol.TaskStore.to_task(rec))
 
@@ -796,9 +800,10 @@ class A2AAdapter(BasePlatformAdapter):
         offset = _to_int(params.get("pageToken") or 0, 0)
         page_size = _to_int(params.get("pageSize") or 50, 50)
         agent_slug, tenant = self._scope_for_agent(agent)
-        recs, next_offset, total = self.tasks.list(
+        listed: Any = self.tasks.list(
             context_id=str(params.get("contextId") or ""), state=str(params.get("status") or params.get("state") or ""),
             page_size=page_size, offset=max(0, offset), agent_slug=agent_slug, tenant=tenant, with_total=True)
+        recs, next_offset, total = listed
         include_artifacts = bool(params.get("includeArtifacts", False))
         return _ok(req_id, {"tasks": [protocol.TaskStore.to_task(r, include_artifacts=include_artifacts) for r in recs],
                             "nextPageToken": str(next_offset) if next_offset else "",

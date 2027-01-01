@@ -84,7 +84,10 @@ class HeartbeatState:
     @classmethod
     def from_json(cls, raw: str) -> HeartbeatState:
         data = json.loads(raw)
-        return cls(**{name: coerce(data.get(name) or default) for name, (coerce, default) in _STATE_FIELDS.items()})
+        fields: dict[str, Any] = {
+            name: coerce(data.get(name) or default) for name, (coerce, default) in _STATE_FIELDS.items()
+        }
+        return cls(**fields)
 
     def is_due(self, now: Optional[float] = None) -> bool:
         if self.status != "active" or not self.prompt or self.interval_seconds <= 0:

@@ -29,7 +29,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -293,7 +293,7 @@ def snapshot_worktree(repo_root: str, wt_path, *, reason: str, max_untracked_mb:
         _rehash_raw(wt, tenv)
         work_tree = _ok(["write-tree"], wt, tenv).strip()
         index_commit = _ok(["commit-tree", index_tree, "-p", head, "-m", f"index of {wt.name}"], wt, env).strip()
-        meta = {"version": 1, "name": wt.name, "path": str(wt), "repo_root": str(repo_root),
+        meta: dict[str, Any] = {"version": 1, "name": wt.name, "path": str(wt), "repo_root": str(repo_root),
                 "branch": branch, "head": head, "index_commit": index_commit,
                 "created": int(time.time()), "reason": reason, "skipped_untracked": skipped}
         message = f"{_SUBJECT}{wt.name}\n\n{json.dumps(meta, indent=1, ensure_ascii=False)}\n"

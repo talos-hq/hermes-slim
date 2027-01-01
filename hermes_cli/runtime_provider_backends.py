@@ -7,7 +7,7 @@ collaborators are resolved on the origin module at call time via :func:`_rp` so 
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from agent.azure_identity_adapter import is_token_provider
 from agent.secret_scope import get_secret_str
@@ -63,7 +63,8 @@ def _azure_foundry_api_key(rp, explicit_api_key: str) -> str:
 
 
 def _resolve_azure_foundry_runtime(*, requested_provider: str, model_cfg: dict[str, Any],
-                                   explicit_api_key: Optional[str] = None, explicit_base_url: Optional[str] = None,
+                                   explicit_api_key: Optional[str | Callable[[], str]] = None,
+                                   explicit_base_url: Optional[str] = None,
                                    target_model: Optional[str] = None) -> dict[str, Any]:
     """Azure Foundry: ``model.base_url`` + ``model.api_mode`` (or explicit overrides), API key from
     ``.env``/env or a per-request Entra ID token, trailing ``/v1`` stripped for Anthropic-style
@@ -123,8 +124,10 @@ def _resolve_openrouter_runtime(
     OpenRouter key and only get env keys gated on their authoritative hosts."""
     rp = _rp()
     model_cfg = rp._get_model_config()
-    cfg_base_url = model_cfg.get("base_url") if isinstance(model_cfg.get("base_url"), str) else ""
-    cfg_provider = (model_cfg.get("provider") if isinstance(model_cfg.get("provider"), str) else "").strip().lower()
+    raw_base_url = model_cfg.get("base_url")
+    cfg_base_url = raw_base_url if isinstance(raw_base_url, str) else ""
+    raw_provider = model_cfg.get("provider")
+    cfg_provider = (raw_provider if isinstance(raw_provider, str) else "").strip().lower()
     cfg_api_key = next((v.strip() for v in (model_cfg.get("api_key"), model_cfg.get("api")) if isinstance(v, str) and v.strip()), "")
     requested_norm = (requested_provider or "").strip().lower()
     # Aliases resolving to "custom" (ollama, vllm, …) follow bare-custom trust + routing rules.
@@ -148,13 +151,13 @@ def _resolve_openrouter_runtime(
     # provider: openrouter) still count as OpenRouter for key selection — otherwise the mirror's host
     # fails the openrouter.ai match and the generic custom-endpoint branch never selects
     # OPENROUTER_API_KEY for it (#10622).
-    is_openrouter_context = is_openrouter_url or (
+    is_openrouter_context = bool(is_openrouter_url or (
         requested_norm == "openrouter" and (
             (use_config_base_url and cfg_provider == "openrouter" and base_url == cfg_base_url.strip().rstrip("/"))
             or ((env_openrouter_base_url or base_url == env_openrouter_base_url)
                 and base_url == (env_openrouter_base_url or "").rstrip("/"))
         )
-    )
+    ))
     # A ``providers:`` entry that owns the resolved URL and declares a credential supplies it: on a bare
     # ``custom`` route, and on an OpenRouter mirror off openrouter.ai (the built-in key is another account's).
     from hermes_cli.runtime_provider_custom import (_model_cfg_key_env_for, _owning_entry_credential,

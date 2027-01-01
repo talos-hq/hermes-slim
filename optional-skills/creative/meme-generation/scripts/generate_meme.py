@@ -109,7 +109,7 @@ def _slugify(name: str) -> str:
     return name.lower().replace(" ", "-").replace("'", "").replace("\"", "")
 
 
-def resolve_template(identifier: str) -> dict:
+def resolve_template(identifier: str) -> dict | None:
     """Resolve a template by curated ID, imgflip name, or imgflip ID.
 
     Returns dict with: name, url, fields, source.

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Tool lifecycle callbacks (tool.start/complete/progress events), verbose-text capping/redaction, todo-state
 projection. Bodies are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare."""
 
@@ -8,6 +9,29 @@ import logging
 
 from .method_ctx import bind_module
 from .store_handles import _persistence_for
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import current_transport
+    import contextlib
+    import time
+    from .agent_callbacks import _mirror_subagent_to_child
+    from .agent_factory import (
+        _session_show_reasoning,
+        _session_verbose,
+        _tool_lifecycle_required_for_ui,
+        _tool_progress_enabled,
+    )
+    from .methods_session_control import _publish_session_control_snapshot
+    from .server import (
+        _current_runtime_session_record,
+        _emit,
+        _event_frame,
+        _sessions,
+        _sessions_lock,
+        _stdio_transport,
+        _tool_ctx,
+    )
 
 # Bound copies resolve these on server.py; the module's own (imported directly) needs them too.
 logger = logging.getLogger(__name__)
@@ -248,7 +272,9 @@ def _connector_tool_lifecycle(name: str, args: dict) -> bool:
         return True
     if name != "tool_call" or not isinstance(args, dict):
         return False
-    calls = args.get("calls") if isinstance(args.get("calls"), list) else [args]
+    calls = args.get("calls")
+    if not isinstance(calls, list):
+        calls = [args]
     return any(isinstance(call, dict) and (call.get("name") == "manage_connections"
                or is_connector_name(call.get("name"))) for call in calls)
 
@@ -337,7 +363,7 @@ def _on_tool_complete(sid: str, tool_call_id: str, name: str, args: dict, result
     metadata = prepared.pop(tool_call_id, None)
     if _connector_lifecycle_is_stale(sid, name, args):
         return
-    payload = {"tool_id": tool_call_id, "name": name, "args": args}
+    payload: dict[str, object] = {"tool_id": tool_call_id, "name": name, "args": args}
     if (labels := _tool_labels(name, args)) is not None:
         payload["labels"] = labels
     if metadata is None:
@@ -476,8 +502,8 @@ _SUBAGENT_FIELDS = (
 
 
 def _subagent_payload(event_type: str, name: str | None, preview, kw: dict, *, show_reasoning: bool) -> dict:
-    payload = {"goal": str(kw.get("goal") or ""), "task_count": int(kw.get("task_count") or 1), "task_index": int(kw.get("task_index") or 0)}
-    source = {**kw, "tool_name": name, "text": preview}
+    payload: dict[str, object] = {"goal": str(kw.get("goal") or ""), "task_count": int(kw.get("task_count") or 1), "task_index": int(kw.get("task_index") or 0)}
+    source: dict[str, Any] = {**kw, "tool_name": name, "text": preview}
     for key, present, coerce in _SUBAGENT_FIELDS:
         if present(source.get(key)):
             val = coerce(source[key])
@@ -493,7 +519,7 @@ def _subagent_payload(event_type: str, name: str | None, preview, kw: dict, *, s
     return payload
 
 
-def _progress_subagent(sid: str, name: str, preview, kw, event_type):
+def _progress_subagent(sid: str, name: str | None, preview, kw, event_type):
     payload = _subagent_payload(event_type, name, preview, kw, show_reasoning=bool(_session_show_reasoning(sid)))
     # subagent.text is the child's per-token reply, relayed solely to feed a watch window's live mirror
     # (keyed off the child sid); on the parent it's hundreds of ignored frames, so skip it.

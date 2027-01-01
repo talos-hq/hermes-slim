@@ -9,7 +9,7 @@ import hashlib
 import os
 import re
 import time
-from typing import Any
+from typing import Any, TypeVar, overload
 
 from agent.account_usage import fetch_account_usage, render_account_usage_lines
 from agent.i18n import t
@@ -17,6 +17,18 @@ from gateway.config import Platform
 from gateway.platforms.event import MessageEvent
 from gateway.session_transcript import TranscriptReadError
 from hermes_cli.status_report import build_status_fields
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.run import GatewayRunner
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.session import SessionStore
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
+    from gateway.slash_commands import GatewaySlashCommandsMixin
 
 # Log-record parity with gateway/run.py and the origin module.
 logger = logging.getLogger("gateway.run")
@@ -70,6 +82,13 @@ def _lookup_failure_reply(result) -> str | None:
     return None if result.logged_in else t("gateway.credits.not_logged_in")
 
 
+_Fallback = TypeVar('_Fallback')
+
+
+@overload
+async def _quiet(call, default: _Fallback) -> Any: ...
+@overload
+async def _quiet(call, default: None = None) -> Any | None: ...
 async def _quiet(call, default=None):
     """Await ``call()`` fail-open: any exception (sync or in the awaitable) yields *default*."""
     try:
@@ -293,6 +312,25 @@ def _capped_rows(items: list, render) -> list[str]:
 
 class GatewayStatusCommandsMixin:
     """Read-only gateway introspection commands: /status, /context, /usage, /agents, /insights, /topup."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cached_agent_for = GatewaySlashCommandsMixin._cached_agent_for
+        _check_slash_access = GatewayBusySessionMixin._check_slash_access
+        _peek_session_state = GatewayRunner._peek_session_state
+        _profile_scope_for_source = GatewayTurnMixin._profile_scope_for_source
+        _queue_depth = GatewayBusySessionMixin._queue_depth
+        _rehydrate_session_model_override = GatewayAgentCacheMixin._rehydrate_session_model_override
+        _resident_agent_for = GatewaySlashCommandsMixin._resident_agent_for
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _running_agents = GatewayRunner._running_agents
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _session_model_override = GatewayAgentCacheMixin._session_model_override
+        adapters: dict[Platform, BasePlatformAdapter]
+        async_session_store = GatewayRunner.async_session_store
+        persistence = GatewayRuntimeInitMixin.persistence
+        session_store: SessionStore
 
     async def _handle_status_command(self, event: MessageEvent) -> str:
         """Handle /status command. A caller granted ``status-egress`` without ``status`` gets only the
@@ -600,6 +638,7 @@ class GatewayStatusCommandsMixin:
         view = await _quiet(lambda: asyncio.to_thread(build_credits_view, markdown=True))
         if (reply := _lookup_failure_reply(view)) is not None:
             return reply
+        assert view is not None  # a missing view is refused by the failure reply above
         # Drop the helper's 📈 header; we print our own.
         lines = [t("gateway.topup.header")] + [ln for ln in view.balance_lines if not ln.lstrip().startswith("📈")]
         if view.identity_line:
@@ -621,6 +660,7 @@ class GatewayStatusCommandsMixin:
         state = await _quiet(lambda: asyncio.to_thread(build_subscription_state))
         if (reply := _lookup_failure_reply(state)) is not None:
             return reply
+        assert state is not None  # a missing state is refused by the failure reply above
         if state.context == "team":  # team plans belong to the org; there is no personal plan to change
             org = state.org_name or t("cli.subscription.a_team_org")
             return "\n".join((t("cli.subscription.team_header"), t("gateway.topup.team_account", org=org),
@@ -783,7 +823,7 @@ class GatewayStatusCommandsMixin:
         """``(provider, base_url)`` from the SessionDB row / most recent route when no agent is resident."""
         async def _rows():
             entry = await self.async_session_store.get_or_create_session(source)
-            store = self.persistence
+            store: Any = self.persistence
             return await store.aio.sessions.get(entry.session_id), await store.aio.usage.recent_route(entry.session_id)
         persisted, recent = await _quiet(_rows, (None, None))
         if recent is not None and recent.route.billing_provider:

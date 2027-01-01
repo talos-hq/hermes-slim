@@ -5,7 +5,7 @@ A store file is verified by its store admin, any other database here.
 
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from persistence.core.admin import AdminUnsupported
 from persistence_assembly import open_store_admin
@@ -16,7 +16,7 @@ from hermes_cli.backup_sqlite import _close_quietly
 from hermes_cli.sqlite_safe_read import connect_tracked, read_header_bytes_preopen
 
 
-def _query_ro_sqlite(path: Path, fn):
+def _query_ro_sqlite(path: Path, fn) -> tuple[Any, Exception | None]:
     """Run ``fn(conn)`` on a read-only connection to *path*; return ``(value, None)`` or ``(None, exc)``."""
     conn = None
     try:

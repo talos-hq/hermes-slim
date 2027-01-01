@@ -30,8 +30,11 @@ for mode in ("idle", "daily", "both", "none"):
     result = {"mode": mode, "same_session": new.session_id == old.session_id,
               "routed_messages": len(store.load_transcript(new.session_id))}
     explicit = store.reset_session(new.session_key)
+    assert explicit is not None  # the next line already read explicit.session_id
     result["explicit_rotated"] = explicit.session_id != new.session_id
-    result["explicit_end_reason"] = store._scoped_persistence().sessions.get(new.session_id).end_reason
+    handle = store._scoped_persistence()
+    assert handle is not None  # the same read as before, on the scoped storage handle
+    result["explicit_end_reason"] = handle.sessions.get(new.session_id).end_reason
     results.append(result)
     store.close_all_db_handles()
 print(json.dumps(results, indent=2), flush=True)

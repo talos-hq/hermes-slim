@@ -1,10 +1,14 @@
 """API source restoration cannot mint a parallel native conversation."""
 
+import json
+
 import pytest
 
 from gateway.config import Platform
 from gateway.session_contract import SessionActor, SessionRef, Submission
+from gateway.session_persistence import authority_persistence
 from persistence.core.errors import AuthorityRefusal
+from tests.fixtures.storage_holder import api_binding_key
 from tests.fixtures.storage_read import session_row
 from tests.fixtures.storage_seed import seed_session
 
@@ -26,6 +30,19 @@ def test_private_api_binding_restores_exact_route(owner):
     with pytest.raises(AuthorityRefusal, match='permission_denied'):
         bind_api_session(owner, 'foreign-native')
     assert 'foreign-native' not in owner.sessions
+
+
+def test_a_stored_binding_without_an_origin_is_refused(owner):
+    from gateway.session_api import bind_api_session, restore_api_session
+
+    seed_session(owner.persistence, 'api-no-origin', 'api_server')
+    bind_api_session(owner, 'api-no-origin')
+    meta, key = authority_persistence(owner).state_meta, api_binding_key('api-no-origin')
+    receipt = json.loads(meta.get(key))
+    receipt['entry']['origin'] = None
+    meta.set(key, json.dumps(receipt))
+    with pytest.raises(AuthorityRefusal, match='admission_conflict'):
+        restore_api_session(owner, 'api-no-origin')
 
 
 def test_private_api_binding_adopts_matching_legacy_declared_key(owner):

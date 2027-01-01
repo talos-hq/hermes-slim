@@ -111,6 +111,7 @@ class ClientPresence:
             if seen is None and report is None:
                 return None
             newest = seen if report is None or (seen is not None and seen.last_input > report.last_input) else report
+            assert newest is not None  # neither record is missing here: the early return above
             return (max(0.0, now - newest.last_input), newest.basis,
                     report.can_alert if report is not None else None)
 

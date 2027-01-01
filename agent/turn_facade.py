@@ -9,9 +9,15 @@ import logging
 import uuid
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
-from typing import Any, Dict, Generator, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
 
 from agent.lazy_forward import forward as _forward
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.activity_tracking import ActivityTrackingMixin
+    from agent.turn_scripted_prelude import Prelude
+    from run_agent import AIAgent
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -38,17 +44,21 @@ def bind_detached_fork_origin(origin: str) -> Iterator[None]:
 class TurnFacadeMixin:
     """run_conversation()/chat() (see module docstring)."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _conversation_root_id = AIAgent._conversation_root_id
+        _reset_activity_labels_after_turn = ActivityTrackingMixin._reset_activity_labels_after_turn
+
     def run_conversation(
         self, user_message: Any, system_message: str | None=None,
         conversation_history: list[dict[str, Any]] | None=None, task_id: str | None=None,
-        stream_callback: Optional[callable]=None, persist_user_message: Optional[Any]=None,
+        stream_callback: Optional[Callable[..., Any]]=None, persist_user_message: Optional[Any]=None,
         persist_user_timestamp: Optional[float]=None, persist_user_display_kind: Optional[str]=None,
         persist_user_display_metadata: Optional[dict[str, Any]]=None,
         persist_user_platform_id: Optional[str]=None, moa_config: Optional[dict[str, Any]]=None,
         turn_author: Optional[dict[str, Any]] = None,
         relay_metadata: Optional[dict[str, Any]] = None,
         title_user_message: Optional[str]=None,
-        prelude: Optional[Generator]=None,
+        prelude: Optional["Prelude"]=None,
     ) -> dict[str, Any]:
         """Forwarder — see ``agent.conversation_loop.run_conversation``."""
         # An agent built before a plugin began running its profile elsewhere (a cached gateway or
@@ -84,7 +94,7 @@ class TurnFacadeMixin:
 
         effective_task_id = task_id or str(uuid.uuid4())
         session_id = str(getattr(self, "session_id", None) or "")
-        task_context = {
+        task_context: dict[str, Any] = {
             "session_id": session_id,
             "task_id": effective_task_id,
             "platform": getattr(self, "platform", None) or "",
@@ -246,7 +256,7 @@ class TurnFacadeMixin:
                     with suppress(Exception):
                         _review_queue.note_turn_finished()
 
-    def chat(self, message: str, stream_callback: Optional[callable] = None) -> str:
+    def chat(self, message: str, stream_callback: Optional[Callable[..., Any]] = None) -> str:
         """Final response string of one turn; ``stream_callback`` receives each text delta."""
         return self.run_conversation(message, stream_callback=stream_callback)["final_response"]
 

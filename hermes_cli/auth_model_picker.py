@@ -8,8 +8,11 @@ from __future__ import annotations
 
 import logging
 import subprocess
-from typing import Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from hermes_cli.auth_constants import DEFAULT_NOUS_PORTAL_URL
+
+if TYPE_CHECKING:
+    from hermes_cli.curses_ui import RadioItem
 
 logger = logging.getLogger("hermes_cli.auth")
 
@@ -26,6 +29,7 @@ def _confirm_selection_guards(
 
     Shows one [y/N] confirm listing every warning that fired. Returns True to proceed.
     """
+    combined_message: Any = None  # bound by the import below; it is only read once warnings exist
     try:
         from hermes_cli.model_selection_guards import combined_message, selection_warnings
         warnings = selection_warnings(
@@ -71,7 +75,7 @@ class _ModelPickerRows:
         # Per-model dim annotation (e.g. "usage credits"); the row stays selectable.
         self.notes = notes or {}
         self.window_mode = usage is not None
-        if self.window_mode:
+        if usage is not None:  # == window_mode; narrows ``usage`` for the type checker
             # Free rows (never dimmed by a full allowance) come from the catalog.
             usage = usage.with_pricing(pricing)
         self.usage = usage
@@ -139,6 +143,7 @@ class _ModelPickerRows:
     def _cost_segments(self, mid: str) -> list[tuple[str, str | None]]:
         """Window row: padded name (dim when a full allowance stops it) + ``3×`` / ``Free`` (Free green,
         every multiplier plain: one neutral style, so no client-side tiering)."""
+        assert self.usage is not None  # segments() calls this only in window mode, where usage is set
         segs: list[tuple[str, str | None]] = [(f"{mid:<{self.name_col}}", "dim" if self.usage.blocks(mid) else None)]
         chip = self.chips.get(mid, "")
         segs.extend(((_GAUGE_GAP, None), (f"{chip:<{self.chip_col}}", "green" if chip and chip == self.free_chip else None)))
@@ -180,7 +185,7 @@ class _ModelPickerRows:
         content starts at col 5."""
         pad = " " * 5
         lines: list[str] = []
-        if self.window_mode:
+        if self.window_mode and self.usage is not None:  # window_mode implies usage is set
             from hermes_cli.model_picker_usage import plan_gauge_lines
             for i, line in enumerate(plan_gauge_lines(self.usage)):
                 suffix = f" — {self.usage.included_summary}" if i == 0 else ""
@@ -300,7 +305,7 @@ def _prompt_model_selection(
     # Try arrow-key menu first, fall back to number input.
     try:
         from hermes_cli.curses_ui import curses_radiolist
-        choices = [rows.segments(mid) for mid in ordered] + [_CUSTOM_LABEL, _SKIP_LABEL]
+        choices: list[RadioItem] = [*[rows.segments(mid) for mid in ordered], _CUSTOM_LABEL, _SKIP_LABEL]
 
         unavailable_footer = unavailable_message.strip()
         if not unavailable_footer and _unavailable:

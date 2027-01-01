@@ -7,6 +7,7 @@ service like any other member (``CanonicalHostedRoomService`` inherits the peer 
 """
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -20,7 +21,7 @@ def _api_server(authority):
     return adapters.get(Platform.API_SERVER)
 
 
-def room_link(authority):
+def room_link(authority) -> dict[str, Any]:
     """Whether this gateway can host a member of another gateway's room; else the first missing piece."""
     from gateway import hosted_rooms
     from gateway.hosted_room_peer import gateway_room_grant_secret_available
@@ -119,6 +120,8 @@ def register(service, params):
     except (HostedRoomPeerError, TypeError, KeyError) as exc:
         raise AuthorityRefusal('invalid_params') from exc
     disbanding = None
+    gateway_id: Any = None
+    epoch: Any = None
     try:
         with service.peer_route_lock:
             gateway_id, epoch = service.route_authority(room_id)

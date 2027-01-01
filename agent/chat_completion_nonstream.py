@@ -1,5 +1,7 @@
 """Request-local worker lifecycle, watchdog polling, and wait status."""
 
+from typing import Any
+
 from agent import chat_completion_helpers as h
 from agent import chat_completion_wait_notice as wn
 
@@ -14,7 +16,7 @@ class _NonStreamRequest:
     def __init__(self, agent, api_kwargs: dict):
         self.agent = agent
         self.api_kwargs = api_kwargs
-        self.result = {"response": None, "error": None}
+        self.result: dict[str, Any] = {"response": None, "error": None}
         self.clients = h._RequestClientRegistry(agent)
         # Request-local cancel flag: agent._interrupt_requested is cleared at turn
         # boundaries but this daemon worker can outlive the turn, so it must know THIS
@@ -42,7 +44,7 @@ class _NonStreamRequest:
         self.call_start = h.time.time()
         self.wait_notice_started_ts = None
         self.wait_notice = wn.WaitNoticeState()
-        self.thread = None
+        self.thread: h.threading.Thread | None = None
 
     def _install_codex_request_token(self) -> None:
         if self.codex_token is not None and not self.codex_retired:  # retired before start: don't re-publish
@@ -92,7 +94,8 @@ class _NonStreamRequest:
             self.result["error"] = e
         finally:
             if watchdog_state_var is not None:
-                watchdog_state_var.reset(watchdog_context_token)
+                reset_token: Any = watchdog_context_token  # set together with the var above; Token is never None here
+                watchdog_state_var.reset(reset_token)
             # Retire first: close_once can raise, and a leaked token would let
             # a later worker mistake itself for the owning attempt.
             self._retire_codex_request_token()
@@ -111,6 +114,7 @@ class _NonStreamRequest:
 
     def _await_worker_after_kill(self, timeout_message: str) -> None:
         # Wait briefly for the worker to notice the closed connection.
+        assert self.thread is not None  # the kill paths run only from the poll loop, after the worker starts
         self.thread.join(timeout=2.0)
         if self.result["error"] is None and self.result["response"] is None:
             self.result["error"] = TimeoutError(timeout_message)

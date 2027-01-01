@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 if TYPE_CHECKING:
     from gateway.session import SessionEntry
+    from gateway.session import SessionStore
+    from gateway.session_persistence import SessionPersistenceMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.session")
@@ -96,6 +98,20 @@ def transcript_append_kwargs(session_id: str, message: dict[str, Any], *, fallba
 class SessionTranscriptMixin:
     """SessionStore transcript I/O: SQLite append with a per-session retry queue,
     compression-reroute following, FTS corruption recovery, rewrite/rewind/load."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _dirty_transcripts: dict[str, list[dict[str, Any]]]
+        _entries: dict[str, SessionEntry]
+        _entry_locked = SessionPersistenceMixin._entry_locked
+        _lazy = SessionStore._lazy
+        _lock = SessionStore._lock
+        _owner_key_for_session_id = SessionPersistenceMixin._owner_key_for_session_id
+        _persistence_for_session_id = SessionPersistenceMixin._persistence_for_session_id
+        _save = SessionPersistenceMixin._save
+        _scoped_persistence = SessionPersistenceMixin._scoped_persistence
+        _transcript_append_failures: dict[str, int]
+        _transcript_reroutes: dict[str, str]
+        _transcript_retry_lock: threading.Lock
 
     _MAX_PENDING_PER_SESSION = 200  # in-memory pending messages per session (DB broken)
     # Cooldown between FTS5 rebuild attempts (see _rebuild_fts_once); avoids permanently
@@ -238,7 +254,7 @@ class SessionTranscriptMixin:
         store."""
         owner = self._persistence_for_session_id(session_id)
         tip = owner.lineage.tip(session_id) if owner is not None else None
-        if tip and tip != session_id:
+        if owner is not None and tip and tip != session_id:
             tip_row = owner.sessions.get(tip)
             if tip_row is not None and tip_row.ended_at is None:
                 return str(tip)
@@ -631,7 +647,7 @@ class SessionTranscriptMixin:
         """
         try:
             current = self._follow_reroutes(session_id)
-            store = self._persistence_for_session_id(current)
+            store: Any = self._persistence_for_session_id(current)  # None while the store fails to open
             current = store.lineage.tip(current) or current
             seen = set()
             while current and current not in seen:
@@ -669,12 +685,12 @@ class SessionTranscriptMixin:
         session_id = self._follow_reroutes(session_id)
         with contextlib.suppress(Exception):
             # Durable successor survives restart; the reroute map doesn't.
-            store = self._persistence_for_session_id(session_id)
-            session_id = store.lineage.tip(session_id) or session_id
+            tip_store: Any = self._persistence_for_session_id(session_id)
+            session_id = tip_store.lineage.tip(session_id) or session_id
         try:
             from persistence.conversation.messages import ConversationRequest
             # repair_alternation: this feeds LIVE REPLAY; heal a durable user;user wedge once here.
-            store = self._persistence_for_session_id(session_id)
+            store: Any = self._persistence_for_session_id(session_id)
             return [m.as_openai_message() for m in store.messages.read_conversation(
                 session_id, ConversationRequest(repair_alternation=True))]
         except Exception as e:

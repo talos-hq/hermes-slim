@@ -450,7 +450,7 @@ class _Runtime:
                 return
             model_call_key = self._existing_model_call_key(session, event)
             model_call = session.model_calls.get(model_call_key) if model_call_key else None
-            if model_call is None:
+            if model_call_key is None or model_call is None:
                 return
             model_call.fields = contract.model_call_fields(event)
             if finish:
@@ -810,7 +810,8 @@ class _Runtime:
         if not task_id:
             return None
         with self._task_sessions_lock:
-            owner = self._turn_sessions.get(_session_pair(event, "turn_id"))
+            turn_pair = _session_pair(event, "turn_id")
+            owner = self._turn_sessions.get(turn_pair) if turn_pair is not None else None
             if owner is None and session_id:
                 owner = self._task_sessions.get((session_id, task_id))
             if owner is not None or not allow_task_id_fallback:
@@ -1020,8 +1021,9 @@ class _Runtime:
         """A turn the user saw end (session-close aborts excluded): trailing-failure state and interrupts."""
         route = task.model_route or session.model_state.last_route
         session.model_state.observe_turn(fields["outcome"], route, session.last_turn_ns)
-        if task.selected_route is not None and task.cost.user_turn:
-            self._with_route_run(session.session_id, session.route_run, lambda run: run.observe(task.selected_route))
+        selected_route = task.selected_route
+        if selected_route is not None and task.cost.user_turn:
+            self._with_route_run(session.session_id, session.route_run, lambda run: run.observe(selected_route))
         if task.model_route is not None and engagement_.engaged_turn(task.start_fields, task.cost.user_turn):
             self._guarded(
                 "Hermes shared-metrics engagement mark failed", self._mark,
@@ -1174,7 +1176,7 @@ class _Runtime:
         with self._lineage_lock:
             key = self._lineage_of.pop(session_id, None)
             lineage = self._lineages.get(key) if key is not None else None
-            if lineage is None:
+            if key is None or lineage is None:
                 return state, tally, tools
             lineage.open.discard(session_id)
             if state is not None and tally is not None:

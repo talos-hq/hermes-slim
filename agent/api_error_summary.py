@@ -169,6 +169,7 @@ class ApiErrorSummaryMixin:
         return str(value)
 
     @_BindsAgentProvider
+    @staticmethod
     def _summarize_api_error(error: Exception, provider: Optional[str] = None) -> str:
         """Extract a human-readable one-liner from an API error.
 

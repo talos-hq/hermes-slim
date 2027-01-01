@@ -185,7 +185,8 @@ def _fast(connection, ref, policy, agent, cfg):
         tier = current_tier(connection, ref, policy)
     else:
         tier = getattr(agent, 'service_tier', None) or parse_service_tier(cfg.get('agent', {}).get('service_tier'))
-    return {'value': {'priority': 'fast', 'ultrafast': 'ultrafast'}.get(tier, 'normal')}
+    words: dict[object, str] = {'priority': 'fast', 'ultrafast': 'ultrafast'}
+    return {'value': words.get(tier, 'normal')}
 
 
 def _service_tier(connection, ref, policy):
@@ -202,6 +203,7 @@ def _reasoning(agent, policy, cfg, connection=None, ref=None):
     value = getattr(agent, 'reasoning_config', None)
     if not isinstance(value, dict) and policy is not None:
         # The next turn's level: a typed session /reasoning, else the frozen (or followed) one.
+        assert connection is not None and ref is not None  # both are read on the next lines; None crashes there
         runner = connection.authority.runner
         value = policy.current_reasoning_config(runner, connection.authority.sessions[ref.session_id].route)
     elif not isinstance(value, dict):

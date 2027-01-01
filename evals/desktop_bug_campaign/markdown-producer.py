@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix="markdown-producer-") as temporary:
     from gateway.wake import persist_delegation_delivery
     from persistence.conversation.messages import ConversationRequest
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
     from tools.cronjob_tools import _manual_run_completion
     from agent.completion_notices.rendering import format_process_notification
@@ -34,7 +35,7 @@ with tempfile.TemporaryDirectory(prefix="markdown-producer-") as temporary:
     envelope = format_process_notification(event)
     assert envelope is not None
     store = open_persistence(profile_scope(), eager=True)
-    store.sessions.create(NewSession(session_id="markdown-probe", source="desktop"))
+    store.sessions.create(NewSession(session_id=SessionId("markdown-probe"), source="desktop"))
     # The adapter opens this home's store itself.
     adapter = APIServerAdapter(PlatformConfig(enabled=True))
     asyncio.run(persist_delegation_delivery(adapter, text=envelope, session_id="markdown-probe", evt=event))

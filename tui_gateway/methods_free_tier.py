@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Nous free-tier JSON-RPC handlers. ``free_tier.status`` answers from the
 auth store with zero network and zero side effects; ``free_tier.provision`` retries a welcome-trial claim
 that failed (desktop-only entry); ``free_tier.ack_notice``
@@ -10,6 +11,10 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 import logging
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _err, _ok
 
 logger = logging.getLogger(__name__)
 _registry = HandlerRegistry()
@@ -35,7 +40,7 @@ def _(rid, params: dict) -> dict:
         has_guest = anon_auth.has_guest()
         available = anon_auth.free_inference_active()
         enabled = available or _trial_claimable()
-        payload = {
+        payload: dict[str, Any] = {
             "has_guest": has_guest, "enabled": enabled, "available": available,
             "notice_pending": bool(available and anon_auth.guest_notice_pending()),
             "model": anon_auth.GUEST_MODEL, "label": anon_auth.FREE_TIER_LABEL}

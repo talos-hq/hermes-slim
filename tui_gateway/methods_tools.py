@@ -1,3 +1,4 @@
+
 """Tools & system / slash / insights / rollback / plugins / cron / skills / MCP JSON-RPC handlers.
 
 Rebound onto server.py's globals at install time (``method_ctx.bind_module``), so
@@ -10,6 +11,13 @@ import sys
 from pathlib import Path
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from logging import Logger
+    from ._methods_tools_globals import *
+    logger: Logger
+    _mcp_reload_gen: int  # server.py owns this counter; the `global` statements in the MCP reload handler name it
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -205,7 +213,7 @@ def _captured_exec(rid, cmd, timeout: int, *, on_result, timeout_err: tuple, fai
     """Run ``cmd`` captured (see ``_capture_run_kwargs``) and hand the CompletedProcess to
     ``on_result``; TimeoutExpired → ``timeout_err`` (code, message), other errors → ``fail_code``."""
     try:
-        return on_result(subprocess.run(cmd, cwd=os.getcwd(), shell=shell, env=env, **_capture_run_kwargs(timeout)))
+        return on_result(subprocess.run(cmd, cwd=os.getcwd(), shell=shell, env=env, check=False, **_capture_run_kwargs(timeout)))
     except subprocess.TimeoutExpired:
         return _err(rid, *timeout_err)
     except Exception as e:
@@ -276,6 +284,7 @@ _SIMPLE_RPCS = {
         {"session_id": p["session_id"], "command": p["command"][:80], "status": p["status"], "uptime": p["uptime_seconds"]}
         for p in _tools_mod("terminal_backends.process_registry").process_registry.list_sessions()]}),
 }
+_name = _code = _build = None  # the loop below always binds them: _SIMPLE_RPCS is a non-empty literal
 for _name, (_code, _build) in _SIMPLE_RPCS.items():
     # Look the builder up at call time: bind_module rebinds the table's lambdas onto server globals.
     _rpc(_name, _code)(lambda rid, params, _n=_name: _ok(rid, _SIMPLE_RPCS[_n][1](params)))
@@ -482,7 +491,7 @@ def _dispatch_quick(rid, params, session, name, arg):
             return _err(rid, 4018, refused)  # the backend a plugin runs elsewhere starts this profile's commands
         # Sanitized env: the TUI server process holds every API key in os.environ.
         env = _tools_mod("terminal_backends.local").build_subprocess_env()
-        r = subprocess.run(qc.get("command", ""), shell=True, env=env, **_capture_run_kwargs(30))  # noqa: S604 -- quick_commands are user-authored shell snippets from config, never model input
+        r = subprocess.run(qc.get("command", ""), shell=True, env=env, check=False, **_capture_run_kwargs(30))  # noqa: S604 -- quick_commands are user-authored shell snippets from config, never model input
         output = _joined_output(r)[:4000]
         output = _tools_mod("agent.redact").redact_sensitive_text(output) if output else output
         if r.returncode != 0:
@@ -671,8 +680,7 @@ def _cmd_init(rid, params, session, name, arg):
         cwd = get_session_cwd(skey) if skey else None
     if not (cwd and os.path.isdir(cwd)):  # a deleted project/removed worktree must not win
         cwd = _session_cwd(session) if session else None
-    return _ok(rid, {"type": "send", "message": build_init_prompt_for_cwd(
-        extra=arg, cwd=cwd, session_key=skey)})
+    return _ok(rid, {"type": "send", "message": build_init_prompt_for_cwd(extra=arg, cwd=cwd, session_key=skey)})
 
 
 def _cmd_moa(rid, params, session, name, arg):
@@ -746,6 +754,7 @@ def _cmd_retry(rid, params, session, name, arg):
         history, user_indices, err = _rewind_prelude(rid, session, "retry", "no previous user message to retry")
         if err:
             return err
+        assert user_indices is not None  # _rewind_prelude returns the indices whenever err is None
         _prefix, live_view = cc.history_before_user_originated_turn(history, user_indices[-1])
         try:
             content = cc.retryable_user_text(live_view.get("content"))
@@ -755,6 +764,7 @@ def _cmd_retry(rid, params, session, name, arg):
             rid, session, len(user_indices) - 1, (4018, ""), "retry: failed to persist history: ", require_retryable=True)
         if err:
             return err
+        assert rewound is not None  # _rewind_or_err returns the result whenever err is None
         content = cc.retryable_user_text(rewound[1].get("content"))
     _tui_model_friction("retry", session)
     return _ok(rid, {"type": "send", "message": content})
@@ -781,6 +791,7 @@ def _cmd_goal(rid, params, session, name, arg):
         sid_key, goals, err = _session_key_or_err(rid, session, "hermes_cli.goals", "goals")
         if err:
             return err
+        assert sid_key is not None and goals is not None  # set whenever err is None
         try:
             max_turns = int((_load_cfg().get("goals") or {}).get("max_turns", 20) or 20)
         except Exception:
@@ -806,6 +817,7 @@ def _cmd_loop(rid, params, session, name, arg):
     sid_key, loops, err = _session_key_or_err(rid, session, "hermes_cli.loops", "loops")
     if err:
         return err
+    assert sid_key is not None and loops is not None  # set whenever err is None
     from hermes_cli.heartbeat import HeartbeatManager  # /loop's controls also reach the session's /heartbeat
     result = loops.dispatch_loop_command(loops.LoopManager(session_id=sid_key), arg,
                                          heartbeat=HeartbeatManager(session_id=sid_key))
@@ -838,10 +850,12 @@ def _cmd_undo(rid, params, session, name, arg):
         _history, user_indices, err = _rewind_prelude(rid, session, "undo", "no user messages to undo")
         if err:
             return err
+        assert user_indices is not None  # _rewind_prelude returns the indices whenever err is None
         turns_undone = min(n, len(user_indices))
         rewound, err = _rewind_or_err(rid, session, len(user_indices) - turns_undone, (4004, "undo: "), "undo: ")
         if err:
             return err
+        assert rewound is not None  # _rewind_or_err returns the result whenever err is None
         active, live_view, rewound_count = rewound
         target_text = _tools_mod("session_rules.turns").flatten_message_text(live_view.get("content"))
     # Notify memory providers (same hook /branch fires) with rewound=True so cached per-turn state invalidates.
@@ -918,8 +932,7 @@ def _cmd_compress(rid, params, session, name, arg):
 # dispatcher's `_session_home_scope(session)` block: `load_on_disk_store()` reads the profile's
 # MEMORY.md/USER.md and its memory char limits (see the scope note on `_session_home_scope`,
 # #110695).
-_MEMORY_USAGE = ("Unknown /memory subcommand. "
-                 "Use: pending, approve <id>, reject <id>, approval <on|off>.")
+_MEMORY_USAGE = ("Unknown /memory subcommand. " "Use: pending, approve <id>, reject <id>, approval <on|off>.")
 _SKILLS_USAGE = ("Unknown /skills subcommand here. "
                  "Use: pending, approve <id>, reject <id>, diff <id>, approval <on|off>. "
                  "(Search/install/browse are terminal-side.)")
@@ -1042,6 +1055,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     cmd = params.get("command", "").strip()
     if not cmd:
         return _err(rid, 4004, "empty command")
@@ -1086,6 +1100,7 @@ def _(rid, params: dict) -> dict:
     worker, err = _slash_worker_for(rid, sid, session)
     if err:
         return err
+    assert worker is not None  # _slash_worker_for returns a worker whenever err is None
     # A transcript-writing slash (/model X, /compress) claims the chat BEFORE the worker runs: the worker's CLI
     # writes the session row first, and the live mirror's gate would refuse only after that.
     from hermes_cli.codex_runtime_switch import runtime_flag_args  # `/model --runtime` only writes config
@@ -1321,8 +1336,7 @@ def _configure_session_tools(rid, params: dict, sid: str, session) -> dict:
 
 
 # ─── Cron / learning / skills ────────────────────────────────────────────────
-_CRON_UPDATE_TEXT_KEYS = (
-    "prompt", "schedule", "deliver", "model", "provider", "workdir", "script", "reasoning_effort")
+_CRON_UPDATE_TEXT_KEYS = ("prompt", "schedule", "deliver", "model", "provider", "workdir", "script", "reasoning_effort")
 
 
 def _cron_update_kwargs(params: dict) -> dict:
@@ -1392,8 +1406,7 @@ def _(rid, params: dict) -> dict:
 def _(rid, params: dict) -> dict:
     """Pre-render the ``/journey`` timeline (frames + legend/summary metadata) so Ink walks it locally."""
     try:
-        cols, rows, frames = (
-            int(params.get(k, d) or d) for k, d in (("cols", 80), ("rows", 24), ("frames", 48)))
+        cols, rows, frames = (int(params.get(k, d) or d) for k, d in (("cols", 80), ("rows", 24), ("frames", 48)))
     except (TypeError, ValueError):
         cols, rows, frames = 80, 24, 48
     graph = _tools_mod("agent.learning_graph").build_learning_graph()
@@ -1842,7 +1855,7 @@ def _plugins_update(rid, params):
         return _ok(rid, {k: result[k] for k in keys if k in result})
     if not result.get("ok"):
         return _err(rid, 4021, result.get("error") or "update failed")
-    payload = {"ok": True, "unchanged": bool(result.get("unchanged")), "name": result.get("name") or name,
+    payload: dict[str, Any] = {"ok": True, "unchanged": bool(result.get("unchanged")), "name": result.get("name") or name,
                "warnings": list(result.get("warnings") or []),
                **{k: result[k] for k in ("sha", "gateway_reloaded", "activation", "restart_required") if k in result}}
     if result.get("unchanged"):

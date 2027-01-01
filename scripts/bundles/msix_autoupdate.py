@@ -14,6 +14,7 @@ import json
 import xml.etree.ElementTree as ET
 import zipfile
 import zlib
+from typing import TypeGuard
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -151,7 +152,7 @@ def attested(verdict: object, *, arch: str, sha256: str, **expected: str) -> boo
             and carries(entry.get("facts"), expected_arch=arch, **expected))
 
 
-def _is_sha256(value: object) -> bool:
+def _is_sha256(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 

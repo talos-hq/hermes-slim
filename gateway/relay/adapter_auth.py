@@ -9,14 +9,25 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
 
 from gateway.relay.transport import RelayCredentialsMissing
+
+if TYPE_CHECKING:
+    from gateway.relay.transport import RelayTransport
 
 logger = logging.getLogger("gateway.relay.adapter")
 
 
 class RelayAuthLifecycleMixin:
     """Fatal-error states for a relay that has no credentials yet or had them revoked."""
+
+    if TYPE_CHECKING:  # host (RelayAdapter / BasePlatformAdapter) attributes, declared for the checker only
+        _transport: RelayTransport | None
+
+        def _set_fatal_error(self, code: str, message: str, *, retryable: bool) -> None: ...
+
+        async def _notify_fatal_error(self) -> None: ...
 
     def _await_relay_credentials(self, exc: RelayCredentialsMissing) -> bool:
         """Record why the relay is not connected and report the connect as failed.

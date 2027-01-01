@@ -184,6 +184,7 @@ def _transcribe_openai(
                     return _error_result(transcode_error)
                 logger.info("Retrying %s STT after transcoding %s to m4a (API rejected the original container)",
                             provider_label, Path(file_path).name)
+                assert converted_path is not None  # _transcode_audio_for_stt returns a path whenever it returns no error
                 transcription = _create_transcription(converted_path)
         transcript_text = _extract_transcript_text(transcription)
         logger.info("Transcribed %s via %s (%s, %d chars)",

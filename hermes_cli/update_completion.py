@@ -6,6 +6,7 @@ parent never imports application helpers from the replacement checkout.
 
 from __future__ import annotations
 
+from typing import Any
 import codecs
 import json
 import os
@@ -99,21 +100,25 @@ def run_completion(request: dict) -> dict:
         # char devices as TTYs), so every prompt takes its documented non-interactive path.
         # POSIX keeps stdin inherited for interactive prompts
         # (test_interactive_configuration_keeps_terminal_input).
+        spawn_options: dict[str, Any] = (
+            # detached-spawn: ok — awaited; holds the checkout lock fd so an update finishes atomically even if this parent dies
+            {"start_new_session": True, "pass_fds": checkout_lock_fds(root)} if os.name == "posix" else
+            {"creationflags": subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED})
         proc = subprocess.Popen(
             command, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-            stdin=subprocess.PIPE if os.name == "nt" else None,
-            # detached-spawn: ok — awaited; holds the checkout lock fd so an update finishes atomically even if this parent dies
-            **({"start_new_session": True, "pass_fds": checkout_lock_fds(root)} if os.name == "posix" else
-               {"creationflags": subprocess.CREATE_NO_WINDOW | CREATE_SUSPENDED}))
+            stdin=subprocess.PIPE if os.name == "nt" else None, **spawn_options)
         if os.name == "nt":
+            assert proc.stdin is not None  # stdin=PIPE was passed above on this branch
             proc.stdin.close()  # immediate EOF, never a wait no writer can end
         decoder = codecs.getincrementaldecoder("utf-8")("replace")
         try:
             # A failure here unwinds through the cleanup below, never orphans the child.
             if os.name != "posix":
                 _bind_and_resume(proc, request, request_path)
+            assert proc.stdout is not None  # stdout=PIPE was passed to Popen above
+            stdout_pipe: Any = proc.stdout  # binary pipe (a BufferedReader); typeshed sees IO[Any] through **spawn
             while True:
-                chunk = proc.stdout.read1(8192)
+                chunk = stdout_pipe.read1(8192)
                 sys.stdout.write(decoder.decode(chunk, final=not chunk))
                 sys.stdout.flush()
                 if not chunk:
@@ -145,6 +150,7 @@ def run_completion(request: dict) -> dict:
                 raise exc from cleanup_error
             raise
         finally:
+            assert proc.stdout is not None  # stdout=PIPE was passed to Popen above
             proc.stdout.close()
         code = _exit_status(code)
         try:
@@ -419,9 +425,12 @@ def _complete_selected(request: dict) -> bool:
     main.PROJECT_ROOT = root
     complete = _record_owed_user_action(request)
     update_cmd_config._LAST_SIBLING_SNAPSHOTS = request["sibling_snapshots"]
-    plan_data = request["plan"]
-    plan = None if plan_data is None else UpdatePlan(**{
-        **plan_data, "runtimes": [RuntimeRecord(**row) for row in plan_data.get("runtimes", [])]})
+    plan_data: dict[str, Any] = request["plan"]
+    plan = None
+    if plan_data is not None:
+        plan_fields: dict[str, Any] = {
+            **plan_data, "runtimes": [RuntimeRecord(**row) for row in plan_data.get("runtimes", [])]}
+        plan = UpdatePlan(**plan_fields)
     update_cmd._sweep_bytecode_after_update(request["branch"])
     # Launchers, products and post-build maintenance live in one place so an
     # install and an update cannot end in different states.

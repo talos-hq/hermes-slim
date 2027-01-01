@@ -27,7 +27,7 @@ _AGENT_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 _PASSTHROUGH_STATUSES = frozenset({400, 402, 403, 404, 409, 422, 429, 503})
 # Exchange refusals by OAuth ``error``: (status, code). A portal without the hermes-cli exchange
 # answers ``unauthorized_client``; Desktop then offers its own sign-in to connect.
-_EXCHANGE_REFUSALS = {"unauthorized_client": (409, "exchange_unsupported"),
+_EXCHANGE_REFUSALS: dict[object, tuple[int, str]] = {"unauthorized_client": (409, "exchange_unsupported"),
                       "invalid_target": (404, "invalid_target"),
                       "invalid_grant": (403, "invalid_grant")}
 

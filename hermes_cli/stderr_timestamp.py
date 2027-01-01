@@ -12,7 +12,7 @@ import threading
 from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
-from typing import BinaryIO, Sequence, TextIO
+from typing import IO, Any, Sequence, TextIO
 
 EXTERNAL_SUPERVISOR_FLAG = "--external-supervisor"
 _LAUNCHD_LABEL_ENV = "HERMES_LAUNCHD_LABEL"
@@ -48,13 +48,13 @@ def _open_log(log_path: Path) -> TextIO:
     return log_path.open("a", encoding="utf-8", buffering=1)
 
 
-def _copy_stderr_with_timestamps(stderr: BinaryIO, log_path: Path) -> None:
+def _copy_stderr_with_timestamps(stderr: IO[bytes], log_path: Path) -> None:
     with _open_log(log_path) as log_file:
         for raw_line in iter(stderr.readline, b""):
             _write_timestamped_line(log_file, raw_line.decode("utf-8", errors="replace"))
 
 
-def _copy_stdout_with_timestamps(stdout: BinaryIO) -> None:
+def _copy_stdout_with_timestamps(stdout: IO[bytes]) -> None:
     # fd 1 is the caller's target (launchd appends it to gateway.log, the logging handler's
     # file), so lines keep their destination and gain the stamp `hermes logs --since` needs.
     with open(1, "w", encoding="utf-8", buffering=1, closefd=False) as out:
@@ -62,14 +62,14 @@ def _copy_stdout_with_timestamps(stdout: BinaryIO) -> None:
             _write_timestamped_line(out, raw_line.decode("utf-8", errors="replace"))
 
 
-def _install_signal_forwarders(proc: subprocess.Popen[bytes]) -> dict[int, object]:
+def _install_signal_forwarders(proc: subprocess.Popen[bytes]) -> dict[int, Any]:
     def _forward(signum: int, _frame: object) -> None:
         try:
             proc.send_signal(signum)
         except ProcessLookupError:
             pass
 
-    previous: dict[int, object] = {}
+    previous: dict[int, Any] = {}
     # SIGUSR1 is the gateway's drain-aware restart request. launchd owns THIS wrapper's PID,
     # so `hermes update` signals us, not the gateway; an unforwarded SIGUSR1 kills the wrapper
     # (Python's default action), launchd tears the group down with SIGTERM and applies its

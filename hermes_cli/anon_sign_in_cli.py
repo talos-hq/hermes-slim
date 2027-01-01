@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 from hermes_cli.anon_sign_in import Code, SignInState, UPGRADE_CANCELLED, UPGRADE_START
 
@@ -43,7 +43,7 @@ def render_sign_in_cli(
     """
     from hermes_cli import anon_auth as _core
 
-    gen = states if states is not None else _core.run_sign_in(timeout_seconds=timeout_seconds)
+    gen: Any = states if states is not None else _core.run_sign_in(timeout_seconds=timeout_seconds)
     started = False
     try:
         for state in gen:
@@ -51,7 +51,8 @@ def render_sign_in_cli(
                 printer(UPGRADE_START)
                 started = True
             if state.kind == "code":
-                _core.render_sign_in_cli_code(state, open_browser=open_browser, chat=chat, printer=printer)
+                code_state: Any = state  # kind "code" is only ever a Code; the str kind cannot narrow
+                _core.render_sign_in_cli_code(code_state, open_browser=open_browser, chat=chat, printer=printer)
                 continue
             if state.kind == "waiting":
                 if not chat:          # in a chat the wait line already rode the code

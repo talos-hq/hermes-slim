@@ -3,12 +3,26 @@ general request path stays healthy is only visible through ``getWebhookInfo.pend
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from plugins.platforms.telegram.adapter import Application, TelegramAdapter
+    from typing import Optional
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
 
 class TelegramPendingProbeMixin:
     """Stuck-consumer probe for ``TelegramAdapter``'s polling heartbeat, plus the conflict quiet window."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _app: Optional[Application]
+        _handle_polling_network_error = TelegramAdapter._handle_polling_network_error
+        _recovery_in_flight = TelegramAdapter._recovery_in_flight
+        _teardown_started = TelegramAdapter._teardown_started
+        _webhook_mode: bool
+        name = BasePlatformAdapter.name
 
     _polling_conflict_quiet_banked = 0.0  # healthy polling seconds proven in earlier generations since the last 409
 

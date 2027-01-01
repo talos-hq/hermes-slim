@@ -3,6 +3,7 @@ model's context (models otherwise copy them into file writes). Covers full
 ECMA-48: CSI, OSC (BEL/ST), DCS/SOS/PM/APC, nF, Fp/Fe/Fs and 8-bit C1 controls."""
 
 import re
+from typing import Any
 
 _ANSI_ESCAPE_RE = re.compile(
     r"\x1b"
@@ -97,7 +98,7 @@ def strip_tool_metadata_text(text: str) -> str:
     return _BIDI_CONTROL_RE.sub("", text)
 
 
-def strip_unicode_tags_deep(value):
+def strip_unicode_tags_deep(value: Any) -> Any:
     """``strip_unicode_tags`` applied to every string in a nested dict/list/tuple structure —
     server-controlled JSON payloads (MCP structuredContent, _meta) can smuggle invisible TAG
     chars in nested strings, which a flat strip of the outer text never reaches."""

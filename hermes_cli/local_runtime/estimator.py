@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum
+from typing import Any
 
 from hermes_cli.local_runtime.gguf import GGUFHeader
 
@@ -174,7 +175,8 @@ def profile_from_gguf(header: GGUFHeader) -> ModelProfile:
             layers.append((LayerKind.RECURRENT, 0))
             continue
         if has_pattern:
-            is_swa = bool(pattern[i])
+            pattern_view: Any = pattern
+            is_swa = bool(pattern_view[i])
         else:
             # Distribute the SWA share across the first n_swa attention layers; only the
             # full/SWA split matters to the totals, not which indexes.

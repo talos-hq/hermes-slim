@@ -140,7 +140,8 @@ def _is_retryable_download_error(error: Exception) -> bool:
     if isinstance(error, (PermissionError, ValueError)):
         return False
     if isinstance(error, httpx.HTTPStatusError):
-        status = error.response.status_code
+        status_err: Any = error  # httpx is not resolved by the checker here, so the isinstance narrows to Exception
+        status = status_err.response.status_code
         return status == 429 or not 400 <= status < 500
     return True
 
@@ -342,7 +343,8 @@ async def _download_image(image_url: str, destination: Path, max_retries: int = 
     return await _download_media(
         image_url, destination, max_retries,
         media_label="Image", accept="image/*,*/*;q=0.8",
-        max_bytes=_VISION_MAX_DOWNLOAD_BYTES, timeout=_VISION_DOWNLOAD_TIMEOUT, retry_all=False)
+        max_bytes=_VISION_MAX_DOWNLOAD_BYTES,
+        timeout=_VISION_DOWNLOAD_TIMEOUT if _VISION_DOWNLOAD_TIMEOUT is not None else 30.0, retry_all=False)
 
 
 def _image_to_base64_data_url(image_path: Path, mime_type: Optional[str] = None) -> str:

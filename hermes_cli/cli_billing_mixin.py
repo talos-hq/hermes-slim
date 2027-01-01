@@ -9,6 +9,13 @@ English identifiers; only labels/descriptions are translated."""
 from __future__ import annotations
 
 from agent.i18n import t
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+
+    from cli import HermesCLI
+    from hermes_cli.cli_modal_mixin import CLIModalMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
 
 _RULE = "─" * 41
 
@@ -122,6 +129,13 @@ def _keep_going_off_choices() -> list[tuple[str, str, str]]:
 
 class CLIBillingMixin:
     """Mixin holding interactive-CLI billing and subscription handlers."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _app = HermesCLI._app
+        _normalize_slash_confirm_choice = CLIModalMixin._normalize_slash_confirm_choice
+        _prompt_text_input = CLIModalMixin._prompt_text_input
+        _prompt_text_input_modal = CLIModalMixin._prompt_text_input_modal
+        _write_osc52_clipboard = CLITerminalMixin._write_osc52_clipboard
 
     # ── Shared helpers ──
 
@@ -451,11 +465,12 @@ class CLIBillingMixin:
             head = [_change_plan_row(),
                     ("cancel_sub", t("cli.subscription.choice_cancel_subscription"), t("cli.subscription.desc_cancel_subscription"))]
         choice = self._modal_choice(t("cli.subscription.manage_your_subscription"), "", head + _change_menu_tail())
-        action = {
+        actions: dict[str | None, Callable[[], object]] = {
             "change": lambda: self._subscription_pick_tier(state),
             "keep": lambda: self._subscription_apply(state, ("resume", None)),
             "cancel_sub": lambda: self._subscription_confirm_cancel(state),
-            "portal": lambda: self._subscription_open_portal(state, manage_url)}.get(choice)
+            "portal": lambda: self._subscription_open_portal(state, manage_url)}
+        action = actions.get(choice)
         if action:
             action()
         else:
@@ -587,6 +602,7 @@ class CLIBillingMixin:
             key = idempotency_key or new_idempotency_key()
         try:
             if kind == "upgrade":
+                assert key is not None  # set above for every upgrade; new_idempotency_key() always returns a str
                 res = post_subscription_upgrade(subscription_type_id=arg, idempotency_key=key) or {}
                 status = res.get("status")
                 name = res.get("targetTierName") or t("cli.subscription.your_new_plan")
@@ -600,10 +616,11 @@ class CLIBillingMixin:
                 else:  # unknown / absent 2xx status → also ambiguous, not a flat failure
                     self._subscription_render_upgrade_ambiguous(None)
                 return
-            pending = {
+            pending_ops: dict[str, tuple[Callable[..., object], dict[str, Any]]] = {
                 "schedule": (put_subscription_pending_change, {"subscription_type_id": arg}),
                 "cancel": (put_subscription_pending_change, {"cancel": True}),
-                "resume": (delete_subscription_pending_change, {})}.get(kind)
+                "resume": (delete_subscription_pending_change, {})}
+            pending: tuple[Callable[..., object], dict[str, Any]] | None = pending_ops.get(kind)
             if pending:
                 pending[0](**pending[1])
                 self._ok(t(_PENDING_OK_KEYS[kind]))
@@ -751,7 +768,7 @@ class CLIBillingMixin:
         # One-time vs automatic — the distinction stated up front in each first sentence.
         self._dim(t("cli.billing.add_funds_now_hint"))
         _amounts = [ar.reload_to_usd, ar.threshold_usd] if ar is not None and ar.enabled else [None]
-        if all(a is not None and a.is_finite() for a in _amounts):
+        if ar is not None and all(a is not None and a.is_finite() for a in _amounts):  # ar None → _amounts [None]
             _auto_line = t("cli.billing.refill_when_low_amounts", reload_to=format_money(ar.reload_to_usd),
                            threshold=format_money(ar.threshold_usd))
         else:
@@ -764,12 +781,13 @@ class CLIBillingMixin:
         choices = _topup_menu_choices()
         if state.keep_going_on_credits is not None:
             choices.insert(2, _keep_going_row())  # after Auto-reload
-        action = {
+        actions: dict[str | None, Callable[..., object]] = {
             "buy": self._billing_buy_flow,
             "auto": self._billing_auto_reload_flow,
             "hermes": self._billing_keep_going_on_credits_flow,
             "limit": self._billing_limit_screen,
-            "portal": self._billing_open_portal}.get(self._modal_choice(t("cli.billing.topup_title"), "", choices))
+            "portal": self._billing_open_portal}
+        action = actions.get(self._modal_choice(t("cli.billing.topup_title"), "", choices))
         if action:
             action(state)
         else:
@@ -1047,7 +1065,7 @@ class CLIBillingMixin:
             if top != "edit":
                 print(f"  {t('cli.billing.cancelled_yellow')}")
                 return
-        _CANCELLED = object()
+        _CANCELLED: Any = object()
 
         def _ask_amount(label, current):
             """One amount; empty keeps `current` when editing. Decimal / kept value, or _CANCELLED (already printed)."""

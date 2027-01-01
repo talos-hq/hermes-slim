@@ -119,6 +119,7 @@ def _guard_service_domain(plan: MigrationPlan, profile: ProfileGateway) -> Optio
     if set(profile.services) == set(reference):
         return None
     from hermes_cli.gateway_migrate import _service_label as _kind_label
+    assert target is not None  # no default service implies a secondary's service; else a profile with none returned above
     against = (f"the default gateway runs under {_service_label(plan.default)}" if plan.default.services
                else f"the fleet converges on {_kind_label(target)}")
     return (f"Profile '{profile.name}' runs under {_service_label(profile)} while {against}: "

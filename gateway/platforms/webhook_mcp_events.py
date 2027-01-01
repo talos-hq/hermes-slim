@@ -78,7 +78,8 @@ async def _verification(adapter, route_name: str, route_config: dict, payload: d
 
 async def _terminated(adapter, route_name: str, route_config: dict, payload: dict, profile) -> Any:
     event = _mcp_event(route_config) or {}
-    error = payload.get("error") if isinstance(payload.get("error"), dict) else {}
+    error_value = payload.get("error")
+    error = error_value if isinstance(error_value, dict) else {}
     await asyncio.to_thread(_remove_route, route_name)
     logger.warning("[webhook] MCP server '%s' ended event subscription %s (%s): %s", event.get("server"),
                    route_name, event.get("name"), error)

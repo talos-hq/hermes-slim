@@ -41,7 +41,7 @@ _ONESHOT_INSTRUCTIONS = (
     "information to answer, say so plainly instead of guessing.\n- Be concise and direct."
 )
 
-_ROLE_LABELS = {"user": "USER", "assistant": "ASSISTANT", "tool": "TOOL RESULT"}
+_ROLE_LABELS: dict[str | None, str] = {"user": "USER", "assistant": "ASSISTANT", "tool": "TOOL RESULT"}
 
 
 def trim_snapshot_for_fork(history: Optional[list[dict[str, Any]]]) -> list[dict[str, Any]]:

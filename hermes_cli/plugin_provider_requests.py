@@ -167,6 +167,7 @@ def credentialed_provider_request(
     # Every error the plugin receives past this point is rebuilt without traceback, chain or request: those
     # reach the frames and httpx objects that hold the token, refresh token or client secret.
     refusal: Optional[BaseException] = None
+    response = None
     with httpx.Client(timeout=timeout, follow_redirects=False) as client:
         request = client.build_request(method, url, json=json, headers=dict(headers or {}))  # no credential yet
         try:
@@ -191,6 +192,7 @@ def credentialed_provider_request(
             auth_headers = request = None
     if refusal is not None:
         raise refusal
+    assert response is not None  # every path that set no refusal sent the request
     return ProviderResponse(response.status_code, dict(response.headers), response.content)
 
 

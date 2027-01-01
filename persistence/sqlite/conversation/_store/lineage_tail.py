@@ -31,7 +31,7 @@ hash), a cost that grows with the earlier segments.
 from __future__ import annotations
 
 import json
-from typing import Any, Optional
+from typing import Any, Optional, cast
 
 from persistence.conversation.messages import TranscriptCursor
 from persistence.sqlite._holder import StoreHolder
@@ -117,8 +117,9 @@ def slice_lineage_rows(
         if exact is not None:
             end = exact
         else:
+            cursor_position, positions = before_cursor.position, cast(Any, sort_positions)
             end = next(
-                (idx for idx, row in enumerate(rows) if sort_positions.get(row["id"], row["id"]) >= before_cursor.position),
+                (idx for idx, row in enumerate(rows) if positions.get(row["id"], row["id"]) >= cursor_position),
                 len(rows),
             )
         start = 0 if limit is None else max(0, end - limit)

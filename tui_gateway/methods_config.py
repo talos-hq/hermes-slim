@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Config / projects / setup JSON-RPC handlers. Bodies are rebound onto server.py's globals
 (method_ctx.bind_module) and reference them bare. ``config.set`` lives in methods_config_set.
 """
@@ -12,6 +13,46 @@ from .methods_projects import _coalesced_tree_build
 
 from hermes_constants import DEFAULT_INDICATOR_STYLE, INDICATOR_STYLES
 from hermes_constants import display_hermes_home as _display_hermes_home
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway import git_probe
+    from .agent_factory import (
+        _coerce_statusbar,
+        _display_mouse_tracking,
+        _load_approval_mode,
+        _load_service_tier,
+        _load_tool_progress_mode,
+        _resolve_agent_model_runtime,
+        _resolve_model,
+        _resolve_startup_runtime,
+    )
+    from .methods_projects import (
+        _build_project_tree,
+        _discover_repos_payload,
+        _repo_discovery_policy,
+        _repo_discovery_policy_is_default,
+        _repo_discovery_policy_key,
+        _scan_discovered_repos_remote,
+    )
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        _DETAIL_MODES,
+        _compute_mcp_rev,
+        _display_cfg,
+        _err,
+        _hermes_home,
+        _load_busy_input_mode,
+        _load_cfg,
+        _ok,
+        _profile_db,
+        _profile_home,
+        _response_profile_name,
+        _sessions,
+    )
+    from .session_workdir import _completion_cwd
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -247,7 +288,8 @@ def _cfg_get_fast(params):
             else session.get("create_service_tier_override"))
     if tier is None:
         tier = _load_service_tier()
-    return {"value": {"priority": "fast", "ultrafast": "ultrafast"}.get(tier, "normal")}
+    tiers: dict[str | None, str] = {"priority": "fast", "ultrafast": "ultrafast"}
+    return {"value": tiers.get(tier, "normal")}
 
 
 def _cfg_get_thinking_mode(params):

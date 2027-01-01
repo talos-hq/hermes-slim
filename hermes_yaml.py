@@ -6,13 +6,17 @@ Every operation owns its parser/emitter; instances must not be shared by threads
 
 from contextlib import suppress
 from io import StringIO
-from typing import Any, IO, overload
+from typing import TYPE_CHECKING, Any, IO, overload
 
 from ruamel.yaml import YAML
 from ruamel.yaml.emitter import RoundTripEmitter
-from ruamel.yaml.error import YAMLError
 from ruamel.yaml.events import MappingEndEvent
 from ruamel.yaml.resolver import VersionedResolver
+
+if TYPE_CHECKING:  # the type gate has no ruamel, and a name re-exported from a missing package is unknown to callers
+    class YAMLError(Exception): ...
+else:
+    from ruamel.yaml.error import YAMLError
 
 
 class _Yaml11Resolver(VersionedResolver):
@@ -166,10 +170,11 @@ def _move_comments_above_empty_values(node: Any) -> None:
             continue
         above = "".join(" " * token.column + token.value for token in slots[3])
         slots[3] = None
-        if getattr(value, "ca", None) is not None:
-            value.fa.set_flow_style()  # an emptied block node is otherwise written on a line of its own
-            if value.ca.comment:
-                value.ca.comment[1] = None  # the same lines, shared with the emptied node
+        emptied: Any = value
+        if getattr(emptied, "ca", None) is not None:
+            emptied.fa.set_flow_style()  # an emptied block node is otherwise written on a line of its own
+            if emptied.ca.comment:
+                emptied.ca.comment[1] = None  # the same lines, shared with the emptied node
         if slots[2] is None:
             slots[2] = CommentToken("\n" + above, CommentMark(0), None)
         else:

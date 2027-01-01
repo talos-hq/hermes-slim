@@ -128,8 +128,9 @@ def _zai_cached_endpoint(key_hash: str, default_url: str) -> tuple[str | None, s
     state = _load_provider_state(_load_auth_store(), "zai") or {}
     cached = state.get("detected_endpoint")
     known = cached.get("base_url") if isinstance(cached, dict) and cached.get("key_hash", "") == key_hash else ""
-    if known and (cached.get("probe_order") == _ZAI_PROBE_ORDER or str(cached.get("endpoint_id", "")).startswith("coding-")
-                  or float(cached.get("recheck_after") or 0) > time.time()):
+    if known and isinstance(cached, dict) and (
+            cached.get("probe_order") == _ZAI_PROBE_ORDER or str(cached.get("endpoint_id", "")).startswith("coding-")
+            or float(cached.get("recheck_after") or 0) > time.time()):
         logger.debug("Z.AI: using cached endpoint %s", known)
         return known, known
     unpersisted = _zai_unpersisted_endpoints.get(key_hash)
@@ -177,7 +178,7 @@ def _zai_probe_and_persist(api_key: str, key_hash: str, flight: str, fallback: s
         _zai_probe_outcomes[flight] = (time.monotonic(), None)
         return fallback
 
-    detected_endpoint = {
+    detected_endpoint: dict[str, object] = {
         "base_url": detected["base_url"], "endpoint_id": detected.get("id", ""),
         "model": detected.get("model", ""), "label": detected.get("label", ""),
         "key_hash": key_hash, "probe_order": _ZAI_PROBE_ORDER,

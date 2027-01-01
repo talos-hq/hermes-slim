@@ -13,7 +13,10 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from hermes_constants import get_hermes_home
 from hermes_cli.debug_redaction import redact_debug_support_text
@@ -678,8 +681,8 @@ def run_debug_delete(args):
 def run_debug(args):
     """Route debug subcommands (sweeping expired pastes opportunistically on every call)."""
     _best_effort_sweep_expired_pastes()
-    handler = {"share": run_debug_share, "delete": run_debug_delete}.get(
-        getattr(args, "debug_command", None))
+    handlers: dict[str | None, Callable[..., object]] = {"share": run_debug_share, "delete": run_debug_delete}
+    handler = handlers.get(getattr(args, "debug_command", None))
     if handler is None:
         print(_DEBUG_USAGE)
     else:

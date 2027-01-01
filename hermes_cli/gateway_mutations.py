@@ -1,6 +1,7 @@
 """Prepared native controls retain their identity across ambiguous RPC replies."""
 import json
 import uuid
+from typing import Any
 from hermes_cli.gateway_client import COMPRESS_RPC_TIMEOUT, GatewayClientError
 
 
@@ -8,7 +9,7 @@ class PreparedMutations:
     def __init__(self):
         self.pending = {}
 
-    async def apply(self, client, session_id, operation, payload, *, confirm=None):
+    async def apply(self, client, session_id, operation, payload, *, confirm=None) -> dict[str, Any]:
         """The owner's answer for this prepared mutation (retained across ambiguous replies).
 
         A guarded model target answers ``status: confirmation_required`` and writes nothing.
@@ -27,7 +28,11 @@ class PreparedMutations:
         self.retire(session_id, keep=key)
         if key not in self.pending:
             snapshot = await client.rpc('session.resume', session_id=session_id)
-            body = payload(snapshot) if callable(payload) else json.loads(key[2])
+            if callable(payload):
+                body = payload(snapshot)
+            else:
+                assert key[2] is not None  # _key stores the payload JSON for every non-callable payload
+                body = json.loads(key[2])
             if body is None:
                 return {'status': 'nothing', 'session_id': session_id, 'operation': operation}
             fence = {} if operation in _METADATA else {'expected_generation': snapshot['execution_generation']}

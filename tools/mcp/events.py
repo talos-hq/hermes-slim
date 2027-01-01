@@ -93,7 +93,9 @@ def _mcp_error(exc: BaseException) -> Optional[dict]:
     from mcp.shared.exceptions import MCPError
     if not isinstance(exc, MCPError):
         return None
-    return {"code": exc.code, "message": exc.message, **({"data": exc.data} if exc.data is not None else {})}
+    mcp_exc: Any = exc  # the mcp SDK is not resolved by the checker here, so MCPError narrows to BaseException
+    return {"code": mcp_exc.code, "message": mcp_exc.message,
+            **({"data": mcp_exc.data} if mcp_exc.data is not None else {})}
 
 
 def _subscribe_params(route_name: str, route: dict, url_base: str, state: dict) -> dict:
@@ -316,7 +318,7 @@ async def _list_event_types(session, args: dict, server_name: str) -> dict:
                    "deliver": r.get("deliver", "log"), "refreshBefore": states.get(n, {}).get("refresh_before"),
                    **({"enabled": False} if r.get("enabled", True) is False else {})}
                   for n, r in routes.items()]
-    listed = {"events": events, "subscriptions": subscribed}
+    listed: dict[str, Any] = {"events": events, "subscriptions": subscribed}
     if cursor:
         listed["truncated"] = (f"The server has more than {_MAX_LIST_PAGES} pages of event types; "
                                f"these are the first {len(events)}.")

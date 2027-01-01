@@ -11,13 +11,13 @@ from hermes_cli.cli_output import line_input
 import re
 import secrets
 import sys
-from typing import Optional
+from typing import Callable, Optional, Sequence
 
 
 # --- Field-shape validators: each returns (ok, reason_if_not_ok) so obviously-malformed input is
 # rejected before saving, sparing a round trip with Meta's 401 / 400 errors.
 
-def _rules_validator(label: str, rules):
+def _rules_validator(label: str, rules: Sequence[tuple[Callable[[str], bool], str | Callable[[str], str]]]):
     """Validator from ``(fails(stripped), reason)`` rules, checked in order after the required check.
     ``reason`` may be a str or a ``fn(stripped) -> str``."""
     def validate(value: str) -> tuple[bool, Optional[str]]:

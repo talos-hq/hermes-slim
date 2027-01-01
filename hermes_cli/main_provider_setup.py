@@ -5,8 +5,9 @@ Split out of ``hermes_cli/main.py``. Names that still live in main are imported 
 """
 
 import contextlib
+import enum
 
-from typing import Optional
+from typing import Final, Optional
 from hermes_cli.model_setup_flows_common import _ask, _ensure_dict_section, _print_numbered, _radiolist, _say
 
 
@@ -390,10 +391,16 @@ def _aux_flow_custom_endpoint(task: str, task_cfg: dict) -> None:
           + (f" · reasoning {effort}" if effort else ""))
 
 
-_CANCELLED = object()
+class _Cancelled(enum.Enum):
+    """Type of the ``_CANCELLED`` sentinel; an enum member so the checker can narrow ``is _CANCELLED``."""
+
+    CANCELLED = enum.auto()
 
 
-def _ask_index(prompt: str, count: int, *, echo_cancel: bool):
+_CANCELLED: Final = _Cancelled.CANCELLED
+
+
+def _ask_index(prompt: str, count: int, *, echo_cancel: bool) -> int | _Cancelled | None:
     """Numbered-menu input loop: 0-based index in ``range(count)``, ``None`` on blank,
     ``_CANCELLED`` on Ctrl-C/EOF (*echo_cancel* prints a blank line first)."""
     while True:
@@ -413,7 +420,7 @@ def _ask_index(prompt: str, count: int, *, echo_cancel: bool):
             return _CANCELLED
 
 
-def _prompt_provider_choice(choices, *, default=0, title="Select provider:"):
+def _prompt_provider_choice(choices, *, default=0, title="Select provider:") -> int | None:
     """Provider menu with curses arrow keys; numbered-list fallback when curses is unavailable
     (piped stdin, non-TTY). Returns the selected index, or None if the user cancels."""
     with contextlib.suppress(Exception):
@@ -761,7 +768,9 @@ def _prompt_api_key(pconfig, existing_key: str, provider_id: str = "", existing_
         return existing_key, False
     pool_backed = existing_source.startswith("credential_pool:")
     menu = "  [K]eep / [R]eplace (default K): " if pool_backed else "  [K]eep / [R]eplace / [C]lear (default K): "
-    choice = _ask(menu, raw=True, cancel_msg="", on_cancel="k").lower()
+    choice = _ask(menu, raw=True, cancel_msg="", on_cancel="k")
+    assert choice is not None  # a cancel returns on_cancel="k", so _ask never yields None here
+    choice = choice.lower()
 
     if choice.startswith("r"):
         new_key = _prompt_new_key(allow_lmstudio_default=False)

@@ -652,7 +652,7 @@ class PluginHost:
         Hermes assigns go to the plugin's object when they can cross; live handles stay local."""
         host = self
         slot = _ObjectSlot(self, ref, reload)
-        live = set(ref.get("live") or ())
+        live: set[str] = set(ref.get("live") or ())
         namespace: dict[str, Any] = {}
         for name, meta in (ref.get("methods") or {}).items():
             namespace[name] = _method_proxy(host, slot, name, meta, declared_return(base, name))

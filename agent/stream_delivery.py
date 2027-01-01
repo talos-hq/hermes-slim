@@ -13,6 +13,12 @@ from session_rules.turns import (
     _HANDOFF_MARKER_PREFIX, _MERGED_PRIOR_CONTEXT_HEADER, flatten_message_text, sanitize_context,
 )
 from agent.history_commentary import COMMENTARY_WITHHELD, commentary_items, visible_commentary
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Callable
+
+    from run_agent import AIAgent
 
 # Model-only compaction frames a reply must never open with: the handoff and the merged carrier's header.
 ECHOED_FRAMES = (_HANDOFF_MARKER_PREFIX, _MERGED_PRIOR_CONTEXT_HEADER)
@@ -134,6 +140,17 @@ def _codex_commentary_texts(agent, assistant_msg: dict[str, Any]) -> list[str]:
 
 class StreamDeliveryMixin:
     """Stream ownership, delta/reasoning hook fan-out and interim-text dedup (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _strip_think_blocks = AIAgent._strip_think_blocks
+        model: str
+        platform: str | None
+        provider: str | None
+        session_id: str | None
+        _stream_callback: Callable[..., Any] | None
+        stream_delta_callback: Callable[..., Any] | None
+        reasoning_callback: Callable[..., Any] | None
+        tool_gen_callback: Callable[..., Any] | None
 
     @staticmethod
     def _call_quietly(cb, *args) -> bool:

@@ -569,8 +569,15 @@ class GoalState:
     def from_json(cls, raw: str) -> GoalState:
         data = json.loads(raw)
         raw_subgoals = data.get("subgoals") or []
-        ints = {k: int(data.get(k) or 0) for k in ("turns_used", "consecutive_parse_failures", "consecutive_transport_failures", "waiting_on_delegations")}
-        floats = {k: float(data.get(k) or 0.0) for k in ("created_at", "last_turn_at", "waiting_until", "waiting_since")}
+        ints: dict[str, Any] = {
+            k: int(data.get(k) or 0) for k in (
+                "turns_used", "consecutive_parse_failures", "consecutive_transport_failures",
+                "waiting_on_delegations",
+            )
+        }
+        floats: dict[str, Any] = {
+            k: float(data.get(k) or 0.0) for k in ("created_at", "last_turn_at", "waiting_until", "waiting_since")
+        }
         return cls(
             goal=data.get("goal", ""),
             status=data.get("status", "active"),

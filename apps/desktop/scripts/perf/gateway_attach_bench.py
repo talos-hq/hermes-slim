@@ -104,10 +104,10 @@ def main() -> int:
     # bench recreates), so the "start one if none is running" call is a no-op.
     # Without this stub the real builder races the bench's controlled one and
     # completes instantly, hiding the very wait being measured.
-    server._start_agent_build = lambda sid, session: None
+    server_mod: Any = server
+    server_mod._start_agent_build = lambda sid, session: None
 
     # Keep the run readable: session.info frames go to the transport, not stdout.
-    server_mod: Any = server
     server_mod._emit = lambda *a, **k: False
 
     home = Path(os.environ["HERMES_HOME"])
@@ -185,7 +185,7 @@ def main() -> int:
 
             start = time.perf_counter()
             try:
-                server.dispatch(req, transport)
+                server_mod.dispatch(req, transport)
             except Exception as exc:
                 print(f"  ! {method} raised {type(exc).__name__}: {exc}")
             samples.append(time.perf_counter() - start)

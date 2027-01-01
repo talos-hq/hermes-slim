@@ -36,7 +36,7 @@ def active_work_verb(runner, loop) -> Callable[[dict[str, Any]], dict[str, Any]]
     """Handler for the control socket: runs on its executor thread, reads the runner on the loop."""
 
     def _handler(params: dict[str, Any]) -> dict[str, Any]:
-        profile = params.get("profile")
+        profile: Any = params.get("profile")
         scoped = isinstance(profile, str) and bool(profile)
         box: list[dict[str, Any]] = []
         done = threading.Event()

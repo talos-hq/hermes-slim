@@ -741,7 +741,8 @@ def _maybe_follow_capture(backend: ComputerUseBackend, res: ActionResult, do_cap
         resp["content"][0]["text"] = resp["text_summary"] = json.dumps(payload) + "\n\n" + resp["text_summary"]
         resp["action_result"] = payload
         return resp
-    return json.dumps({**json.loads(resp), **payload})  # text capture: merge the action payload in
+    text_capture: Any = resp  # the text payload of _text_capture_payload (a JSON string)
+    return json.dumps({**json.loads(text_capture), **payload})  # text capture: merge the action payload in
 
 # ── Cache files (screenshots, element spills, vision temps) ─────────────────
 def _secure_dir_policy(cache_dir) -> None:

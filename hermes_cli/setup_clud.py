@@ -12,6 +12,7 @@ the section prints the install page and exits 2 rather than guessing.
 
 from __future__ import annotations
 
+from typing import Any
 import os
 import shlex
 import subprocess
@@ -71,7 +72,7 @@ def clud_available() -> bool:
 def _run_clud_install(command: list[str], *, noninteractive: bool = False):
     # A multiplexed backend's ambient environment belongs to its launch profile.
     env = {**os.environ, "HERMES_HOME": str(get_hermes_home())}
-    options = {"env": env}
+    options: dict[str, Any] = {"env": env}
     if noninteractive:
         options.update(stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
     return subprocess.run(command, check=False, **options)

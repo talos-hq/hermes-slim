@@ -22,7 +22,7 @@ _in_flight: "weakref.WeakSet[asyncio.Event]" = weakref.WeakSet()
 def guard_under_commands(guard):
     """The guard under every command guard, settled or still in flight: a processing task that first runs
     while a command is replying belongs to the guard it was scheduled under, which a refusal hands back."""
-    while guard in _replaced_guard:
+    while guard is not None and guard in _replaced_guard:  # a None value ends the chain (`None in` is False)
         guard = _replaced_guard[guard]
     return guard
 
@@ -52,7 +52,7 @@ async def dispatch_active_session_command(adapter, event, session_key: str, cmd:
     finally:
         _in_flight.discard(command_guard)
         if not cancelled:
-            while current_guard in _replaced_guard and current_guard not in _in_flight:
+            while current_guard is not None and current_guard in _replaced_guard and current_guard not in _in_flight:
                 current_guard = _replaced_guard[current_guard]
             await _restore_after_refused_command(adapter, session_key, command_guard, current_guard, held)
     if cancelled:

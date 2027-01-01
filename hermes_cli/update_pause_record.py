@@ -49,6 +49,7 @@ import time
 import uuid
 from contextlib import contextmanager, redirect_stdout, suppress
 from pathlib import Path
+from typing import AbstractSet, Any
 
 RECORD_STEM = ".hermes-update-paused-gateways"
 MUTEX_NAME = RECORD_STEM + ".lock"
@@ -659,7 +660,7 @@ def _files(path: Path) -> list[tuple[Path, dict]]:
     return found
 
 
-def _redundant(found: list[tuple[Path, dict]], held: set[Path], retired: set[str] = frozenset()) -> set[Path]:
+def _redundant(found: list[tuple[Path, dict]], held: set[Path], retired: AbstractSet[str] = frozenset()) -> set[Path]:
     """Files that only copy an obligation another file carries or that was completed: a source an
     update absorbed but died before retiring, one of two same-id files a claim transfer left (the
     furthest-progressed copy is kept), a retired id's leftover. Never a held file."""
@@ -896,7 +897,7 @@ def split_draining(token: dict) -> dict:
     A supervised unit whose ``--force`` stop did not settle is held while its stop job still runs
     (its gateway PID may be gone already): a start now would queue behind that job."""
     live = _live_pids(token)
-    draining = {"profiles": {p: pid for p, pid in (token.get("profiles") or {}).items() if str(pid) in live},
+    draining: dict[str, Any] = {"profiles": {p: pid for p, pid in (token.get("profiles") or {}).items() if str(pid) in live},
                 "unmapped": [u for u in (token.get("unmapped") or []) if str(u.get("pid")) in live],
                 "posix_units": [u for u in (token.get("posix_units") or []) if str(u.get("pid")) in live]}
     _without(token, live)

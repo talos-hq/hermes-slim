@@ -23,10 +23,11 @@ def _parameter_ladder(first_err: Exception, client: Any, kwargs: dict[str, Any],
     from agent.auxiliary_client import _failure, _LadderRoute, _ladder_parameter_rungs
     # Keyword construction: the route tuple grows with every new ladder rung (a positional 13-tuple
     # broke the moment a sibling PR added ``timeout``); fields this ladder never reads stay None.
-    route = _LadderRoute(**{**dict.fromkeys(_LadderRoute._fields), "client": client, "task": task,
-                            "tag": tag, "async_mode": bool(tag), "resolved_provider": provider,
-                            "final_model": kwargs.get("model"),
-                            "base_info": base_url or str(getattr(client, "base_url", "") or "")})
+    route_fields: dict[str, Any] = {**dict.fromkeys(_LadderRoute._fields), "client": client, "task": task,
+                                    "tag": tag, "async_mode": bool(tag), "resolved_provider": provider,
+                                    "final_model": kwargs.get("model"),
+                                    "base_info": base_url or str(getattr(client, "base_url", "") or "")}
+    route = _LadderRoute(**route_fields)
     max_tokens = kwargs.get("max_tokens") or kwargs.get("max_completion_tokens")
     repair = yield from _ladder_parameter_rungs(_failure(route, first_err), route, kwargs, max_tokens)
     return repair.response, repair.failure, repair.repairs

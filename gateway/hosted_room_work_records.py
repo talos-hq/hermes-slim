@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import sqlite3
+from typing import Any
 
 from gateway import hosted_rooms as rooms
 from gateway import hosted_room_work_storage as storage
@@ -296,7 +297,7 @@ def capture_locked(conn, *, room_id, local_gateway_id, through_seq=None):
                             storage.scope(content)).fetchone()
     previous_record = storage.validate_stored_locked(conn, SOURCE_TABLE, previous) if previous is not None else None
     revision = previous_record["revision"] + 1 if previous_record else 1
-    record = {**content, "revision": revision, "digest": digest(content)}
+    record: dict[str, Any] = {**content, "revision": revision, "digest": digest(content)}
     if len(encode(record).encode("utf-8")) > MAX_BYTES:
         content.update(tasks=[], receipts=[], availability="unavailable", reason="bounds_exceeded")
         record = {**content, "revision": revision, "digest": digest(content)}
@@ -304,6 +305,7 @@ def capture_locked(conn, *, room_id, local_gateway_id, through_seq=None):
         validate(record)
         _validate_roster(record, json.loads(room["members_json"]))
         if spans is not None:
+            from gateway import hosted_room_work_lineage as lineage  # spans is set only by the version-2 import above
             lineage.validate_provenance(record, spans)
     except WorkRecordError:
         if reason is not None:

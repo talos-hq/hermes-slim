@@ -468,6 +468,7 @@ class XAIStreamer(StreamingTTSProvider):
                     return
                 if isinstance(item, BaseException):
                     raise item
+                assert isinstance(item, bytes)  # the pump enqueues PCM chunks; the sentinels are handled above
                 yield item
         finally:
             # Generator closed early (cap, playback failure, caller dropped

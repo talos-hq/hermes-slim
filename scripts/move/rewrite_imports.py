@@ -32,6 +32,7 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from itertools import groupby
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
@@ -320,6 +321,7 @@ class _Rewriter(cst.CSTTransformer):
             return None
         names = []
         for alias, target in zip(node.names, targets):
+            assert target is not None  # plan.new is None only for a module with no rename, never one in this import
             leaf = target.rpartition(".")[2]
             bound = alias.asname.name.value if alias.asname else alias.name.value
             asname = None if leaf == bound else cst.AsName(name=cst.Name(bound))
@@ -439,14 +441,16 @@ class _Rewriter(cst.CSTTransformer):
 
     def _leave_fstring_sink(self, original: cst.FormattedString, updated: cst.FormattedString, sink: Sink):
         """``f"pkg.mod.{name}"`` in a sink: its literal head names a moved module, so only the head changes."""
-        head = updated.parts[0] if updated.parts else None
+        head: Any = updated.parts[0] if updated.parts else None
         valid = self.plan.is_target if sink.kind == TARGET else self.plan.is_module
         if isinstance(head, cst.FormattedStringText) and len(updated.parts) > 1 and head.value.endswith(".") \
                 and "\\" not in head.value and valid(module := head.value[:-1]):
             if self._held(original, module):
                 return updated
             self._count(f"{sink.kind}-f-string")
-            return updated.with_changes(parts=[head.with_changes(value=self.plan.new(module) + "."), *updated.parts[1:]])
+            new_module = self.plan.new(module)
+            assert new_module is not None  # valid(module) held, so the module is a move target
+            return updated.with_changes(parts=[head.with_changes(value=new_module + "."), *updated.parts[1:]])
         if _imports_old(original, self.plan.renames) or _mentions_old(original, self.plan.renames):
             self._flag(original, DYNAMIC, _code(original), f"computed {sink.kind} name; check by hand")
         return updated
@@ -610,7 +614,7 @@ def _mentions_old(node: cst.CSTNode, renames: dict[str, str]) -> bool:
 
 def _imports_old(node: cst.FormattedString, renames: dict[str, str]) -> bool:
     """An f-string whose text starts with a moved module and continues with ``.{...}``."""
-    first = node.parts[0] if node.parts else None
+    first: Any = node.parts[0] if node.parts else None
     if not isinstance(first, cst.FormattedStringText):
         return False
     return any(first.value == old + "." or first.value.startswith(old + ".") and first.value.endswith(".")
@@ -777,6 +781,7 @@ def _work(item: tuple[Path, str]) -> Result:
         return Result(path, flags=[f"{path}:1  undecodable  -  not UTF-8 ({error.reason} at byte {error.start}); "
                                    "skipped, rewrite its imports by hand"])
     bom = source.startswith(_BOM)
+    assert _PLAN is not None  # set by the caller before any file is rewritten
     result = rewrite_source(source.removeprefix(_BOM), path, _PLAN)
     if bom and result.source is not None:
         result.source = _BOM + result.source
@@ -810,6 +815,7 @@ def update_moves(root: Path, renames: dict[str, str], write: bool) -> int:
     source = file.read_text(encoding="utf-8-sig")
     node = next(n for n in ast.parse(source).body if isinstance(n, ast.AnnAssign)
                 and getattr(n.target, "id", None) == "MOVES")
+    assert node.value is not None  # a MOVES annotation always carries its literal value
     moves = ast.literal_eval(node.value)
     table = {old: current_name(new, renames) or new for old, new in moves.items()} | renames
     if table == moves:
@@ -838,7 +844,10 @@ def _moves_table(root: Path) -> dict[str, str]:
         return {}
     node = next((n for n in ast.parse((root / tracked[0]).read_text(encoding="utf-8-sig")).body
                  if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", None) == "MOVES"), None)
-    return ast.literal_eval(node.value) if node is not None else {}
+    if node is None:
+        return {}
+    assert node.value is not None  # a MOVES annotation always carries its literal value
+    return ast.literal_eval(node.value)
 
 
 def _moved_names(root: Path, commit: str, renames: dict[str, str]) -> dict[str, tuple[set[str], set[str]]]:
@@ -908,6 +917,7 @@ def build_plan(root: Path, commit: str, files: list[str] | None = None) -> Plan:
 
 
 def main(argv: list[str] | None = None) -> int:
+    assert __doc__ is not None
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--from-commit", required=True, help="the move commit (git mv, plus the MOVES update)")
     parser.add_argument("--paths", nargs="*", default=[], help="limit to these files or directories")

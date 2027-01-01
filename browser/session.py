@@ -223,6 +223,7 @@ def _create_lightpanda_session(cache_key: str) -> dict[str, Any]:
     server, err = launch_lightpanda(info["session_name"], block_private_networks=not is_local_backend())
     if err:
         raise RuntimeError(err)
+    assert server is not None  # launch_lightpanda returns a server whenever its error is None
     info["cdp_url"] = server.cdp_url
     logger.info("Created Lightpanda session %s (port %s) for %s", info["session_name"], server.port, cache_key)
     return info
@@ -353,6 +354,7 @@ def get_session_info(cache_key: Optional[str] = None) -> dict[str, Any]:
 
     force_local = is_local_sidecar_key(key)
     home_key = hermes_home_key()
+    session_info: dict[str, Any] | None = None  # the first attempt always sets it: the range is never empty
     for attempt in range(_STALE_ENDPOINT_RETRIES + 1):
         generation = live_cdp_generation(home_key)
         session_info = _create_session_for_key(key, force_local)
@@ -369,9 +371,11 @@ def get_session_info(cache_key: Optional[str] = None) -> dict[str, Any]:
                     session_info = _publish(key, session_info, home_key)
                     break
         if winner is not None:
+            assert stale_ours is not None  # set to the session just built whenever a winner was found
             _lifecycle.release_session_backend(key, stale_ours)
             return winner
         logger.info("Browser endpoint changed during session creation for %s; recreating", key)
+        assert session_info is not None
         _lifecycle.release_session_backend(key, session_info)
 
     # Cloud / CDP-override sessions get the supervisor here (dialogs, frame tree, vault fill). Local

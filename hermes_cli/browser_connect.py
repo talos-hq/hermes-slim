@@ -25,7 +25,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from agent.deadline import poll_until
 from agent.proxy_bypass import is_loopback_host
@@ -244,7 +244,8 @@ def _windows_shell_progid(scheme: str) -> str | None:
         import ctypes
         from ctypes import wintypes
 
-        query = ctypes.WinDLL("shlwapi", use_last_error=True).AssocQueryStringW
+        win_ctypes: Any = ctypes  # WinDLL exists only on Windows; the checker reads this host as Linux
+        query = win_ctypes.WinDLL("shlwapi", use_last_error=True).AssocQueryStringW
         query.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR,
                           wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
         query.restype = ctypes.c_long
@@ -262,7 +263,10 @@ def _windows_registry_progid() -> str | None:
     """Registry fallback. Windows 11 25H2 Settings writes only ``UserChoiceLatest\\ProgId``;
     the legacy ``UserChoice`` key can be stale, missing, or present without a value."""
     try:
-        import winreg  # type: ignore
+        if TYPE_CHECKING:
+            winreg: Any = None
+        else:
+            import winreg
     except ImportError:
         return None
     for sub in (r"UserChoiceLatest\ProgId", "UserChoice"):

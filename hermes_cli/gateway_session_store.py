@@ -21,6 +21,7 @@ import os
 import re
 import sys
 import uuid
+from typing import Any
 
 from hermes_cli.gateway_client import GatewayClientError
 from hermes_cli.gateway_connection import RESUME_REFUSALS, GatewayConnection
@@ -62,7 +63,7 @@ class GatewaySessionStore:
     """Truthy until the viewer's gateway connection is final (main's ``if self._session_db:`` guards);
     a gateway hang-up stays truthy, and the next call redials."""
 
-    current: dict | None = None  # the opened session's snapshot; never ``__getattr__``'s refusal
+    current = None  # the opened session's snapshot; never ``__getattr__``'s refusal (typed on the instance below)
     # ``(prepared, abandon)`` while an owner-restart wait retries one open (``through_owner_restart``):
     # one dict freezing the first attempt's request across retries, and the Ctrl+C poll.
     retry: tuple | None = None
@@ -110,7 +111,7 @@ class GatewaySessionStore:
             self._reader = SurfaceLabelReader(store)
         return self._reader
 
-    def __getattr__(self, name):
+    def __getattr__(self, name) -> Any:
         if name.startswith("__"):
             raise AttributeError(name)
         if name in _READS:
@@ -330,12 +331,14 @@ class GatewaySessionStore:
     def _row_revision(self, session_id, default):
         if self._db() is None:
             return default
+        assert self.persistence is not None  # _db() sets persistence with the reader it returns
         record = self.persistence.sessions.get(session_id)
         return record.runtime_revision if record is not None else default
 
     def _title_holder(self, session_id, title):
         if self._db() is None or not title:
             return None
+        assert self.persistence is not None  # _db() sets persistence with the reader it returns
         return self.persistence.sessions.title_holder(title, excluding=session_id)
 
     def _leave(self, session_id):
@@ -383,6 +386,7 @@ class GatewaySessionStore:
         state = self.connection.states.get(session_id)
         reachable = state is not None and state.subscription_id is not None and not self.connection.final
         if reachable:
+            assert state is not None  # reachable is only set when state exists
             try:
                 # Hung up: redial first, so the detach names the subscription the reconnect resumed.
                 self.connection.start()
@@ -406,6 +410,7 @@ class GatewaySessionStore:
         and no children (checked on the read-only reader; the gateway deletes the lineage)."""
         if self._db() is None:
             return False
+        assert self.persistence is not None  # _db() sets persistence with the reader it returns
         try:
             empty = self.persistence.sessions.is_empty_candidate(session_id)
         except Exception as exc:  # health: allow BLE001 -- a failed probe keeps the row (never deletes on doubt)

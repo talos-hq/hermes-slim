@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Pluggable-language JSON-RPC handlers: ``i18n.languages`` and ``i18n.catalog``.
 
 Both are profile-scoped: the user overlay dir (``<home>/locales``) and ``display.language`` belong
@@ -13,6 +14,10 @@ from __future__ import annotations
 import logging
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _err, _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

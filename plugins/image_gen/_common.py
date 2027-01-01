@@ -276,7 +276,7 @@ def _never_connected(exc: Exception) -> bool:
     (a redirect hop may have answered earlier, but a redirect accepts nothing)."""
     from urllib3.exceptions import MaxRetryError, NameResolutionError, NewConnectionError
 
-    cause = exc.args[0] if exc.args else None
+    cause: Any = exc.args[0] if exc.args else None  # urllib3 types are not in the checker's environment
     reason = cause.reason if isinstance(cause, MaxRetryError) else cause
     return isinstance(reason, (NewConnectionError, NameResolutionError))
 

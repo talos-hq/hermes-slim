@@ -14,6 +14,12 @@ from typing import Any, Optional
 from gateway.platforms.base import BasePlatformAdapter as _BasePlatformAdapter
 from gateway.stream_consumer_fences import ensure_closed_code_fences
 from hermes_cli.observability.shared_metrics_gateway import stops_reply_clock
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.stream_consumer import GatewayStreamConsumer, StreamConsumerConfig
+    from gateway.stream_consumer_ceiling import StreamCeilingMixin
+    from gateway.stream_consumer_fallback import StreamFallbackMixin
 
 logger = logging.getLogger("gateway.stream_consumer")
 
@@ -26,12 +32,39 @@ _MAX_EDIT_BACKOFF_SECS = 30.0
 class StreamTransportMixin:
     """Send/edit/frame primitives and the transport-ordered ``_send_or_edit``."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _MAX_FLOOD_STRIKES = GatewayStreamConsumer._MAX_FLOOD_STRIKES
+        _accumulated: str
+        _adapter_requires_finalize: bool
+        _ceiling_note_unknown = StreamCeilingMixin._ceiling_note_unknown
+        _ceiling_observe = StreamCeilingMixin._ceiling_observe
+        _clean_for_display = GatewayStreamConsumer._clean_for_display
+        _display_text = GatewayStreamConsumer._display_text
+        _draft_id: Optional[int]
+        _initial_reply_to_id: Optional[str]
+        _is_flood_error = StreamFallbackMixin._is_flood_error
+        _mark_final_delivered = GatewayStreamConsumer._mark_final_delivered
+        _metadata_for_send = GatewayStreamConsumer._metadata_for_send
+        _notify_new_message = GatewayStreamConsumer._notify_new_message
+        _record_turn_final_payload = GatewayStreamConsumer._record_turn_final_payload
+        _segment_preview_message_ids: set[str]
+        _stream_is_message = GatewayStreamConsumer._stream_is_message
+        _try_strip_cursor = StreamFallbackMixin._try_strip_cursor
+        _turn_id: str
+        _uncertain_send_fully_shown = StreamFallbackMixin._uncertain_send_fully_shown
+        _visible_prefix = StreamFallbackMixin._visible_prefix
+        adapter: Any
+        cfg: StreamConsumerConfig
+        chat_id: str
+        metadata: Optional[dict]
+        _draft_failures: int
+
     _MIN_NEW_MSG_CHARS = 4
 
     async def _edit_message(self, *, message_id: str, content: str, finalize: bool = False):
         """Edit via the adapter, passing routing metadata when supported."""
         # Contract: adapters must accept finalize= even when False (test-guarded).
-        kwargs = dict(chat_id=self.chat_id, message_id=message_id, content=content,
+        kwargs: dict[str, Any] = dict(chat_id=self.chat_id, message_id=message_id, content=content,
                       finalize=finalize)
         if self.metadata:
             try:
@@ -131,7 +164,7 @@ class StreamTransportMixin:
         # MagicMock test adapters default to edit.
         if transport in ("edit", "off") or not isinstance(self.adapter, _BasePlatformAdapter):
             return False
-        probe_kwargs = dict(chat_type=self.cfg.chat_type or None, metadata=self.metadata)
+        probe_kwargs: dict[str, Any] = dict(chat_type=self.cfg.chat_type or None, metadata=self.metadata)
         try:
             try:
                 # Per-chat probe (relay adapters resolve through the CHAT's

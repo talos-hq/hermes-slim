@@ -92,7 +92,7 @@ def check_respawn_guard(
     ).fetchone()
     infrastructure = (latest_run is not None and latest_run["outcome"] == "spawn_failed"
                       and bool(_kb._json_dict(latest_run["metadata"]).get("infrastructure")))
-    ended_at = _kb._to_epoch(latest_run["ended_at"]) if infrastructure else None
+    ended_at = _kb._to_epoch(latest_run["ended_at"]) if latest_run is not None and infrastructure else None
     if rl_cooldown > 0 and ended_at is not None and (now - ended_at) < rl_cooldown:
         return "infrastructure_cooldown"
     if latest_run is not None and latest_run["outcome"] == "rate_limited":

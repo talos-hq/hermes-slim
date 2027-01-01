@@ -135,7 +135,7 @@ def _own_pool_row_ids(auth_store: dict[str, Any], pool_key: str) -> set[str]:
     """Row ids *auth_store* itself holds for *pool_key* (no global-root fallback)."""
     pool = auth_store.get("credential_pool")
     rows = pool.get(pool_key) if isinstance(pool, dict) else None
-    return {r.get("id") for r in rows if isinstance(r, dict) and r.get("id")} if isinstance(rows, list) else set()
+    return {rid for r in rows if isinstance(r, dict) and (rid := r.get("id"))} if isinstance(rows, list) else set()
 
 
 def resolve_provider_secret(env_var: str, provider_id: str, config_value: str = "",

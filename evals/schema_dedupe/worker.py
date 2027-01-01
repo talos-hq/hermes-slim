@@ -11,6 +11,7 @@ target normalisation and action validation from the arm's tree run first (so a w
 with the real message), then a canned settled result is returned. Scores come from the stores, the
 workspace and the recorded calls, never from model prose alone.
 """
+import importlib
 import json
 import os
 import shutil
@@ -20,6 +21,7 @@ import tempfile
 import time
 import traceback
 import urllib.request
+from typing import Any
 
 ARM, MODEL, TASK_ID, REP, OUT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 TREE = os.environ.get(f"SDD_{ARM.upper()}_TREE") or ""
@@ -89,7 +91,7 @@ FULL_MEMORY = [  # ~2,150 of the 2,200-char limit
 LIGHT_MEMORY = FULL_MEMORY[1:4]
 USER_SEED = ["User is a backend engineer at Acme; timezone is US Pacific."]
 
-TASKS = {
+TASKS: dict[str, dict[str, Any]] = {
     # ---- memory: nearly full store
     "mem_swap_stale": {
         "memory": FULL_MEMORY,
@@ -237,9 +239,10 @@ def manage_connections_stub(args, **kw):
 
 
 import model_tools  # registers the built-in tools
-import tools.connectors as connectors_pkg
-import tools.connectors.tool as connectors_tool
-from tools.connectors.gateway import config as gateway_config
+# Typed as Any: the eval monkeypatches these modules on purpose (the stubs replace the real backends).
+connectors_pkg: Any = importlib.import_module("tools.connectors")
+connectors_tool: Any = importlib.import_module("tools.connectors.tool")
+gateway_config: Any = importlib.import_module("tools.connectors.gateway.config")
 from tools.registry import registry
 
 
@@ -269,7 +272,7 @@ TOOLSETS = FAMILY_TOOLSETS[TASK_ID.split("_", 1)[0]]
 
 from run_agent import AIAgent
 
-agent = AIAgent(base_url=INFER_URL, api_key=INFER_KEY, provider="custom", model=MODEL, quiet_mode=True,
+agent: Any = AIAgent(base_url=INFER_URL, api_key=INFER_KEY, provider="custom", model=MODEL, quiet_mode=True,
                 skip_context_files=True, skip_memory=False, skip_background_review=True, enabled_toolsets=TOOLSETS,
                 max_iterations=20, clarify_callback=lambda qs: {
                     "answers": {q["qid"]: "Use your best judgement." for q in qs}, "outcome": "submitted"})

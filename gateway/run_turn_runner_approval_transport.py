@@ -45,5 +45,6 @@ def approval_transport(turn):
     # transport there makes a later child request fail closed instead of parking where nobody looks.
     platform = getattr(getattr(ctx.source, "platform", None), "value", "")
     if str(platform or "") not in NON_MESSAGING_SESSION_SURFACES and not local_viewer_turn(turn):
-        notify.background_notify = background_notify
+        marked: Any = notify
+        marked.background_notify = background_notify
     return notify

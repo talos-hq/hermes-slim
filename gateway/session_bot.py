@@ -9,6 +9,7 @@ from functools import partial
 import logging
 from pathlib import Path
 import time
+from typing import Any
 
 from agent.turn_author import parse_turn_author
 
@@ -175,6 +176,7 @@ async def _target(authority, actor):
     ref = lane = None
     store = authority_persistence(authority)
     row = store.sessions.get_by_title('Bot Chat')
+    displaced = None
     if row is None or (displaced := displaceable_bot_chat(authority, row, actor.subject)) is not None:
         # None: a concurrent delivery created it first. A title held by an API conversation no FIFO
         # can own is moved aside first, under the same lock (MSG-21, #140769).
@@ -185,6 +187,7 @@ async def _target(authority, actor):
         if (ref := await _create_bot_chat(authority, actor)) is None:
             row = store.sessions.get_by_title('Bot Chat')
     if ref is None:
+        assert row is not None  # the same line would raise AttributeError on None; no except wraps it
         target = store.sessions.get(store.lineage.tip(row.session_id))
         if target is None:
             raise AuthorityRefusal('not_found')
@@ -784,6 +787,7 @@ async def deliver(connection, params):
     connection.authority._require_admission_open()
     answer = await asyncio.shield(track_mutation(connection.authority, _deliver(connection, params)))
     # Not part of the receipt (it is stale a second later): the sender's ack and its runner's replays.
+    assert answer is not None  # the delivered answer is always a receipt
     return {**answer, 'target_state': bot_chat_state(connection.authority, answer['session_id'])}
 
 
@@ -922,7 +926,7 @@ def _not_sent_record(authority, actor, home, key, message, author, category):
     if admitted or row is None:
         raise AuthorityRefusal('unknown_execution')
     from gateway.session_automation import automation_notification_metadata
-    record = dict(delivery_id=key, profile_home=str(home), session_id=store.lineage.tip(row.session_id),
+    record: dict[str, Any] = dict(delivery_id=key, profile_home=str(home), session_id=store.lineage.tip(row.session_id),
                   principal_id=actor.subject, message=message, status='failed', refused=True, reply='',
                   error='Settled as not sent after a session-writer refusal', reason=HELD_NOT_SENT)
     record.update(automation_notification_metadata({'notification_category': category}))
@@ -968,7 +972,7 @@ async def _admit(authority, actor, home, root, key, message, ref, live, entry, a
         event.metadata['turn_author'] = dict(author)
     # Pin the physical target before committing. A process death in this
     # two-store window leaves an explicit unknown record, never a new target.
-    record = dict(legacy or {}, delivery_id=key, profile_home=str(home), session_id=ref.session_id,
+    record: dict[str, Any] = dict(legacy or {}, delivery_id=key, profile_home=str(home), session_id=ref.session_id,
         principal_id=actor.subject, message=message, status='ambiguous')
     record.update(notification)
     if 'session:operator' in actor.capabilities:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from typing import Literal
 
 from persistence.authority.admissions import ActiveReplace, CarrierRewind, RetryRewriteRefused
 from persistence.core.errors import AuthorityRefusal
@@ -204,7 +205,7 @@ def close_discarded_turn(holder, conn, row, notice=None, *, replace_after=None, 
 
 
 # A failed settlement: this owner's started claim becomes ``unknown``; a terminal or unknown row keeps its status.
-def _mark_unknown(holder, *, epoch, admission_id, generation, transfers=None):
+def _mark_unknown(holder, *, epoch, admission_id, generation, transfers=None) -> Literal["unknown", "terminal"]:
     def write(conn):
         _epoch(conn, epoch)
         current = _admission(conn, admission_id)

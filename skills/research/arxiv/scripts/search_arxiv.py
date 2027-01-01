@@ -14,12 +14,25 @@ import sys
 import urllib.request
 import urllib.parse
 
+from xml.etree.ElementTree import Element
+
 try:  # hardened parser wherever defusedxml is installed (every Hermes environment)
     from defusedxml.ElementTree import fromstring as _xml_fromstring
 except ImportError:  # a bare Python: stdlib, which never fetches external entities
     from xml.etree.ElementTree import fromstring as _xml_fromstring
 
 NS = {'a': 'http://www.w3.org/2005/Atom'}
+
+
+def _text_of(element: Element | None) -> str:
+    """The text of a feed element the Atom schema always carries; absent is a hard failure."""
+    assert element is not None and element.text is not None
+    return element.text
+
+
+def _present(value: str | None) -> str:
+    assert value is not None
+    return value
 
 def search(query=None, author=None, category=None, ids=None, max_results=5, sort="relevance"):
     params = {}
@@ -63,15 +76,15 @@ def search(query=None, author=None, category=None, ids=None, max_results=5, sort
         print(f"Found {total.text} results (showing {len(entries)})\n")
     
     for i, entry in enumerate(entries):
-        title = entry.find('a:title', NS).text.strip().replace('\n', ' ')
-        raw_id = entry.find('a:id', NS).text.strip()
+        title = _text_of(entry.find('a:title', NS)).strip().replace('\n', ' ')
+        raw_id = _text_of(entry.find('a:id', NS)).strip()
         full_id = raw_id.split('/abs/')[-1] if '/abs/' in raw_id else raw_id
         arxiv_id = full_id.split('v')[0]  # base ID for links
-        published = entry.find('a:published', NS).text[:10]
-        updated = entry.find('a:updated', NS).text[:10]
-        authors = ', '.join(a.find('a:name', NS).text for a in entry.findall('a:author', NS))
-        summary = entry.find('a:summary', NS).text.strip().replace('\n', ' ')
-        cats = ', '.join(c.get('term') for c in entry.findall('a:category', NS))
+        published = _text_of(entry.find('a:published', NS))[:10]
+        updated = _text_of(entry.find('a:updated', NS))[:10]
+        authors = ', '.join(_text_of(a.find('a:name', NS)) for a in entry.findall('a:author', NS))
+        summary = _text_of(entry.find('a:summary', NS)).strip().replace('\n', ' ')
+        cats = ', '.join(_present(c.get('term')) for c in entry.findall('a:category', NS))
         
         version = full_id[len(arxiv_id):] if full_id != arxiv_id else ""
         print(f"{i+1}. {title}")

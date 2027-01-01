@@ -5,7 +5,7 @@ import sys
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
 from enum import Enum
-from typing import Callable, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Callable, List, Optional, Sequence, Set, Tuple, Union, overload
 
 from hermes_cli.colors import Colors, color
 
@@ -248,7 +248,7 @@ def _fuzzy_score(label: str, query: str) -> float | None:
     """Multi-token AND score (``fuzzyScoreMulti``): sum of per-token scores, None if any fails."""
     lower = label.lower()
     scores = [_token_score(label, lower, token) for token in query.lower().split()]
-    return None if None in scores else sum(scores)
+    return None if None in scores else sum(s for s in scores if s is not None)
 
 
 def _filter_indices(items: list[str], query: str) -> list[int]:
@@ -338,7 +338,11 @@ def read_menu_key(stdscr) -> str:
     return _decode_menu_key(stdscr, stdscr.getch())
 
 
-def _parse_int(value: str, default=0):
+@overload
+def _parse_int(value: str, default: None) -> int | None: ...
+@overload
+def _parse_int(value: str, default: int = 0) -> int: ...
+def _parse_int(value: str, default: int | None = 0) -> int | None:
     try:
         return int(value)
     except ValueError:
@@ -458,7 +462,7 @@ def read_key(stdscr) -> int:
     }.get(_decode_menu_key(stdscr, key), -1)
 
 
-_KEEP = object()  # on_action reducer result: keep looping (state changed, menu not resolved)
+_KEEP: Any = object()  # on_action reducer result: keep looping (state changed, menu not resolved)
 _CONSUMED = object()  # ``_route_key`` result: key eaten by the search prompt; redraw, no action
 
 
@@ -515,7 +519,7 @@ def _route_key(curses, stdscr, key: int, search: _SearchState, use_search: bool)
 def _run_curses_menu(
     *, initial_cursor, item_count, draw_header, draw_row, on_action, reserve_bottom=1,
     draw_footer=None, extra_color_pairs=False, fallback, cancel_value, searchable=False,
-    search_labels=None, selectable=None):
+    search_labels=None, selectable=None) -> Any:
     """Shared curses single-/multi-select event loop: non-TTY guard, ``curses.wrapper`` setup,
     clear/refresh cycle, scroll math, key dispatch with cursor wrap, KeyboardInterrupt /
     curses-unavailable fallback.
@@ -568,7 +572,7 @@ def _run_curses_menu(
                 stdscr.clear()
                 max_y, max_x = stdscr.getmaxyx()
                 filtered = (
-                    _filter_indices(search_labels, search.query) if use_search
+                    _filter_indices(search_labels, search.query) if use_search and search_labels is not None
                     else list(range(item_count)))
                 # The cursor only ever rests on selectable rows; every row is still drawn.
                 nav = filtered if selectable is None else [i for i in filtered if selectable(i)]
@@ -594,6 +598,7 @@ def _run_curses_menu(
                 if changed:
                     scroll_offset = 0
                     if search.active:  # Esc-clear resets scroll only; the loop re-reconciles
+                        assert search_labels is not None  # None already failed in _filter_indices on this line
                         refiltered = _filter_indices(search_labels, search.query)
                         cursor, _ = _reconcile_cursor(
                             refiltered if selectable is None else [i for i in refiltered if selectable(i)],
@@ -689,7 +694,7 @@ def _simple_header(title: str, confirm: str, cancel: str, searchable: bool):
 
 
 def curses_radiolist(
-    title: str, items: list[RadioItem], selected: int = 0, *, cancel_returns: int | None = None,
+    title: str, items: Sequence[RadioItem], selected: int = 0, *, cancel_returns: int | None = None,
     description: str | None = None, searchable: bool = False,
     search_labels: list[str] | None = None, headings: Optional[dict[int, str]] = None) -> int:
     """Curses single-select radio list -> selected index.
@@ -749,7 +754,7 @@ def curses_radiolist(
 
 
 def _radiolist_with_headings(
-    title: str, items: list[RadioItem], selected: int, headings: dict[int, str], *,
+    title: str, items: Sequence[RadioItem], selected: int, headings: dict[int, str], *,
     cancel_returns: int | None, description: str | None, searchable: bool,
     search_labels: list[str] | None) -> int:
     """``curses_radiolist`` with dim, unselectable section titles (``{item_index: text}``) drawn
@@ -809,7 +814,8 @@ def _radiolist_with_headings(
         selectable=lambda r: rows[r][0] == "i")
 
 
-_ANSI_STYLE = {"yellow": Colors.YELLOW, "dim": Colors.DIM, "green": Colors.GREEN, "red": Colors.RED}
+_ANSI_STYLE: dict[str | None, str] = {
+    "yellow": Colors.YELLOW, "dim": Colors.DIM, "green": Colors.GREEN, "red": Colors.RED}
 # Exactly the ``render_bar`` shape (``model_picker_usage.BAR_WIDTH`` = 10 cells of ``|`` then spaces), so
 # an unrelated ``[]`` / ``[ ]`` in a description is never painted as a gauge.
 _GAUGE_BAR_RE = re.compile(r"\[(?=[| ]{10}\])\|* *\]")
@@ -857,7 +863,7 @@ def format_radio_item_ansi(item: RadioItem) -> str:
 
 
 def _radio_numbered_fallback(
-    title: str, items: list[RadioItem], selected: int, cancel_returns: int, *,
+    title: str, items: Sequence[RadioItem], selected: int, cancel_returns: int, *,
     headings: Optional[dict[int, str]] = None) -> int:
     """Text-based numbered fallback for radio selection (section titles printed, never numbered)."""
     print(color(f"\n  {title}", Colors.BRIGHT_WHITE))

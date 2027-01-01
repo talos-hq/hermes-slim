@@ -11,6 +11,19 @@ from rich.markup import escape as _escape
 
 from agent.i18n import t
 from utils import base_url_host_matches
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cli import HermesCLI
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_loops_mixin import CLILoopsMixin
+    from hermes_cli.cli_modal_mixin import CLIModalMixin
+    from hermes_cli.cli_model_switch_mixin import CLIModelSwitchMixin
+    from hermes_cli.cli_session_mixin import CLISessionMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from hermes_cli.cli_stream_mixin import CLIStreamMixin
+    from datetime import datetime
+    from typing import Optional
 
 
 def _single_query_clarify_callback(questions: list) -> dict:
@@ -260,6 +273,62 @@ def _retire_agent(cli) -> None:
 
 class CLIAgentSetupMixin:
     """Agent construction + session-resume display methods for ``HermesCLI``."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _agent_status_print = CLIStreamMixin._agent_status_print
+        _clarify_callback = CLIModalMixin._clarify_callback
+        _confirm_owner_model_switch = CLIModelSwitchMixin._confirm_owner_model_switch
+        _connection_callback = CLIModalMixin._connection_callback
+        _connection_on_change = CLIModalMixin._connection_on_change
+        _console_print = CLIStreamMixin._console_print
+        _current_reasoning_callback = CLIStreamMixin._current_reasoning_callback
+        _ensure_gateway_session = CLIInitMixin._ensure_gateway_session
+        _explicit_api_key: Any
+        _explicit_base_url: Any
+        _fallback_model: Any
+        _inline_diffs_enabled: Any
+        _install_tool_callbacks = HermesCLI._install_tool_callbacks
+        _mark_automation_stale = CLILoopsMixin._mark_automation_stale
+        _normalize_model_for_provider = CLIModelSwitchMixin._normalize_model_for_provider
+        _on_notice = CLIStreamMixin._on_notice
+        _on_notice_clear = CLIStreamMixin._on_notice_clear
+        _on_reaction = CLIStatusBarMixin._on_reaction
+        _on_thinking = CLIStreamMixin._on_thinking
+        _on_tool_complete = CLIStreamMixin._on_tool_complete
+        _on_tool_gen_start = CLIStreamMixin._on_tool_gen_start
+        _on_tool_progress = CLIStreamMixin._on_tool_progress
+        _on_tool_start = CLIStreamMixin._on_tool_start
+        _openrouter_min_coding_score: Optional[float]
+        _provider_data_collection: Any
+        _provider_require_params: Any
+        _provider_sort: Any
+        _providers_ignore: Any
+        _providers_only: Any
+        _providers_order: Any
+        _render_resume_history_panel_lines = CLISessionMixin._render_resume_history_panel_lines
+        _restore_session_cwd = CLISessionMixin._restore_session_cwd
+        _restore_session_model = CLIModelSwitchMixin._restore_session_model
+        _restore_session_yolo = CLISessionMixin._restore_session_yolo
+        _stream_delta = CLIStreamMixin._stream_delta
+        _withdraw_gateway_modal = CLIModalMixin._withdraw_gateway_modal
+        checkpoint_max_file_size_mb: Any
+        checkpoint_max_snapshots: Any
+        checkpoint_max_total_size_mb: Any
+        checkpoints_enabled: Any
+        disabled_toolsets: Optional[list[str]]
+        enabled_toolsets: list[str] | None
+        finalize_preloaded_skills = HermesCLI.finalize_preloaded_skills
+        ignore_rules: bool
+        max_turns: int
+        pass_session_id: bool
+        prefill_messages: Any
+        reasoning_config: Any
+        resume_display: Any
+        service_tier: Any
+        session_start: datetime
+        streaming_enabled: Any
+        system_prompt = HermesCLI.system_prompt
+        verbose: bool
 
     def _ensure_runtime_credentials(self, *, allow_fallback: bool = True) -> bool:
         """Re-resolve provider credentials before agent use so key rotation / token
@@ -541,7 +610,8 @@ class CLIAgentSetupMixin:
         from agent.fast_mode import STATIC_TIERS
         from hermes_cli.models import resolve_fast_mode_overrides
         runtime = _current_runtime(self)
-        route = {"model": self.model, "runtime": runtime, "signature": _route_signature(self.model, runtime)}
+        route: dict[str, Any] = {"model": self.model, "runtime": runtime,
+                                 "signature": _route_signature(self.model, runtime)}
         overrides = None
         tier = getattr(self, "service_tier", None)
         if tier in STATIC_TIERS:

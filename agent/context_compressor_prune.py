@@ -16,6 +16,12 @@ import re
 from typing import Any, Optional
 
 from agent.message_metadata import is_unread_excerpt, mark_unread_excerpt
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.context_compressor import ContextCompressor
+    from agent.context_compressor_durable import DurableStateMixin
+    from agent.context_compressor_window import CompactionWindowMixin
 
 logger = logging.getLogger("agent.context_compressor")
 # Reclaim gate on an already-expired provider cache: there is no cache break to amortize.
@@ -51,10 +57,10 @@ def terminal_stub(args: dict, content: str, line_count: int) -> str:
 def delegate_stub(args: dict, content: str, content_len: int) -> str:
     tasks = args.get("tasks")
     batch = isinstance(tasks, list) and bool(tasks)  # the tool runs the batch whenever tasks is non-empty
-    first = tasks[0] if batch and isinstance(tasks[0], dict) else {}
+    first = tasks[0] if isinstance(tasks, list) and tasks and isinstance(tasks[0], dict) else {}
     goal = " ".join(_cc()._str_arg(first if batch else args, "goal").splitlines())
     goal = goal if len(goal) <= 60 else goal[:57] + "..."
-    detail = f"{len(tasks)} tasks, first: '{goal}'" if batch else f"'{goal}'"
+    detail = f"{len(tasks)} tasks, first: '{goal}'" if isinstance(tasks, list) and tasks else f"'{goal}'"
     return f"[delegate_task] {detail} ({content_len:,} chars result)" + _cc()._result_failure_suffix(content)
 
 
@@ -140,6 +146,22 @@ def unread_excerpt_stub(tool_name: str, tool_args: str, content: str) -> str:
 
 class ProactivePruneMixin:
     """``ContextCompressor`` mixin: the deterministic, no-LLM tool-result prune and its commit."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _align_boundary_backward = ContextCompressor._align_boundary_backward
+        _billed_basis_over_threshold = ContextCompressor._billed_basis_over_threshold
+        _demote_tool_result_at = ContextCompressor._demote_tool_result_at
+        _effective_input_window = ContextCompressor._effective_input_window
+        _protect_head_size = CompactionWindowMixin._protect_head_size
+        _prune_old_tool_results = ContextCompressor._prune_old_tool_results
+        _store_interface = DurableStateMixin._store_interface
+        _tail_soft_ceiling = ContextCompressor._tail_soft_ceiling
+        _warn_reclamation_no_op = ContextCompressor._warn_reclamation_no_op
+        proactive_prune_min_reclaim_tokens: int
+        proactive_prune_min_result_chars: int
+        proactive_prune_tokens: int
+        protect_last_n = ContextCompressor.protect_last_n
+        quiet_mode = ContextCompressor.quiet_mode
 
     # The host skips this prune for a session with no store row (batch runs): their originals live nowhere else.
     prune_needs_session_store = True
@@ -346,7 +368,8 @@ class ProactivePruneMixin:
         try:
             if persistence is None:
                 assert callable(rewrite)
-                return rewrite(session_id, changes, model_config_patch=model_config_patch)
+                rewritten: Any = rewrite(session_id, changes, model_config_patch=model_config_patch)
+                return rewritten
             from agent.conversation_compression_archive import held_message
             from persistence.conversation.messages import NewMessage, PrunedRowChange
             result = persistence.messages.rewrite_pruned_rows(session_id, [

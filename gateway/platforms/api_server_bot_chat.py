@@ -157,7 +157,7 @@ async def admit_peer_turn(runner, session_id, message, author):
         actor = SessionActor(tip['user_id'], authority.profile_id,
                           frozenset({'session:submit', 'session:read'}), 'api-peer-dm')
     key = uuid.uuid4().hex
-    params = dict(id=key, profile=served_profile_name(home), message=message)
+    params: dict[str, object] = dict(id=key, profile=served_profile_name(home), message=message)
     if author is not None:
         params['author'] = dict(author)
     try:
@@ -211,10 +211,13 @@ async def await_peer_receipt(authority, record, timeout, *, should_stop=None):
         if remaining is not None and remaining <= 0:
             return current
         tick = 0.05 if interim else (0.5 if should_stop is not None else remaining)
+        # tick is None only with no deadline and no stop probe: that wait stays unbounded, as before
+        bound = tick if remaining is None or tick is None else min(tick, remaining)
         if waiter is None:
-            await asyncio.sleep(tick if remaining is None else min(tick, remaining))
+            assert bound is not None  # sleep(None) raises; only reachable with no deadline and no stop probe
+            await asyncio.sleep(bound)
         else:
-            await asyncio.wait([waiter], timeout=tick if remaining is None else min(tick, remaining))
+            await asyncio.wait([waiter], timeout=bound)
 
 
 async def _owner_published(authority, record, deadline):

@@ -18,7 +18,11 @@ from session_rules.session_ids import new_session_id
 from pathlib import Path
 from rich.console import Console
 from rich.markup import escape as _escape
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+
+    from hermes_cli.gateway_session_store import GatewaySessionStore
 
 
 def _user_turn_indices(history: list) -> list[int]:
@@ -213,6 +217,26 @@ class CLISessionMixin:
     """Session lifecycle for the interactive CLI: new/resume/save, undo/retry rewinds, yolo
     persistence, manual compression, and exit summary."""
 
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        agent: Any | None
+        api_key: str | None
+        disabled_toolsets: Optional[list[str]]
+        enabled_toolsets: list[str] | None
+        max_turns: int
+        model: str
+        provider: str
+        _provider_source: str | None
+        reasoning_config: dict[str, Any] | None
+        _session_db: GatewaySessionStore | None
+
+        def _busy_command(self, status: str, *, blocks_input: bool = True) -> Any: ...
+        def _console_print(self, *args, **kwargs) -> None: ...
+        def _get_status_bar_snapshot(self) -> dict[str, Any]: ...
+        def _handle_resume_command(self, cmd_original: str) -> None: ...
+        def _prefill_input_buffer(self, text: str) -> None: ...
+
     def _restore_session_cwd(self, session_meta: dict, *, quiet: bool = False) -> None:
         """Relaunch a resumed session in the directory it was started from.
 
@@ -276,7 +300,7 @@ class CLISessionMixin:
         from cli import get_tool_definitions
         from hermes_cli.gateway_tools_notify import gateway_store
         store = gateway_store(self)  # a gateway session's tools are the gateway's: never enumerated here
-        inventory = store.banner_inventory() if store is not None else None
+        inventory: Any = store.banner_inventory() if store is not None else None
         # Avoid pulling the full tool registry into the bare Termux prompt path.
         if os.environ.get("HERMES_DEFER_AGENT_STARTUP") == "1" or (store is not None and inventory is None):
             tool_status = t("cli.session.status_tools_deferred")
@@ -816,7 +840,8 @@ class CLISessionMixin:
                 print(t("cli.session.retry_rewind_failed", error=exc))
                 return None
 
-        self._publish_truncated_history(truncated, invalidate_prompt=False)
+        truncated_rows: Any = truncated
+        self._publish_truncated_history(truncated_rows, invalidate_prompt=False)
         print(t("cli.session.retrying", preview=f"{last_message[:60]}{'...' if len(last_message) > 60 else ''}"))
         return last_message
 
@@ -884,7 +909,8 @@ class CLISessionMixin:
             removed_count = outcome.rewound_count or removed_count
 
         # Publish only after the durable rewind succeeds (or no store exists).
-        self._publish_truncated_history(truncated, invalidate_prompt=True)
+        truncated_rows: Any = truncated
+        self._publish_truncated_history(truncated_rows, invalidate_prompt=True)
         # Same hook /branch fires; rewound=True invalidates per-turn document caches (#21910, #6672).
         _mm = getattr(self.agent, "_memory_manager", None)
         if _mm is not None and self.session_id:

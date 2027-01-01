@@ -944,7 +944,7 @@ class PhotonAdapter(BasePlatformAdapter):
         """Pop and cancel a pending U+FFFC timeout; True when a live task was cancelled."""
         prev = self._pending_fffc.pop(chat_key, None)
         live = bool(prev and prev[1] and not prev[1].done())
-        if live:
+        if prev and live:
             prev[1].cancel()
         return live
 
@@ -1147,9 +1147,10 @@ class PhotonAdapter(BasePlatformAdapter):
     async def _apply_spectrum_patch(self, hide_flags: int) -> None:
         """Run the mixed-attachment patch script (best-effort, off the loop: up to 10s, every reconnect)."""
         try:
+            node_bin: Any = self._node_bin  # None fails inside this try, which logs and continues
             patch = await asyncio.to_thread(
                 subprocess.run,
-                [self._node_bin, str(_sidecar_dir() / "patch-spectrum-mixed-attachments.mjs"), str(_sidecar_dir())],
+                [node_bin, str(_sidecar_dir() / "patch-spectrum-mixed-attachments.mjs"), str(_sidecar_dir())],
                 capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10, check=False,
                 creationflags=hide_flags, env=with_hermes_node_path())
             if patch.returncode != 0:
@@ -1643,7 +1644,7 @@ class PhotonAdapter(BasePlatformAdapter):
             return SendResult(success=False, error="poll title is required")
         if len(opts) < 2:
             return SendResult(success=False, error="poll needs at least two options")
-        body = {"spaceId": space_id, "title": title.strip()[: self.MAX_MESSAGE_LENGTH], "options": opts}
+        body: dict[str, Any] = {"spaceId": space_id, "title": title.strip()[: self.MAX_MESSAGE_LENGTH], "options": opts}
         return await self._post_send("/send-poll", body, sent_text=body["title"])
 
     async def _sidecar_send_attachment(self, space_id: str, path: str, *, name: Optional[str] = None,

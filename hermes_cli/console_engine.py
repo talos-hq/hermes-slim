@@ -205,10 +205,12 @@ class _CliSurface:
         subparsers = parser.add_subparsers(dest="_console_command")
         module = importlib.import_module(self.module)
         entry = getattr(module, self.builder)
+        handler_name: Any = self.handler
         main_handler = (
-            (lambda: getattr(importlib.import_module("hermes_cli.main"), self.handler))
+            (lambda: getattr(importlib.import_module("hermes_cli.main"), handler_name))
             if live else (lambda: _noop_console_command))
         if self.kind == "extracted":
+            assert self.handler is not None  # a None keyword name already failed on the next line (TypeError)
             entry(subparsers, **{self.handler: main_handler()})
         elif self.kind == "registered":
             top_parser = subparsers.add_parser(root)
@@ -354,7 +356,7 @@ _BLOCKED_TOP = frozenset(
     "acp chat claw completion dashboard desktop fallback gateway gui login logout model moa "
     "oneshot proxy serve setup uninstall update whatsapp whatsapp-cloud".split())
 
-_BLOCKED_PAIRS = {
+_BLOCKED_PAIRS: dict[tuple[str, ...], str] = {
     ("config", "edit"): "`config edit` opens an editor and is not available in Hermes Console.",
     ("profile", "alias"): "`profile alias` creates shell wrappers and is not available in Hermes Console.",
     ("skills", "config"): "`skills config` is interactive and is not available in Hermes Console.",
@@ -503,7 +505,7 @@ def _parse(prog: str, args: Sequence[str], *specs) -> argparse.Namespace:
     return parser.parse_args(args)
 
 
-def _captured(fn):
+def _captured(fn: Callable[..., Any]) -> Callable[[HermesConsoleEngine, list[str]], str]:
     """Handler decorator: run ``fn(engine, args)`` under ``_capture_output`` and return its text."""
     @functools.wraps(fn)
     def wrapper(engine: HermesConsoleEngine, args: list[str]) -> str:
@@ -744,7 +746,9 @@ def _sessions_repair(_engine: HermesConsoleEngine, args: list[str]) -> int | Non
     print(f"{db_path} does not open cleanly: {reason}")
     if ns.check_only:
         return 1  # _capture_output turns a non-zero status into a ConsoleCommandError carrying the printed reason
-    report = open_store_admin(db_path, read_only=False).repair_schema(backup=not ns.no_backup)
+    admin_rw = open_store_admin(db_path, read_only=False)
+    assert not isinstance(admin_rw, AdminUnsupported)  # an unsupported backend got reason None and returned above
+    report = admin_rw.repair_schema(backup=not ns.no_backup)
     if not report.get("repaired"):
         raise ConsoleCommandError(f"Repair failed: {report.get('error')}")
     if report.get("backup_path"):
@@ -812,7 +816,7 @@ def _cron_run(_engine: HermesConsoleEngine, args: list[str]) -> str:
         with _jobs_lock():
             job = resolve_job_ref(ref)
             stored = job and next((j for j in load_jobs() if j.get("id") == job["id"]), job)
-            if stored and not is_terminal_job(job) and not is_job_runnable(stored):
+            if stored and job and not is_terminal_job(job) and not is_job_runnable(stored):  # stored implies job
                 raise ConsoleCommandError(NOT_RUNNABLE_ERROR)
             return trigger_job(ref)
 

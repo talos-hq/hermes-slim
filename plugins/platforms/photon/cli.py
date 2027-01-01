@@ -156,8 +156,8 @@ def _cmd_setup(args: argparse.Namespace) -> int:
     name = args.project_name or photon_auth.DEFAULT_PROJECT_NAME
     token = _setup_token(args)
     dashboard_id = token and _setup_project(token, name)
-    secret = dashboard_id and _setup_credentials(token, dashboard_id, name)
-    if not secret:
+    secret = dashboard_id and token and _setup_credentials(token, dashboard_id, name)
+    if not secret or not token or not dashboard_id:
         return 1
     # 4. Register the operator's phone number as a Spectrum user (idempotent).
     phone = args.phone or _prompt(color("[4/5] Your iMessage phone number (E.164, e.g. +15551234567): ", Colors.CYAN))

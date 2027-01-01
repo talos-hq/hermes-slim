@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """TUI agent_factory seam; functions bind to the server namespace at registration."""
 
 from __future__ import annotations
@@ -6,6 +7,42 @@ from tui_gateway import user_device_sidecar
 from tui_gateway.transport import current_transport
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.checkpoints import resolve_checkpoints_enabled as _resolve_checkpoints_enabled
+    from utils import is_truthy_value
+    import contextlib
+    import importlib
+    import json
+    import logging
+    import os
+    import sys
+    from .agent_callbacks import (
+        _agent_cbs,
+        _cfg_max_turns,
+        _load_fallback_model,
+        _load_prefill_messages,
+        _parse_tui_skills_env,
+    )
+    from .methods_session import _profile_build_scope
+    from .server import (
+        _APPROVAL_MODES,
+        _RuntimeFallbackResolution,
+        _STATUSBAR_MODES,
+        _display_cfg,
+        _get_db,
+        _hermes_home,
+        _live_session_agent_db,
+        _load_cfg,
+        _sessions,
+        _sessions_lock,
+    )
+    from .session_transports import _session_auth_user_id
+    from .session_workdir import _context_cwd_is_launch_artifact
+    from .store_handles import _launch_persistence, _persistence_for
+    from logging import Logger
+    logger: Logger
 
 def _env_model_seed() -> str:
     """The launch-scoped model seed (``hermes --tui -m``, hosted provisioning); "" when unset."""
@@ -241,6 +278,7 @@ def _persist_live_session_runtime(session: dict | None) -> None:
         return
     agent, session_key, db = live
     from persistence.conversation.sessions import ReplaceSessionConfig
+    persistence: Any  # None for a db that is not a handle; the except below logs that, as it always did
     try:
         with _persistence_for(db) as persistence:
             row = persistence.sessions.get(session_key)
@@ -278,7 +316,7 @@ _MOUSE_TRACKING_ALIASES = {
 }
 
 
-def _display_mouse_tracking(display: dict) -> str:
+def _display_mouse_tracking(display: dict | None) -> str:
     """display.mouse_tracking → ``off|wheel|buttons|all`` (bools: True → all, False → off); ``wheel`` (DEC
     1000+1006) is the tmux-friendly subset without hover events. Legacy ``tui_mouse`` only when ``mouse_tracking`` is absent."""
     if not isinstance(display, dict):
@@ -390,7 +428,8 @@ def _resolve_explicit_toolsets(explicit: list[str], validate_toolset) -> list[st
         from hermes_cli.config import read_raw_config
         from tools.mcp.models import mcp_server_enabled
         raw_cfg = read_raw_config()
-        mcp_servers = raw_cfg.get("mcp_servers") if isinstance(raw_cfg.get("mcp_servers"), dict) else {}
+        servers_field = raw_cfg.get("mcp_servers")
+        mcp_servers = servers_field if isinstance(servers_field, dict) else {}
         mcp_names, mcp_disabled = set(), set()
         for name, server_cfg in mcp_servers.items():
             if isinstance(server_cfg, dict):

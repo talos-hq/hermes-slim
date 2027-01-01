@@ -11,6 +11,15 @@ from __future__ import annotations
 import logging
 from contextlib import nullcontext
 from typing import Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.config import Platform
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.run import GatewayRunner
+    from gateway.run_notifications import GatewayNotificationsMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.session import SessionSource
 
 logger = logging.getLogger("gateway.run")
 
@@ -46,6 +55,16 @@ def settle_home_online_notice_debt(runner) -> None:
 
 class GatewayHomeShutdownNoticeMixin:
     """Broadcast "shutting down" to every served profile's home channel, loop- and takeover-aware."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _notice_allowed = GatewayShutdownMixin._notice_allowed
+        _restart_command_source: Optional[SessionSource]
+        _restart_loop_guard_config = GatewayShutdownMixin._restart_loop_guard_config
+        _restart_requested: bool
+        _send_shutdown_notice = GatewayShutdownMixin._send_shutdown_notice
+        _served_home_channel_configs = GatewayNotificationsMixin._served_home_channel_configs
+        _thread_metadata_for_target = GatewayRunner._thread_metadata_for_target
+        adapters: dict[Platform, BasePlatformAdapter]
 
     # Set by the signal handler when SIGTERM is a planned ``--replace`` takeover (gateway/run_bootstrap.py).
     _planned_takeover_shutdown: bool = False

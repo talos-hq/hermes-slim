@@ -5,6 +5,7 @@ import json
 import logging
 import re
 import subprocess
+from typing import Any
 from pathlib import Path
 
 from agent.compression_marker import elide
@@ -48,7 +49,7 @@ def run_inline_shell(command: str, cwd: Path | None, timeout: int) -> str:
     """Run one inline-shell snippet and return its stdout (trimmed; stderr when
     stdout is empty). Failures return an ``[inline-shell ...]`` marker instead
     of raising, so one bad snippet can't wreck the whole skill message."""
-    _popen_kwargs = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
+    _popen_kwargs: dict[str, Any] = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
     from agent.delegation_context import delegated_child_subprocess_env
     from tools.context import host_feature_refusal
     if refusal := host_feature_refusal("skill_inline_shell", "Inline skill shell"):

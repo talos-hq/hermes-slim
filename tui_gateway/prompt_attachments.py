@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Attachment staging: image sniffing, size caps, per-session attachment dirs, path resolution.
 
 Bodies are rebound onto server.py's globals at install time (see
@@ -10,6 +11,14 @@ import os
 import re as _re
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from .server import _err, _hermes_home
+    from .session_workdir import _cwd_is_remote, _session_cwd
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -289,6 +298,8 @@ def _stage_session_file_attachment(
     workspace = Path(_session_cwd(session)).resolve()
     resolved = None
     if raw_path:
+        _resolve_attachment_path: Any = None
+        _split_path_input: Any = None
         try:
             from cli import _detect_file_drop, _resolve_attachment_path, _split_path_input
         except Exception:
@@ -345,6 +356,7 @@ def _stage_session_file_attachment(
         with upload:
             if payload is None:
                 import shutil as _shutil
+                assert resolved is not None  # payload stays None only on the resolved-file path above
                 with resolved.open("rb") as source:
                     _shutil.copyfileobj(source, upload, 1024 * 1024)
             else:

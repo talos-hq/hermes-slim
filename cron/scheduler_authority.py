@@ -53,7 +53,7 @@ def _lift_pause(job_id, pause):
             pass
 
 
-def run_canonical_job(job, *, extra_prompt=None, cancel_event=None, execution_id=None):
+def run_canonical_job(job, *, extra_prompt=None, cancel_event=None, execution_id=None) -> Any:
     from gateway.session_cron import owner_for_home, operation
     from hermes_cli.gateway_client import connect_gateway
     from hermes_constants import get_hermes_home
@@ -208,6 +208,7 @@ def reconcile_pending(*, allow_connect=True):
                 # interrupt, a crashed tail): the receipt is not a result to save or deliver again.
                 journal.unlink(missing_ok=True)
                 continue
+            state: dict[str, Any]  # JSON-shaped verdict: mixed values (result list, job dict, status str)
             if 'refusal' in record:
                 state = {'status': 'terminal', 'result': record['refusal'], 'job': record['job']}
             else:

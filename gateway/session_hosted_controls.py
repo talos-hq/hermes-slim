@@ -1,14 +1,40 @@
 """Exact operator controls for canonical hosted attempts, never legacy replay."""
+import threading
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
+
 from gateway import hosted_room_driver as tasks
 from persistence.core.errors import AuthorityRefusal
 from tui_gateway.hosted_room_driver import HostedRoomBinding, discarded_receipt
 from tui_gateway.hosted_room_prepare_stall import RETRY_TASK_PREFIX
 from tui_gateway.hosted_room_service import attempt_action, task_member_id
 
+if TYPE_CHECKING:
+    from persistence.gateway.hosted_rooms import HostedPlacement
+    from persistence_assembly import Persistence
+    from tui_gateway.hosted_room_driver import HostedRoomRuntime
+    from gateway.session_hosted_service import CanonicalHostedRoomService
+
 _GRANT_ERRORS = frozenset({'invalid_room_grant', 'room_reauthorization_required'})
 
 
 class HostedControls:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _resolve_member_transport = CanonicalHostedRoomService._resolve_member_transport
+
+    if TYPE_CHECKING:
+        # Declarations only: HostedRoomService (tui_gateway/hosted_room_service.py) defines them on the host.
+        store: Persistence
+        placement: HostedPlacement
+        runtime: HostedRoomRuntime
+        _policy_lock: threading.RLock
+
+        def _room(self, room_id: str) -> dict[str, Any]: ...
+        def _owned_authority(self, room_id: str) -> tuple[str, int]: ...
+        def _member_is_peer(self, room_id: str, member_id: str) -> bool: ...
+        def close_peer_admission(self, binding: HostedRoomBinding, task: Mapping[str, Any]) -> bool: ...
+        def _stop_deferred_peer(self, room_id: str, task: Mapping[str, Any]) -> bool: ...
+
     def _control_task(self, room_id, member_id, task_id, execution_generation):
         if (type(execution_generation) is not int or execution_generation < 1
                 or not isinstance(member_id, str) or not member_id
@@ -92,7 +118,8 @@ class HostedControls:
     def retry_room_task(self, room_id, *, member_id, task_id, execution_generation):
         if isinstance(task_id, str) and task_id.startswith(RETRY_TASK_PREFIX):
             # A stalled room preparation, not an attempt: the shared service retries it.
-            return super().retry_room_task(
+            parent: Any = super()  # the next class in the host's MRO; the checker sees only object here
+            return parent.retry_room_task(
                 room_id, task_id=task_id, member_id=member_id, execution_generation=execution_generation)
         local = not self._member_is_peer(room_id, member_id)
         if local:

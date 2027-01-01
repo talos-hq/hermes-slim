@@ -32,7 +32,7 @@ import time
 import threading
 import uuid
 import warnings
-from typing import List, Dict, Any, Optional, Callable
+from typing import TYPE_CHECKING, List, Dict, Any, Optional, Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -70,8 +70,9 @@ def _gateway_origin_json(agent: "AIAgent") -> Optional[str]:
         "chat_name": getattr(agent, "_chat_name", None), "chat_type": getattr(agent, "_chat_type", None) or "dm",
         "user_id": user_id, "user_name": getattr(agent, "_user_name", None), "thread_id": getattr(agent, "_thread_id", None),
     }
-    if getattr(agent, "_user_id_alt", None):
-        origin["user_id_alt"] = agent._user_id_alt
+    user_id_alt = getattr(agent, "_user_id_alt", None)
+    if user_id_alt:
+        origin["user_id_alt"] = user_id_alt
     profile = getattr(agent, "_profile_name", None)
     if not profile:
         try:
@@ -212,11 +213,15 @@ class _StreamErrorEvent(Exception):
         # OpenAI SDK-shaped body so _extract_api_error_context / _summarize_api_error / classify_api_error pick it up.
         self.body: dict[str, Any] = {"error": {"message": message, "code": code, "param": param, "type": "error"}}
 
+if TYPE_CHECKING:
+    from agent._agent_state import AIAgentState  # noqa: TC004 -- the base is `object` at runtime
+
 
 class AIAgent(
     ClientLifecycleMixin, StreamDeliveryMixin, StatusOutputMixin, ApiRequestHooksMixin, ApiErrorSummaryMixin,
     InterruptControlMixin, TurnExplainersMixin, ActivityTrackingMixin, RateLimitCreditsMixin,
     SessionPersistenceMixin, CompressionFacadeMixin, TurnFacadeMixin, VisionMessagePrepMixin, ReasoningParamsMixin,
+    AIAgentState if TYPE_CHECKING else object,
 ):
     """AI Agent with tool calling capabilities."""
 
@@ -272,8 +277,8 @@ class AIAgent(
         skip_context_files: bool = False, load_soul_identity: bool = False,
         skip_memory: bool = False, skip_background_review: bool = False,
         session_db=None, persistence=None, parent_session_id: str | None = None,
-        iteration_budget: IterationBudget = None, run_budget_seconds: Optional[float] = None,
-        fallback_model: dict[str, Any] | None = None, credential_pool=None,
+        iteration_budget: IterationBudget | None = None, run_budget_seconds: Optional[float] = None,
+        fallback_model: dict[str, Any] | list[dict[str, Any]] | None = None, credential_pool=None,
         checkpoints_enabled: bool = False, checkpoint_max_snapshots: int = 20,
         checkpoint_max_total_size_mb: int = 500, checkpoint_max_file_size_mb: int = 10,
         pass_session_id: bool = False, requested_provider: str | None = None,
@@ -341,7 +346,7 @@ class AIAgent(
                 profile_for_session = None
             # Carry the gateway routing identity: when the gateway SessionStore degraded to JSONL (corrupt
             # state.db) this lazy create is the ONLY durable write, and an identity-less row is unrecoverable.
-            row = dict(
+            row: dict[str, Any] = dict(
                 session_id=self.session_id, source=source, model=self.model,
                 model_config=self._session_row_model_config(), system_prompt=self._cached_system_prompt,
                 user_id=getattr(self, "_user_id", None), session_key=getattr(self, "_gateway_session_key", None),
@@ -717,6 +722,8 @@ class AIAgent(
         candidates = [api_kwargs.get(key) for key in ("max_output_tokens", "max_completion_tokens", "max_tokens")]
         candidates.append(inference.get("maxTokens") if isinstance(inference, dict) else None)
         for raw in candidates:
+            if raw is None:  # int(None) raised TypeError here and was skipped
+                continue
             try:
                 value = int(raw)
             except (TypeError, ValueError):
@@ -817,7 +824,7 @@ class AIAgent(
         # Structural clone at the single chokepoint every review path (automatic, /refine, idle-queue
         # deferral) goes through. See #100795.
         from agent.turn_finalizer import _clone_background_review_messages
-        kwargs = dict(messages_snapshot=_clone_background_review_messages(messages_snapshot),
+        kwargs: dict[str, Any] = dict(messages_snapshot=_clone_background_review_messages(messages_snapshot),
                       review_memory=review_memory, review_skills=review_skills, focus=focus, task_cfg=task_cfg,
                       explicit=explicit)
         if focus is None and not explicit and _review_should_defer(self, task_cfg):
@@ -919,14 +926,14 @@ class AIAgent(
                 self._memory_manager.on_session_end(messages or [])
             except Exception as e:
                 logger.warning("Memory provider on_session_end failed during shutdown: %s", e, exc_info=True)
-            _quietly(lambda: self._memory_manager.shutdown_all())
+            _quietly(lambda manager: manager.shutdown_all(), self._memory_manager)
         _notify_context_engine_session_end(self, messages)
 
     def commit_memory_session(self, messages: list | None = None) -> None:
         """Flush end-of-session extraction on session_id rotation (/new, compression) without tearing providers
         down."""
         if self._memory_manager:
-            _quietly(lambda: self._memory_manager.on_session_end(messages or []))
+            _quietly(lambda manager: manager.on_session_end(messages or []), self._memory_manager)
         _notify_context_engine_session_end(self, messages)
 
     def _sync_external_memory_for_turn(self, *, original_user_message: Any, final_response: Any, interrupted: bool,
@@ -950,7 +957,7 @@ class AIAgent(
         if not (user_text and response_text):
             return
         try:
-            sync_kwargs = {"session_id": self.session_id or "", **({"messages": messages} if messages is not None else {})}
+            sync_kwargs: dict[str, Any] = {"session_id": self.session_id or "", **({"messages": messages} if messages is not None else {})}
             # Stashed by build_turn_context() for this turn, None on a human turn.
             turn_author = getattr(self, "_turn_author", None)
             if turn_author is not None:
@@ -976,8 +983,9 @@ class AIAgent(
         # The Codex app-server child is an LLM client, not session tool state: the evicted instance is popped
         # from the cache and a rebuilt agent spawns its own child, so an unclosed one leaks for the gateway's life.
         _quietly(self._close_codex_session)
-        if getattr(self, "_memory_manager", None) is not None:
-            _quietly(self._memory_manager.release_soft)
+        memory_manager = getattr(self, "_memory_manager", None)
+        if memory_manager is not None:
+            _quietly(memory_manager.release_soft)
         from agent.prepared_compaction import release_for_agent
         _quietly(release_for_agent, self)
 

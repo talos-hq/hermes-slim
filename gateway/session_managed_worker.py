@@ -164,7 +164,7 @@ class ManagedWorker:
     def __init__(self, process):
         self.process = process
         # Verified interpreter behind the handle (a launcher trampoline may sit between).
-        self.worker = None
+        self.worker: tuple[int, float] | None = None
         self.write_lock = threading.Lock()
         self.commands = queue.Queue(maxsize=16)
         self.closed = threading.Event()
@@ -232,6 +232,7 @@ class ManagedWorker:
     def _deliver(self, item):
         self.last_frame_at = time.monotonic()
         self._frames.append(item)
+        assert self._arrived is not None  # only the reader thread calls this, and next_frame creates it first
         self._arrived.set()
 
     def _take(self):
@@ -241,6 +242,7 @@ class ManagedWorker:
         self._frames.popleft()
         self._requested = False
         if not self._frames:
+            assert self._arrived is not None  # next_frame creates it before any frame can be taken
             self._arrived.clear()
         return item
 
@@ -284,6 +286,7 @@ class ManagedWorker:
         if not self._frames and not self._requested:
             self._requested = True
             self._demand.release()
+        assert self._arrived is not None  # set above whenever the reader was not started yet
         arrived = asyncio.ensure_future(self._arrived.wait())
         stopper = asyncio.ensure_future(self.stop.wait())
         try:
@@ -399,6 +402,7 @@ def _prompt_frame(authority, ref, row, worker, frame):
         return False
     if len(controls.remote_responders) >= 16:
         raise AuthorityRefusal('worker_control_backpressure')
+    data = None  # bound only on the approval path, which is the only one that reads it
     if kind == 'approval':
         fields = {'request_id', 'command', 'description', 'allow_session', 'allow_permanent', 'smart_denied', 'edit'}
         data = frame.get('data')

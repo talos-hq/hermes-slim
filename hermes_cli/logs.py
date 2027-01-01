@@ -190,6 +190,7 @@ def tail_log(
         sys.exit(1)
 
     log_path = log_file_path(log_name)
+    assert log_path is not None  # the name is in LOG_FILES (checked above), so a path exists
     if not log_path.exists():
         print(f"Log file not found: {log_path}")
         print("(Logs are created when Hermes runs — try 'hermes chat' first)")
@@ -331,7 +332,7 @@ def list_logs() -> None:
     """Print available log files with sizes (plus the root home's update logs under a profile)."""
     log_dir = get_hermes_home() / "logs"
     root_logs = [path for name in sorted(ROOT_HOME_LOGS)
-                 if (path := log_file_path(name)).parent != log_dir and path.is_file()]
+                 if (path := log_file_path(name)) is not None and path.parent != log_dir and path.is_file()]
     if not log_dir.exists() and not root_logs:
         print(f"No logs directory at {display_hermes_home()}/logs/")
         return

@@ -18,6 +18,11 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pm.lock import Facts
+    from pm.store import Store
 
 LOG = logging.getLogger(__name__)
 
@@ -34,7 +39,7 @@ def applies() -> bool:
 
 
 def writable_copy(name: str, *, realize: bool = True, explicit: bool = False,
-                  why: str = "a copy outside the package is required"):
+                  why: str = "a copy outside the package is required") -> tuple[Facts, Store] | None:
     """``(facts, store)`` of PM's verified copy of the installed *name* in the writable store.
 
     The first call copies the installed entry and checks its digest. It downloads nothing.

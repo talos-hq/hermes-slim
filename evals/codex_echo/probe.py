@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+from typing import Any
 
 
 def main():
@@ -18,6 +19,7 @@ def main():
         from agent.session_persistence import SessionPersistenceMixin
         from agent.transports.codex_app_server_session import CodexAppServerSession
         from persistence.conversation.sessions import NewSession
+        from persistence.core.identity import SessionId
         from persistence_assembly import open_persistence, profile_scope
 
         observations = []
@@ -26,8 +28,9 @@ def main():
                 os.environ["ECHO_FIXTURE_MODE"] = mode
                 sid = f"{mode}-{rich}"
                 store = open_persistence(profile_scope(home=Path(tmp) / sid), eager=True)
-                store.sessions.create(NewSession(session_id=sid, source="telegram", model="fixture"))
-                agent = SessionPersistenceMixin()
+                store.sessions.create(NewSession(session_id=SessionId(sid), source="telegram", model="fixture"))
+                # Annotated Any: the probe sets persistence attributes the mixin does not declare.
+                agent: Any = SessionPersistenceMixin()
                 agent.session_id = sid
                 agent._session_db = agent.persistence = store
                 agent._session_db_created = True

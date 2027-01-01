@@ -231,7 +231,7 @@ def _env_on(text: str) -> set[str]:
 
 def _platform_blocks(cfg: dict[str, Any], pid: str) -> list[dict[str, Any]]:
     """Every block the gateway reads ``enabled`` from for ``pid`` (gateway/config_loader.py)."""
-    gateway = cfg.get("gateway") if isinstance(cfg.get("gateway"), dict) else {}
+    gateway = gw if isinstance(gw := cfg.get("gateway"), dict) else {}
     holders = (cfg.get("platforms"), cfg, gateway, gateway.get("platforms"))
     return [h[pid] for h in holders if isinstance(h, dict) and isinstance(h.get(pid), dict)]
 
@@ -463,7 +463,7 @@ class KeepHostImport:
         return (parts[-2:] == _SHARED_NOUS_STORE or (len(parts) == 1 and parts[0] in _HOST_ROOT_FILES)
                 or parts == (_PROFILES_MANIFEST,)
                 or (len(parts) > 1 and parts[0] in _HOST_ROOT_DIRS)
-                or (parts[-1].endswith(".lock") and home[0] not in _CONTENT_TREES))
+                or (home[-1].endswith(".lock") and home[0] not in _CONTENT_TREES))
 
     def publish(self, zf: zipfile.ZipFile, member: str, parts: tuple[str, ...], target: Path,
                 mode: Optional[int]) -> bool:

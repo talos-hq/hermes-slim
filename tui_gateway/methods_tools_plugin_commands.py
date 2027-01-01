@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Plugin slash-command lookup and run for ``command.dispatch`` / ``slash.exec`` (``methods_tools``).
 
 Bodies are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare.
@@ -6,6 +7,13 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 from __future__ import annotations
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .methods_tools import _is_registry_command, _session_home_scope, _tools_mod
+    from .model_switch import _session_profile_runtime_scope
+    from .server import _clarify_block, _clear_session_context, _profile_home, _set_session_context
+    from .session_workdir import _session_source
 
 
 def _plugin_command_handler(name: str):

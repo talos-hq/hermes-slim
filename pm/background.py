@@ -58,6 +58,7 @@ def _state_lock():
     try:
         yield
     finally:
+        assert fd is not None  # lock_path(timeout=None) always returns a descriptor; None would fail in os.close
         os.close(fd)
 
 

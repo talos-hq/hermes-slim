@@ -61,7 +61,7 @@ def infer_type(value: Any) -> str:
     return "unknown"
 
 
-def trace_to_node(workflow: dict, link: list, *, max_hops: int = 8) -> str | None:
+def trace_to_node(workflow: dict, link: Any, *, max_hops: int = 8) -> str | None:
     """Follow a [node_id, slot] link, hopping through Reroute / Primitive nodes
     if needed, to find the *upstream* node id that holds the actual value/input.
 
@@ -288,11 +288,11 @@ def main(argv: list[str] | None = None) -> int:
         with wf_path.open(encoding="utf-8-sig") as f:
             payload = json.load(f)
         workflow = unwrap_workflow(payload)
-    except ValueError as e:
-        print(f"Error: {e}", file=sys.stderr)
-        return 1
     except json.JSONDecodeError as e:
         print(f"Error: invalid JSON — {e}", file=sys.stderr)
+        return 1
+    except ValueError as e:
+        print(f"Error: {e}", file=sys.stderr)
         return 1
 
     schema = extract_schema(workflow)

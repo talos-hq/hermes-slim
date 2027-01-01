@@ -263,16 +263,16 @@ def _acquire_flock(lock_fd, timeout: float) -> Optional[bool]:
     blocking flock(LOCK_EX) taken under the in-process lock would let a wedged sibling freeze
     EVERY cron function forever, so poll LOCK_NB against a deadline; the caller picks the
     degraded mode."""
-    if fcntl is not None:
+    if (_fcntl := fcntl) is not None:
         def _try_flock() -> bool:
             try:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                _fcntl.flock(lock_fd, _fcntl.LOCK_EX | _fcntl.LOCK_NB)
                 return True
             except OSError:
                 return False
 
         return poll_until(_try_flock, timeout, 0.1)
-    if msvcrt is not None:
+    if sys.platform == "win32" and msvcrt is not None:  # msvcrt is None off Windows (import failed)
         msvcrt.locking(lock_fd.fileno(), msvcrt.LK_LOCK, 1)
         return True
     return None
@@ -283,7 +283,7 @@ def _release_flock(lock_fd) -> None:
     try:
         if fcntl is not None:
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
-        elif msvcrt is not None:
+        elif sys.platform == "win32" and msvcrt is not None:
             msvcrt.locking(lock_fd.fileno(), msvcrt.LK_UNLCK, 1)
     except OSError:
         pass
@@ -1860,7 +1860,7 @@ def create_job(
         or (f["script"] if f["no_agent"] else None)
         or "cron job"
     )
-    name = name or label_source[:50].strip()
+    name = name or str(label_source[:50].strip())
     if pinned and not f["model"]:
         f["provider"], f["model"] = _main_model_pin()
     next_run_at = _next_run_or_reject_past_oneshot(
@@ -3240,7 +3240,7 @@ def _evaluate_due_job(job: dict[str, Any], scan: _DueScan, run_claim_ttl: float)
         # same HERMES_HOME must not re-dispatch it while in flight, and advancing next_run_at by a
         # fixed window is not enough for a run that outlives a tick. The other process sees the
         # fresh claim and skips; mark_job_run() clears it. The TTL only covers a tick that DIES.
-        claim = {"at": now.isoformat(), "by": _machine_id()}
+        claim: dict[str, Any] = {"at": now.isoformat(), "by": _machine_id()}
         if _elapsed_seconds(now, d.next_run_dt) > ONESHOT_GRACE_SECONDS:  # only an outage lets it through
             claim["outage"] = True
         job["run_claim"] = claim

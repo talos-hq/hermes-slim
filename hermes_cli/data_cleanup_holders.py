@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
+from typing import Any
 from pathlib import Path
 
 from agent.deadline import poll_until
@@ -65,7 +66,8 @@ def _drain_manual_gateway(home: Path) -> None:
         original_gone = not _pid_exists(pid) or (current is not None and current != start)
         return original_gone and identify_gateway(home) is None and get_running_pid_identity_strict(home / "gateway.pid") is None
 
-    if not poll_until(_gone, min(120.0, max(5.0, float(response.get("drain_timeout", 30.0)) + 5.0)), 0.05):
+    drain_view: Any = response
+    if not poll_until(_gone, min(120.0, max(5.0, float(drain_view.get("drain_timeout", 30.0)) + 5.0)), 0.05):
         raise RuntimeError(f"gateway did not exit for {home}; no data removed")
 
 

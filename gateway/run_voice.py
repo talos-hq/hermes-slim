@@ -16,13 +16,20 @@ import weakref
 from contextlib import suppress
 from difflib import SequenceMatcher
 from types import SimpleNamespace
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from agent.i18n import t
 from gateway.config import Platform
 from gateway.platforms.base import build_auto_tts_output_path
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.session import SessionSource
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
 
 logger = logging.getLogger("gateway.run")  # log-record parity with the origin module
 
@@ -62,6 +69,18 @@ def _owner_voice_config(owner_profile: Optional[str]) -> dict:
 
 
 class GatewayVoiceMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _VOICE_MODE_PATH = GatewayRunner._VOICE_MODE_PATH
+        _adapter_profile_for_source = GatewayAuthorizationMixin._adapter_profile_for_source
+        _canonicalize = GatewayAdapterLifecycleMixin._canonicalize
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _reply_anchor_for_event = staticmethod(GatewayRunner._reply_anchor_for_event)
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        _voice_mode: dict[str, str]
+        adapters: dict[Platform, BasePlatformAdapter]
+        config = GatewayRunner.config
+
     def _voice_key(self, platform: Platform, chat_id: str, profile: Optional[str] = None) -> str:
         """``<profile>:<platform>:<chat_id>`` under multiplexing (else two bots in one channel
         share a key and one ``/voice`` flips the other's); default keeps ``<platform>:<chat>``.
@@ -201,7 +220,7 @@ class GatewayVoiceMixin:
     def _raw_guild_id(event: MessageEvent) -> Optional[int]:
         """Guild named by the live Discord object (message, interaction, or voice-input stand-in)."""
         raw = getattr(event, "raw_message", None)
-        if getattr(raw, "guild_id", None):  # slash command interaction
+        if raw is not None and getattr(raw, "guild_id", None):  # slash command interaction
             return int(raw.guild_id)
         return guild.id if (guild := getattr(raw, "guild", None)) else None  # regular message
 
@@ -236,7 +255,7 @@ class GatewayVoiceMixin:
                      if str(text_ch_id) in chats), None)
 
     async def _handle_voice_channel_join(self, event: MessageEvent) -> str:
-        adapter = self._delivery_adapter_for(event.source)
+        adapter: Any = self._delivery_adapter_for(event.source)
         if not hasattr(adapter, "join_voice_channel"):
             return t("gateway.voice.channel_unsupported")
         guild_id = self._get_guild_id(event)
@@ -281,7 +300,7 @@ class GatewayVoiceMixin:
         return t("gateway.voice.channel_joined", name=voice_channel.name)
 
     async def _handle_voice_channel_leave(self, event: MessageEvent) -> str:
-        adapter = self._delivery_adapter_for(event.source)
+        adapter: Any = self._delivery_adapter_for(event.source)
         guild_id = self._get_guild_id(event)
         if not (guild_id and hasattr(adapter, "leave_voice_channel")
                 and hasattr(adapter, "is_in_voice_channel")
@@ -304,7 +323,7 @@ class GatewayVoiceMixin:
         (#139345): reading ``self.adapters`` would miss its call or borrow the primary bot's."""
         if source.platform != Platform.DISCORD:
             return None
-        adapter = self._delivery_adapter_for(source)
+        adapter: Any = self._delivery_adapter_for(source)
         bound = getattr(adapter, "_voice_text_channels", None)
         if not (isinstance(bound, dict) and hasattr(adapter, "voice_mixer_active")):
             return None
@@ -349,7 +368,7 @@ class GatewayVoiceMixin:
         return name if isinstance(name, str) and name else None
 
     @staticmethod
-    def _voice_input_source(adapter, guild_id: int, user_id: int, text_ch_id) -> SessionSource:
+    def _voice_input_source(adapter: Any, guild_id: int, user_id: int, text_ch_id) -> SessionSource:
         """Bound text channel's own source when available (voice shares the text conversation's
         session), else a synthetic one."""
         # The speaker's display name, as their typed messages carry it: the pinned session-context
@@ -377,7 +396,8 @@ class GatewayVoiceMixin:
             user_name = user_name or GatewayVoiceMixin._cached_user_display_name(client, user_id)
             thread_id = None
             if channel is not None and callable(split := getattr(adapter, "_thread_id_and_chat_for_channel", None)):
-                thread_id, _ = split(channel)
+                split_result: Any = split(channel)
+                thread_id, _ = split_result
             parent_id = adapter._get_parent_channel_id(channel) if thread_id else None
             source = adapter.build_source(
                 chat_id=str(text_ch_id), chat_type="thread" if thread_id else "group", user_id=str(user_id),
@@ -393,14 +413,14 @@ class GatewayVoiceMixin:
         return source
 
     async def _handle_voice_channel_input(
-        self, guild_id: int, user_id: int, transcript: str, *, adapter=None
+        self, guild_id: int, user_id: int, transcript: str, *, adapter: Any = None
     ):
         """Handle transcribed voice from a voice channel. ``adapter`` captured the audio; under
         multiplexing each profile's bot dispatches through its own adapter, never the default's."""
         if adapter is None:
             adapter = self.adapters.get(Platform.DISCORD)
         text_ch_id = adapter._voice_text_channels.get(guild_id) if adapter else None
-        if not text_ch_id:
+        if not text_ch_id or adapter is None:
             return
         source = self._voice_input_source(adapter, guild_id, user_id, text_ch_id)
         # The cached source still carries the previous speaker's identity (per-sender routes,
@@ -480,7 +500,7 @@ class GatewayVoiceMixin:
         chat_id = event.source.chat_id
         voice_mode = self._voice_mode.get(self._voice_key_for_source(event.source))
         is_voice_input = event.message_type == MessageType.VOICE
-        adapter = self._delivery_adapter_for(event.source)
+        adapter: Any = self._delivery_adapter_for(event.source)
         adapter_auto_tts = False
         adapter_auto_tts_mode = "all"
         with suppress(Exception):  # adapters without the probe read as False
@@ -543,19 +563,22 @@ class GatewayVoiceMixin:
         finally:
             for p in ({audio_path, *actual_paths} - {None}):
                 with suppress(OSError):
-                    os.unlink(p)
+                    if p is not None:
+                        os.unlink(p)
 
     async def _deliver_voice_reply(self, event: MessageEvent, audio_paths: list[str]) -> None:
         """Play the files in the connected voice channel, else send them as voice messages."""
-        adapter = self._delivery_adapter_for(event.source)
+        adapter: Any = self._delivery_adapter_for(event.source)
         guild_id = self._voice_call_guild_for(event, event.source, adapter)
-        play = getattr(adapter, "play_in_voice_channel", None)
+        play: Any = getattr(adapter, "play_in_voice_channel", None)
         is_in_vc = getattr(adapter, "is_in_voice_channel", None)
         if guild_id and callable(play) and callable(is_in_vc) and is_in_vc(guild_id):
             for path in audio_paths:
-                await play(guild_id, path)
+                pending: Any = play(guild_id, path)
+                await pending
             return
-        if not callable(send_voice := getattr(adapter, "send_voice", None)):
+        send_voice: Any = getattr(adapter, "send_voice", None)
+        if not callable(send_voice):
             return
         reply_anchor = self._reply_anchor_for_event(event)
         # notify=True mirrors the final-text path in platforms/base.py so notification-gating
@@ -563,5 +586,6 @@ class GatewayVoiceMixin:
         thread_meta = dict(self._thread_metadata_for_source(event.source, reply_anchor) or {})
         thread_meta["notify"] = True
         for path in audio_paths:
-            await send_voice(chat_id=event.source.chat_id, audio_path=path, reply_to=reply_anchor,
-                             metadata=thread_meta)
+            pending_send: Any = send_voice(chat_id=event.source.chat_id, audio_path=path, reply_to=reply_anchor,
+                                           metadata=thread_meta)
+            await pending_send

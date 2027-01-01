@@ -10,6 +10,10 @@ from __future__ import annotations
 import functools
 import logging
 import sys
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes_cli.curses_ui import RadioItem
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +73,8 @@ def _configure_category_spec(spec) -> bool:
     current = current()
     choices = discover()
     names = [default_name] + [name for name, _desc in choices]
-    items = [f"{default_label} (default)"] + [f"{name} \u2014 {desc}" if desc else name for name, desc in choices]
+    items: list[RadioItem] = [f"{default_label} (default)", *[
+        f"{name} \u2014 {desc}" if desc else name for name, desc in choices]]
     if current not in names:
         names.append(current)
         items.append(f"{current} (not found)")

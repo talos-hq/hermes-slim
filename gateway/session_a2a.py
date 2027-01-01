@@ -13,7 +13,7 @@ from gateway.session_persistence import authority_persistence
 from persistence.core.errors import AuthorityRefusal
 
 logger = logging.getLogger(__name__)
-_forward_identity = ContextVar('a2a_forward_identity', default=None)
+_forward_identity: ContextVar[list[object] | None] = ContextVar('a2a_forward_identity', default=None)
 
 
 def build_forward_policy(params, config, *, private_secrets):

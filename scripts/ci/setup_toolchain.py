@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import sys
+from typing import Any
 
 # The runner invokes this file before the checkout has been installed.
 if __package__ in (None, ""):
@@ -194,7 +195,7 @@ def install(args) -> None:
         print(f"Restored {repaired} Cygwin symlink(s) in the cached PM store")
     for name in roots(args.toolchain, Lockfile(lockfile_path())) + args.packages:
         ensure(name, explicit=True, progress=_live_progress(name))
-    facts = Facts(facts_path())
+    facts: Any = Facts(facts_path())  # every package read below was just ensured
     target = current_target()
     public_names = [name for name in names if name != "uv"]
     binaries = {
@@ -209,7 +210,7 @@ def install(args) -> None:
     if "python" in names:
         # uv is PM-internal (never on a user's PATH), but the test suites this
         # toolchain serves drive real uv through shutil.which("uv").
-        uv = get_package("uv").binary(store_root() / facts.get("uv")["entry"], target)
+        uv: Any = get_package("uv").binary(store_root() / facts.get("uv")["entry"], target)
         path.append(str(uv.parent))
         outputs["uv-path"] = str(uv)
         # Keep third-party CI tooling out of the verified interpreter store.

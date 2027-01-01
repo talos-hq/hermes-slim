@@ -14,7 +14,7 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Optional
+from typing import NoReturn, Optional
 
 
 def _default_gateway_id() -> str:
@@ -99,7 +99,7 @@ def _post_enroll(
     return payload
 
 
-def _fail(*lines: str) -> None:
+def _fail(*lines: str) -> NoReturn:
     for line in lines:
         print(line)
     sys.exit(1)

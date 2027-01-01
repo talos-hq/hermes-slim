@@ -43,8 +43,9 @@ async def _busy_ack(agent) -> str:
     from gateway.platforms.base import SessionSource, build_session_key
     from gateway.platforms.event import MessageEvent, MessageType
 
-    gr._load_gateway_config = lambda: {"display": {"platforms": {"telegram": {"busy_ack_detail": True}}}}
-    runner = object.__new__(gr.GatewayRunner)
+    gr_hooks: Any = gr  # annotated Any: the probe replaces a module function for this run
+    gr_hooks._load_gateway_config = lambda: {"display": {"platforms": {"telegram": {"busy_ack_detail": True}}}}
+    runner: Any = object.__new__(gr.GatewayRunner)
     runner._running_agents, runner._pending_messages = {}, {}
     runner._draining, runner._busy_text_mode, runner._busy_input_mode = False, "interrupt", "interrupt"
     runner.adapters, runner.config, runner.session_store = {}, MagicMock(), None
@@ -90,7 +91,8 @@ def _timeout(agent) -> str:
     from gateway.run_turn import GatewayTurnMixin
     from gateway.turn_context import TurnContext
 
-    gr.request_hard_interrupt = MagicMock()
+    gr_hooks: Any = gr  # annotated Any: the probe replaces a module function for this run
+    gr_hooks.request_hard_interrupt = MagicMock()
     ctx = TurnContext(session_key="s1", agent_holder=[agent])
     return GatewayTurnMixin()._run_agent_timeout_result(SimpleNamespace(agent_timeout=1800.0), ctx)["final_response"]
 
@@ -101,7 +103,7 @@ def main() -> None:
     args = ap.parse_args()
     sys.path.insert(0, os.getcwd())
     agent = _agent(args.finite)
-    out = {
+    out: dict[str, Any] = {
         "head": subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=30, check=False).stdout.strip(),
         "max_iterations": agent.max_iterations,
         "busy_ack": asyncio.run(_busy_ack(agent)),

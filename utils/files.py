@@ -15,11 +15,11 @@ import time
 from contextlib import suppress
 from io import StringIO
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import hermes_yaml as yaml
 
-if os.name != "nt":
+if TYPE_CHECKING or os.name != "nt":
     import fcntl
 
 # Named for the package, not this module: log configs and log readers know the ``utils`` logger.
@@ -574,7 +574,7 @@ def _roundtrip_load(path: Path):
     from ruamel.yaml.comments import CommentedMap
 
     yaml_rt = yaml.roundtrip_yaml()
-    data = yaml_rt.load(path.read_text(encoding="utf-8")) if path.exists() else None
+    data: Any = yaml_rt.load(path.read_text(encoding="utf-8")) if path.exists() else None
     return yaml_rt, data if isinstance(data, CommentedMap) else CommentedMap(data or {})
 
 
@@ -591,6 +591,7 @@ def _entry_tail(container, key):
 
 def _take_following(container, key) -> str:
     """Detach and return the lines after *container[key]*; its own end-of-line comment stays."""
+    node: Any
     node, k, slot = _entry_tail(container, key)
     slots = node.ca.items.get(k)
     token = slots[slot] if slots else None
@@ -615,6 +616,7 @@ def _give_following(container, key, rest: str) -> None:
     from ruamel.yaml.error import CommentMark
     from ruamel.yaml.tokens import CommentToken
 
+    node: Any
     node, k, slot = _entry_tail(container, key)
     slots = node.ca.items.setdefault(k, [None, None, None, None])
     token = slots[slot]
@@ -628,11 +630,12 @@ def _rt_remove(container, key) -> str:
     """Remove ``container[key]``; the lines that followed it move to the previous sibling,
     or to the next sibling's pre-key comment slot when removing the first key."""
     rest = _take_following(container, key)
+    tree: Any = container
     keys = list(container) if isinstance(container, dict) else list(range(len(container)))
     idx = keys.index(key)
     del container[key]
     if isinstance(container, dict):
-        container.ca.items.pop(key, None)
+        tree.ca.items.pop(key, None)
     if not rest:
         return ""
     if idx > 0:
@@ -643,7 +646,7 @@ def _rt_remove(container, key) -> str:
         from ruamel.yaml.tokens import CommentToken
 
         nxt = next(iter(container))
-        slots = container.ca.items.setdefault(nxt, [None, None, None, None])
+        slots = tree.ca.items.setdefault(nxt, [None, None, None, None])
         slots[1] = [CommentToken(rest, CommentMark(0), None)] + (slots[1] or [])
         return ""
     return rest
@@ -678,7 +681,8 @@ def _same_yaml_data(a: Any, b: Any) -> bool:
     if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         return len(a) == len(b) and all(map(_same_yaml_data, a, b))
     if isinstance(a, TaggedScalar) and isinstance(b, TaggedScalar):
-        return str(a.tag) == str(b.tag) and a.value == b.value
+        tagged: Any = a
+        return str(tagged.tag) == str(b.tag) and tagged.value == b.value
     if isinstance(a, float) and isinstance(b, float) and a != a and b != b:
         return True
     return a == b and isinstance(a, bool) is isinstance(b, bool)

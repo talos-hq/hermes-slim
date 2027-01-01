@@ -134,7 +134,7 @@ class SessionSource:
     _OPTIONAL_TAIL = ("auto_thread_initial_name", "prospective_thread_id")
 
     def to_dict(self) -> dict[str, Any]:
-        d = {"platform": self.platform.value}
+        d: dict[str, Any] = {"platform": self.platform.value}
         d.update((name, getattr(self, name)) for name in self._ALWAYS_FIELDS)
 
         def _optional(names) -> None:
@@ -155,7 +155,7 @@ class SessionSource:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SessionSource":
-        plain = {
+        plain: dict[str, Any] = {
             name: data.get(name)
             for name in cls._ALWAYS_FIELDS[1:] + cls._OPTIONAL_PRE_SCOPE + cls._OPTIONAL_POST_SCOPE + cls._OPTIONAL_TAIL
             if name != "chat_type"
@@ -314,7 +314,7 @@ class SessionEntry:
     )
 
     def to_dict(self) -> dict[str, Any]:
-        result = {
+        result: dict[str, Any] = {
             "session_key": self.session_key, "session_id": self.session_id,
             "created_at": self.created_at.isoformat(), "updated_at": self.updated_at.isoformat(),
             "display_name": self.display_name,

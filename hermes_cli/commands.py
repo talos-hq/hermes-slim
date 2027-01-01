@@ -11,7 +11,7 @@ import logging
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from utils import is_truthy_value
 from agent.i18n import t
@@ -498,6 +498,9 @@ def build_commands() -> dict[str, str]:
 # ``COMMANDS`` / ``COMMANDS_BY_CATEGORY`` resolve lazily through the module ``__getattr__`` below so
 # every ``from hermes_cli.commands import COMMANDS`` sees the active language.
 _LAZY_LOCALIZED_TABLES = {"COMMANDS": build_commands, "COMMANDS_BY_CATEGORY": build_commands_by_category}
+if TYPE_CHECKING:  # the module __getattr__ below returns a union the checker cannot narrow for callers
+    COMMANDS: dict[str, str]
+    COMMANDS_BY_CATEGORY: dict[str, dict[str, str]]
 
 # Subcommands lookup: "/cmd" -> ["sub1", ...]; explicit ``subcommands`` first (in
 # registry order), then pipe patterns in args_hint ("[on|off|status]") as fallback.
@@ -585,7 +588,7 @@ def _resolve_config_gates() -> set[str]:
     except Exception:
         return set()
     return {cmd.name for cmd in gated
-            if is_truthy_value(cfg_get(cfg, *cmd.gateway_config_gate.split(".")), default=False)}
+            if is_truthy_value(cfg_get(cfg, *(cmd.gateway_config_gate or "").split(".")), default=False)}
 
 
 def _is_gateway_available(cmd: CommandDef, config_overrides: set[str] | None = None) -> bool:

@@ -10,6 +10,12 @@ import time
 from agent.lazy_forward import forward as _forward, forward_static as _forward_static
 from agent.message_sanitization import matches_reasoning_echo_family
 from utils import base_url_host_matches
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from run_agent import AIAgent
 
 # Static OpenRouter fallback when the live /v1/models capability cache is cold.
 _OPENROUTER_REASONING_PREFIXES = (
@@ -88,6 +94,16 @@ def unset_reasoning_default(agent) -> dict | None:
 
 class ReasoningParamsMixin:
     """Reasoning-parameter gating and echo policy (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _base_url_lower = AIAgent._base_url_lower
+        _is_openrouter_url = AIAgent._is_openrouter_url
+        api_mode: str
+        @property
+        def base_url(self) -> str: ...
+        model: str
+        provider: str | None
+        reasoning_config: dict[str, Any] | None
 
     def _supports_reasoning_extra_body(self) -> bool:
         """True when reasoning extra_body is safe to send: OpenRouter forwards unknown extra_body upstream and

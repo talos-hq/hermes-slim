@@ -475,6 +475,7 @@ def redeem_codex_reset_credit(
     except Exception:
         return _unavailable("No Codex credentials available. Run `hermes auth` to sign in with your ChatGPT account.")
     redeem_request_id = str(uuid.uuid4())
+    available, body = None, None  # set before the only break that reaches the return below
     try:
         for attempt in range(2):
             usage_url, _credits_url, consume_url = _codex_backend_urls(resolved_base_url)
@@ -513,6 +514,7 @@ def redeem_codex_reset_credit(
         return _unavailable(f"Codex backend error (HTTP {code}) — try again shortly.")
     except Exception as exc:
         return _unavailable(f"Could not reach the Codex backend: {exc}")
+    assert body is not None and available is not None  # only the break above reaches this return
     return _codex_reset_outcome(body, available, token)
 
 
@@ -676,7 +678,8 @@ def describe_fetch_error(exc: BaseException) -> str:
     name = type(exc).__name__
     if isinstance(exc, httpx.HTTPStatusError):
         # The standard phrase, not the server's status line: a remote party controls that text.
-        code = exc.response.status_code
+        status_exc: Any = exc  # narrowed from BaseException; the checker sees no HTTPStatusError.response here
+        code = status_exc.response.status_code
         return f"{name}: HTTP {code} {httpx.codes.get_reason_phrase(code)}".rstrip()
     if isinstance(exc, UsageCredentialUnavailable):
         return str(exc)

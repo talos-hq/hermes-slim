@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import httpx
+    from hermes_cli.anon_auth import MintFailure
 else:
     class _LazyHttpx:
         __slots__ = ("_mod",)
@@ -125,6 +126,10 @@ MODEL_RATE_LIMITED_CODE = "model_rate_limited"
 
 class AuthError(RuntimeError):
     """Structured auth error with UX mapping hints."""
+
+    if TYPE_CHECKING:  # attached after construction by the raisers that carry them; no runtime default
+        mint_failure: MintFailure
+        oauth_error_code: str
 
     def __init__(
         self, message: str, *, provider: str = "", code: Optional[str] = None, relogin_required: bool = False,

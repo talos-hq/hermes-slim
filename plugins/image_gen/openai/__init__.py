@@ -201,6 +201,7 @@ class OpenAIImageGenProvider(StaticImageGenProvider):
         if not data:
             return fail("OpenAI returned no image data", "empty_response")
         first = data[0]
+        image_ref: Any
         image_ref, err = materialize_image(
             getattr(first, "b64_json", None), getattr(first, "url", None),
             prefix=f"openai_{tier_id}", label="OpenAI", provider="openai",

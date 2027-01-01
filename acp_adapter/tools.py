@@ -419,7 +419,8 @@ def _format_delegate_result(tool_name: str, data: Args, args: Args) -> Optional[
         for key, prefix, limit in (("summary", "", 1200), ("error", "Error: ", 800)):
             if value := str(item.get(key) or "").strip():
                 lines.append(prefix + _truncate_text(value, limit=limit))
-        trace = item.get("tool_trace") if isinstance(item.get("tool_trace"), list) else []
+        trace = item.get("tool_trace")
+        trace = trace if isinstance(trace, list) else []
         if names := [str(t.get("tool") or "?") for t in trace if isinstance(t, dict)]:
             lines.append("Tools: " + ", ".join(names[:12]) + (f" (+{len(names)-12})" if len(names) > 12 else ""))
     return _truncate_text("\n".join(lines), limit=8000)

@@ -39,7 +39,10 @@ os.environ["TERMINAL_CWD"] = ws
 os.chdir(ws)
 sys.path.insert(0, TREE)
 
-import agent.turn_response_check as trc
+import importlib
+from typing import Any
+
+trc: Any = importlib.import_module("agent.turn_response_check")
 from hermes_state import SessionDB
 from run_agent import AIAgent
 from agent.subagents.spawn import delegate_task

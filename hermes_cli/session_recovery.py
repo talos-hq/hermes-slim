@@ -31,8 +31,8 @@ def _resolved_output_path(path: Path) -> Path:
 def inspect_session_database(source_path: Path, *, work_dir: Optional[Path] = None) -> dict[str, Any]:
     """Inspect canonical table readability without opening the source itself."""
     # An inspection writes nothing, so the output argument goes unused.
-    return open_store_admin(source_path).recover_transcripts(source_path, source_path, inspect_only=True,
-                                                             work_dir=work_dir)
+    admin: Any = open_store_admin(source_path)
+    return admin.recover_transcripts(source_path, source_path, inspect_only=True, work_dir=work_dir)
 
 
 def recover_session_database(
@@ -40,7 +40,8 @@ def recover_session_database(
     progress_cb: Optional[ProgressCallback] = None, allow_partial: bool = False,
 ) -> dict[str, Any]:
     """Separate-output salvage is allowed; a canonical output requires offline ownership."""
-    return open_store_admin(source_path).recover_transcripts(
+    admin: Any = open_store_admin(source_path)
+    return admin.recover_transcripts(
         source_path, output_path, work_dir=work_dir, chunk_size=chunk_size, progress_cb=progress_cb,
         allow_partial=allow_partial,
     )

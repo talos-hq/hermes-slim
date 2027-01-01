@@ -13,7 +13,7 @@ never shadow the in-tree docker/modal/... implementations. Scope semantics mirro
 from __future__ import annotations
 
 import logging
-from typing import List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
 
 from agent.provider_registry import ProviderRegistry, lower_key
 from agent.terminal_env_provider import TerminalEnvironmentProvider
@@ -43,6 +43,11 @@ _registry: ProviderRegistry[TerminalEnvironmentProvider] = ProviderRegistry(
     on_builtin_collision=_reject_builtin_collision,
 )
 _registry.export(globals())
+if TYPE_CHECKING:  # export() above binds these at runtime
+    _providers, _scoped_providers, _lock = _registry._providers, _registry._scoped_providers, _registry._lock
+    register_provider, list_providers, get_provider = _registry.register, _registry.list_providers, _registry.get_provider
+    snapshot_registration, restore_registration = _registry.snapshot_registration, _registry.restore_registration
+    registry_generation, _reset_for_tests = _registry.registry_generation, _registry.reset_for_tests
 
 
 def plugin_backend_names(*, scope: Optional[str] = None) -> list[str]:
@@ -50,7 +55,7 @@ def plugin_backend_names(*, scope: Optional[str] = None) -> list[str]:
     return [p.name.strip().lower() for p in _registry.list_providers(scope=scope)]
 
 
-def provider_flag(name: str, attr: str, default=False, *, scope: Optional[str] = None):
+def provider_flag(name: str, attr: str, default: Any = False, *, scope: Optional[str] = None):
     """Read a classification attribute off the provider for *name*.
 
     Fail-soft: unknown backend or a raising property returns *default* so a misbehaving

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session lifecycle: active-session slot leases, finalize/teardown/close, turn interrupt,
 WS-orphan reap scheduling, transport-scoped close. Bodies are rebound onto server.py's
 globals at install time (method_ctx.bind_module), so they reference server.py globals bare.
@@ -10,6 +11,50 @@ import logging
 import contextlib
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from tui_gateway.transport import Transport
+    from typing import Callable
+    import threading
+    import time
+    from .agent_factory import _resolve_agent_platform
+    from .compute_host_bridge import _get_compute_host_supervisor, _session_uses_compute_host
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        _TURN_SETTLE_BEFORE_CLOSE_SECONDS,
+        _WS_ORPHAN_ACTIVITY_STALE_S,
+        _WS_ORPHAN_INTERRUPT_REAP_MAX_POLLS,
+        _WS_ORPHAN_INTERRUPT_REAP_POLL_S,
+        _WS_ORPHAN_REAP_GRACE_S,
+        _WS_ORPHAN_REAP_SLEEP_SLACK_S,
+        _broadcast_global_event,
+        _clear_pending,
+        _detached_ws_transport,
+        _err,
+        _load_cfg,
+        _session_resume_lock,
+        _sessions,
+        _sessions_lock,
+    )
+    from .session_history import _clear_inflight_turn
+    from .session_notifications import (
+        _session_owns_live_wakeup_schedule,
+        _session_owns_pending_process_notification,
+    )
+    from .session_reaper import _transport_is_dead
+    from .session_registry import _live_profile_matches
+    from .session_transports import (
+        _attach_session_transport,
+        _detach_transport_from_sessions,
+        _session_has_live_transport,
+        _session_transport_lock,
+    )
+    from .session_workdir import _session_db, _session_source
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 @contextlib.contextmanager
@@ -323,6 +368,7 @@ def _take_over_detached_runtime_lease(sid: str, session: dict, key: str) -> bool
 def _lease_retry(attempts: int, fn) -> Exception | None:
     """Call ``fn`` up to ``attempts`` times (50ms*n backoff: registry writes contend across processes); last
     exception when every try failed, else None."""
+    last_error: Exception | None = None
     for attempt in range(attempts):
         try:
             fn()
@@ -339,6 +385,7 @@ def _release_active_session_slot(session: dict | None) -> bool:
     lease = session.get("active_session_lease") if session else None
     if lease is None:
         return True
+    assert session is not None  # a lease is only read from a session that exists
     if (err := _lease_retry(3 if getattr(lease, "track_liveness", False) else 1, lambda: lease.release())) is not None:
         logger.warning("Failed to release active session slot", exc_info=err)
         return False
@@ -507,7 +554,8 @@ def _finalize_session(session: dict | None, end_reason: str = "tui_close") -> No
     # Persist via ``_persist_session``'s marker-based dedup (gateway-shutdown flush contract). Do NOT pass
     # ``conversation_history``: ``session["history"]`` and ``_session_messages`` alias the SAME list after a turn, so
     # the flush would treat every message as durable and skip it — data loss when finalize is the sole persist path.
-    if hasattr(agent, "_persist_session") and (snapshot := getattr(agent, "_session_messages", None)):
+    if agent is not None and hasattr(agent, "_persist_session") and (
+            snapshot := getattr(agent, "_session_messages", None)):
         with contextlib.suppress(Exception):
             agent._persist_session(snapshot)
     # interrupted=True so crash-recovery plugins can flush state (mirrors cli.py atexit). The end-of-session
@@ -668,7 +716,7 @@ def _teardown_session(session: dict | None, *, end_reason: str = "tui_close") ->
     # agent.close() → shutdown_memory_provider reads the provider's config/credentials at call time; same
     # scope rule as _finalize_session (every caller here is an unscoped reaper/atexit/pool thread).
     with contextlib.suppress(Exception), _session_profile_runtime_scope(session):
-        if hasattr(agent := session.get("agent"), "close"):
+        if (agent := session.get("agent")) is not None and hasattr(agent, "close"):
             agent.close()
 
 
@@ -822,7 +870,7 @@ def _ws_session_is_detached(session: dict | None) -> bool:
 
 def _ws_session_is_orphaned(session: dict | None) -> bool:
     """True if a WS session sits on ``_detached_ws_transport`` (where ``handle_ws`` parks disconnected clients), idle."""
-    return bool(_ws_session_is_detached(session) and not session.get("running"))
+    return bool(session is not None and _ws_session_is_detached(session) and not session.get("running"))
 
 
 def _interrupt_session_turn(
@@ -1003,7 +1051,8 @@ def _ws_orphan_turn_activity_is_fresh(session: dict) -> bool:
     if not callable(summary_fn := getattr(session.get("agent"), "get_activity_summary", None)):
         return False
     try:
-        elapsed = summary_fn().get("seconds_since_activity")
+        summary: Any = summary_fn()
+        elapsed = summary.get("seconds_since_activity")
         return elapsed is not None and float(elapsed) < _WS_ORPHAN_ACTIVITY_STALE_S
     except Exception:
         return False
@@ -1151,7 +1200,7 @@ def _close_sessions_for_transport(transport, *, end_reason: str = "ws_disconnect
         # between the detach above and the claim.
         with _session_resume_lock, _sessions_lock:
             current = _sessions.get(sid)
-            if current is not session:
+            if current is None or current is not session:
                 continue
             # Prune the departing viewer registration in every branch; it must not affect the new owner.
             (current.get("viewers") or {}).pop(transport, None)

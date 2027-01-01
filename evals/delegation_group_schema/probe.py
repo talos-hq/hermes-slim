@@ -7,6 +7,7 @@ Requires tiktoken; no model calls or model-quality claims.
 import json
 import os
 from pathlib import Path
+from typing import Any
 import socket
 import sys
 import tempfile
@@ -17,7 +18,7 @@ os.chdir(root)
 with tempfile.TemporaryDirectory(prefix="delegate-schema-") as home:
     os.environ.clear()
     os.environ.update(HOME=home, HERMES_HOME=home, PATH="/usr/bin:/bin", HERMES_PLATFORM="cli")
-    config = {"tools": {"tool_search": {"defer": []}}}
+    config: dict[str, Any] = {"tools": {"tool_search": {"defer": []}}}
     if "--independent" in sys.argv:
         config["delegation"] = {"independent_completions": True}
     Path(home, "config.yaml").write_text(json.dumps(config), encoding="utf-8")

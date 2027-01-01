@@ -13,11 +13,16 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Callable, Dict, FrozenSet, Generic, List, Optional, TypeVar
+from typing import Any, Callable, Dict, FrozenSet, Generic, List, Optional, Protocol, TypeVar
 
 from hermes_constants import hermes_home_key, normalize_scope
 
-P = TypeVar("P")
+class _NamedProvider(Protocol):
+    @property
+    def name(self) -> str: ...
+
+
+P = TypeVar("P", bound=_NamedProvider)
 
 
 def lower_key(name: str) -> str:

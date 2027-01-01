@@ -262,6 +262,7 @@ class _StreamerPlayback:
                 play(chunk_queue)
 
     def _write_pcm(self, buf: bytes) -> None:
+        assert self._current_stream is not None
         self._current_stream.write(self._np.frombuffer(buf, dtype="<i2").reshape(-1, 1))
 
     def _recover_stream(self) -> bool:
@@ -377,6 +378,7 @@ def stream_tts_to_speaker(
                 return
             if stream_max_len and len(cleaned) > stream_max_len:
                 cleaned = cleaned[:stream_max_len]
+            assert playback is not None  # no sync pipeline means a streamer was resolved, and playback made with it
             playback.speak(cleaned)
         while not stop_event.is_set():
             try:

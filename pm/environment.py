@@ -17,7 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import TextIO
+from typing import Any, TextIO
 
 from pm.filesystem import long_root, native
 from pm.index_config import TIMEOUT_HINT, bridged_index_settings, is_forwarded, is_index_redirect
@@ -222,7 +222,8 @@ def _read_pipe(fd: int) -> bytes:
         # Bootstrap can run on Python 3.11, before Windows os.set_blocking
         # exists. Peek keeps the sole reader bounded without changing pipe mode.
         try:
-            available, _ = _winapi.PeekNamedPipe(msvcrt.get_osfhandle(fd), 0)
+            win_api: Any = _winapi  # Windows-only module; typed Any so the checker does not need its stubs
+            available, _ = win_api.PeekNamedPipe(msvcrt.get_osfhandle(fd), 0)
         except BrokenPipeError:
             return b""
         if not available:

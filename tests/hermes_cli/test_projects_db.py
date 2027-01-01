@@ -144,3 +144,9 @@ def test_per_profile_isolation(tmp_path):
         b.close()
 
 
+
+
+def test_create_with_a_blank_slug_uses_the_name(conn):
+    """A whitespace-only ``--slug`` normalizes to None, which the NOT NULL column refused."""
+    pid = pdb.create_project(conn, name="Blank Slug", slug="   ")
+    assert pdb.get_project(conn, pid).slug == "blank-slug"

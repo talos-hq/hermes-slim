@@ -219,9 +219,10 @@ def _try_acquire_auto_maintenance_lock(db_path: Path) -> Optional[Any]:
     """Non-blocking cross-process lock for one auto-maintenance pass (None = skip the pass: otherwise two startups
     both pass the interval check and the second prunes a row the first has only just closed recoverably)."""
     _lock_path, handle = _open_lock_file(db_path, ".auto-maintenance.lock", "auto-maintenance", "skipping automatic maintenance.")
+    if handle is None:
+        return None
     try:
-        if handle is not None:
-            _try_lock_nonblocking(handle)
+        _try_lock_nonblocking(handle)
         return handle
     except (BlockingIOError, OSError):
         handle.close()

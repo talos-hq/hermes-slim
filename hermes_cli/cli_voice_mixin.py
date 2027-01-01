@@ -17,6 +17,17 @@ import time
 from agent.i18n import t
 from hermes_constants import is_termux as _is_termux_environment
 from typing import Any, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import queue
+
+    from cli import HermesCLI
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_session_mixin import CLISessionMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from pathlib import Path
+    from speech.voice.mode import AudioRecorder, TermuxAudioRecorder
 
 
 def _config_section(name: str) -> dict:
@@ -53,6 +64,21 @@ def _unlink_quietly(path) -> None:
 
 class CLIVoiceMixin:
     """Voice mode (recording, STT, TTS, full-duplex barge-in) and wake-word listener handlers for the interactive CLI"""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _app = HermesCLI._app
+        _attached_images: list[Path]
+        _voice_record_key_label = CLIStatusBarMixin._voice_record_key_label
+        # Instance attributes set in CLIInitMixin / HermesCLI (no class-level value to alias): declared by type.
+        _agent_running: bool
+        _pending_input: queue.Queue
+        _voice_barge_capture: threading.Event
+        _voice_lock: threading.Lock
+        _voice_recorder: AudioRecorder | TermuxAudioRecorder | None
+        _voice_tts_done: threading.Event
+        _voice_tts_stop: threading.Event | None
+        agent: Optional[Any]
+        new_session = CLISessionMixin.new_session
 
     def _voice_invalidate(self) -> None:
         """Repaint the TUI (audio level indicator / status) when the app is live."""

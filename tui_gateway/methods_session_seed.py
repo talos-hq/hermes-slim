@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Seeded session rows: the branch child a session.create seeds at once, and its compensation.
 
 Bodies are rebound onto server.py's globals at install time (``method_ctx.bind_module``), so they use server
@@ -7,6 +8,24 @@ helpers bare; the parent's ``register()`` installs this module.
 import contextlib
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import profile_name_for_home
+    from .methods_session_branch import _branch_title
+    from .model_switch import _session_default_route
+    from .server import _current_profile_name
+    from .session_transports import _session_auth_user_id
+    from .session_workdir import (
+        _ensure_session_db_row,
+        _is_remote_launch_cwd,
+        _new_message,
+        _persist_branch_seed,
+        _session_db,
+    )
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 def _persist_branch(db, new_key: str, parent_key: str, title: str, history: list, *, source, cwd, profile_name,
@@ -20,20 +39,22 @@ def _persist_branch(db, new_key: str, parent_key: str, title: str, history: list
     login: the child is a Desktop session too, and the row only records identity at insert."""
     from agent.message_metadata import message_identity
     from agent.transcript_repair import sync_flushed_message_markers
-    from persistence.conversation.sessions import NewSession, TitleSource
+    from persistence.conversation.sessions import NewSession, SessionId, TitleSource
 
     with _persistence_for(db) as persistence:
         # The child sends the parent's exact system prompt: a row without one makes the branch's first
         # turn rebuild (re-probing the workspace) and forfeits the warm cache the copied transcript buys.
         parent_prompt = None
+        store: Any = persistence
         try:
-            if (parent := persistence.sessions.get(parent_key)) is not None:
+            if (parent := store.sessions.get(parent_key)) is not None:
                 parent_prompt = parent.system_prompt
         except Exception:
             logger.debug("branch: parent system prompt read failed for %s", parent_key, exc_info=True)
+        assert persistence is not None  # a None store already failed at this create (the read above is try-guarded)
         persistence.sessions.create(NewSession(
-            session_id=new_key, source=source, model=model, model_config={"_branched_from": parent_key},
-            parent_session_id=parent_key, cwd=cwd, profile_name=profile_name, user_id=user_id,
+            session_id=SessionId(new_key), source=source, model=model, model_config={"_branched_from": parent_key},
+            parent_session_id=SessionId(parent_key), cwd=cwd, profile_name=profile_name, user_id=user_id,
             system_prompt=parent_prompt or None))
         try:
             # Compensation guard (#93959 review): if the transcript copy or title write fails AFTER the row
@@ -103,7 +124,7 @@ def _seed_row(record: dict) -> None:
     lands with the row so a restart before the first prompt keeps it. Best-effort — the first-prompt path is
     the fallback, and it re-copies the WHOLE seed, so a partial copy is rolled back here (the compensation
     ``_persist_branch`` applies to branch children) rather than left to be duplicated."""
-    key = record.get("session_key")
+    key: Any = record.get("session_key")
     try:
         if _ensure_session_db_row(record) is False:
             return

@@ -563,7 +563,7 @@ def refresh_installed_secret_scope(hermes_home: Path) -> bool:
     unstamped means the process home): another home's secrets never replace it."""
     bound = _bound_secrets()
     scope = bound.mapping if bound is not None else None
-    if not isinstance(scope, dict):
+    if bound is None or not isinstance(scope, dict):
         return False
     from hermes_constants import get_routing_process_hermes_home, hermes_home_key
     owner = bound.profile_home or get_routing_process_hermes_home()

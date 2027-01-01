@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Literal, Optional, Tuple, overload
+from typing import Any, Callable, Dict, FrozenSet, Iterable, List, Literal, Optional, Tuple, TypeGuard, overload
 from urllib.parse import urlparse
 
 from agent.auxiliary_unavailable import no_provider_message_for_profile
@@ -426,7 +426,7 @@ def _resolve_api_key_provider_secret(provider_id: str, pconfig: ProviderConfig) 
 
 # ── Error formatting (AuthError itself lives in auth_constants) ─────────────────────────────────────
 
-def is_rate_limited_auth_error(error: Exception) -> bool:
+def is_rate_limited_auth_error(error: BaseException | None) -> bool:
     """True when an :class:`AuthError` is upstream rate-limiting / quota: transient, and
     re-authenticating cannot fix it, so callers should say "retry later", not ``hermes auth``."""
     return (isinstance(error, AuthError) and not error.relogin_required
@@ -472,7 +472,7 @@ def format_auth_error(error: Exception) -> str:
     return str(error)
 
 
-def _nonempty_str(value: Any) -> bool:
+def _nonempty_str(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 
@@ -576,7 +576,8 @@ def _kernel_lock(lock_file: Any, acquire: bool) -> None:
         fcntl.flock(lock_file.fileno(), (fcntl.LOCK_EX | fcntl.LOCK_NB) if acquire else fcntl.LOCK_UN)
     else:
         lock_file.seek(0)
-        msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK if acquire else msvcrt.LK_UNLCK, 1)
+        win_msvcrt: Any = msvcrt  # Windows-only module: None off Windows, never reached there
+        win_msvcrt.locking(lock_file.fileno(), win_msvcrt.LK_NBLCK if acquire else win_msvcrt.LK_UNLCK, 1)
 
 
 # Errnos that mean the lock is held rather than broken. POSIX flock contention is a
@@ -1066,7 +1067,7 @@ def _merge_disk_cooldown_state(
 
 
 def _entry_ids(entries: Iterable[Any]) -> dict[str, dict[str, Any]]:
-    return {e.get("id"): e for e in entries if isinstance(e, dict) and e.get("id")}
+    return {rid: e for e in entries if isinstance(e, dict) and (rid := e.get("id"))}
 
 
 def write_credential_pool(
@@ -1084,7 +1085,7 @@ def write_credential_pool(
     recency merge, which would otherwise read their cleared ``last_status_at`` (None ->
     epoch 0) as a stale snapshot and copy a still-binding cooldown back."""
     removed = {rid for rid in (removed_ids or ()) if rid}
-    bases = token_bases or {}
+    bases: dict[Any, Any] = token_bases or {}
     with _auth_store_lock():
         auth_store = _load_auth_store()
         pool = _store_section(auth_store, "credential_pool")
@@ -1093,7 +1094,7 @@ def write_credential_pool(
             for e in entries]
         existing_list = pool.get(provider_id)
         existing_list = existing_list if isinstance(existing_list, list) else []
-        existing_by_id = _entry_ids(existing_list)
+        existing_by_id: dict[Any, Any] = _entry_ids(existing_list)
         new_ids = set(_entry_ids(sanitized))
         status_cleared = {cid for cid in (status_cleared_ids or ()) if cid}
         merged: list[dict[str, Any]] = [
@@ -2139,6 +2140,7 @@ def _get_azure_foundry_auth_status() -> dict[str, Any]:
     CLI startup flat; ``hermes doctor`` runs the live probe). ``api_key`` (default): usable
     ``AZURE_FOUNDRY_API_KEY``."""
     info: dict[str, Any] = {"provider": "azure-foundry"}
+    get_env_value_prefer_dotenv: Any = None  # bound by the import below; a failed import raises into the except
     try:
         from hermes_cli.config import load_config, get_env_value_prefer_dotenv
         cfg = load_config()
@@ -2150,7 +2152,6 @@ def _get_azure_foundry_auth_status() -> dict[str, Any]:
     auth_mode = str(model_cfg.get("auth_mode") or "api_key").strip().lower() or "api_key"
     info["auth_mode"] = auth_mode
     info["base_url"] = str(model_cfg.get("base_url") or "").strip()
-
     if auth_mode == "entra_id":
         try:
             from agent.azure_identity_adapter import (
@@ -2172,7 +2173,6 @@ def _get_azure_foundry_auth_status() -> dict[str, Any]:
             info["logged_in"] = False
             info["error"] = f"azure-identity check failed: {exc}"
         return info
-
     try:
         api_key = get_env_value_prefer_dotenv("AZURE_FOUNDRY_API_KEY") or ""
     except Exception:

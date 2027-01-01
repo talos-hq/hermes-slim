@@ -40,7 +40,9 @@ def _toolchain(*, realize: bool = True, explicit: bool = False) -> tuple[Path, P
             if location is None:
                 return None
         facts, store = location
-        binary = package.binary(store.entry(facts.get(name)["entry"]), target)
+        fact = facts.get(name)
+        assert fact is not None  # _installed_location() only returns a store whose facts record this package
+        binary = package.binary(store.entry(fact["entry"]), target)
         if binary is None or not binary.is_file():
             if not realize:
                 return None

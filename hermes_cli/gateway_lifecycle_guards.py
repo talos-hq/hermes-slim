@@ -101,6 +101,7 @@ def refuse_while_sessions_live(verb: str, args, *, host_home: Optional[Path] = N
     if profile:
         hint = f"hermes -p {profile} gateway {{verb}} {INTERRUPT_FLAG}"
         # No answer (control socket down) proceeds: the park marker path exists for exactly that host.
+        assert host_home is not None  # a profile-scoped refusal is always checked against its host home
         lines = refusal_lines(verb, [Path(host_home)], profile=profile, flag_hint=hint)
     else:
         lines = refusal_lines(verb, _candidate_homes(getattr(args, "system", False)))

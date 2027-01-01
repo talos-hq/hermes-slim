@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from datetime import datetime
-from typing import List, Dict, Any, Optional
+from typing import TYPE_CHECKING, List, Dict, Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -217,6 +217,10 @@ try:
     from prompt_toolkit.enums import EditingMode
 except ImportError:  # partial prompt_toolkit stubs in tests
     EditingMode = None
+if TYPE_CHECKING:  # prompt_toolkit is absent from the checker environment; these names are bound below at runtime
+    _pt_print: Any
+    _PT_ANSI: Any
+    EditingMode: Any
 from prompt_toolkit import print_formatted_text as _pt_print
 from prompt_toolkit.formatted_text import ANSI as _PT_ANSI
 try:
@@ -664,6 +668,7 @@ def _replay_output_history(fit=None, output=None) -> None:
     try:
         rendered_lines = _output_history_lines()
         top = None
+        columns = 0  # read below only where fit is set, which is also where it is assigned
         if fit is not None:
             rows, columns, painted, top = fit
             rendered_lines = _output_tail_fitting(rendered_lines, rows, columns, painted)
@@ -676,7 +681,7 @@ def _replay_output_history(fit=None, output=None) -> None:
                 from prompt_toolkit.styles import Style
                 _paint_formatted_text(output, _PT_ANSI("\n".join(rendered_lines) + "\n"), Style([]))
                 size = output.get_size()
-                if top is not None:  # the chrome's top is now this many rows down
+                if fit is not None and top is not None:  # the chrome's top is now this many rows down
                     top += sum(_line_rows(line, columns) for line in rendered_lines)
                     _set_chrome_floor(max(0, size.rows - top))
                     if size.columns != columns:
@@ -732,7 +737,7 @@ def _session_skill_commands(cli) -> dict:
     """Skill commands for ``cli``: on its gateway session the gateway's (its plugin skills included), so
     this process scans no plugin to list them; otherwise this process's own."""
     from hermes_cli import gateway_plugin_commands
-    found = gateway_plugin_commands.skills(cli)
+    found: Any = gateway_plugin_commands.skills(cli)  # skills() returns "" only when notes=True, never here
     return _ensure_skill_commands() if found is None else found
 
 
@@ -770,7 +775,7 @@ def _parse_skills_argument(skills: str | list[str] | tuple[str, ...] | None) -> 
     return list(dict.fromkeys(p for p in parts if p))
 
 
-def save_config_value(key_path: str, value: any) -> bool:
+def save_config_value(key_path: str, value: object) -> bool:
     """Persist dot-separated ``key_path`` = value into HERMES_HOME/config.yaml; True on success.
 
     Never the repo's cli-config.yaml: no config reader loads it, so the value would vanish.
@@ -891,6 +896,10 @@ class HermesCLI(CLIBacktrackMixin, CLIInitMixin, CLITuiRuntimeMixin, CLIProcessN
     _seeded_first_message: Optional[_SeededQueryMessage] = None
     # Inspection surfaces (banner, /tools, status line) read this on partially built instances too.
     disabled_toolsets: Optional[list[str]] = None
+    # Set by _build_cli_from_args after construction; bare annotation, no runtime default.
+    _typed_toolsets: Optional[list[str]]
+    # Assigned by the mixins (init, /personality, skills); bare annotation so the alias in the setup mixin resolves.
+    system_prompt: str
 
     def __init__(
         self,

@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.append(str(Path(__file__).resolve().parents[1]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
@@ -29,7 +30,7 @@ def main():
     requests = []
 
     class Model(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def do_GET(self):
@@ -83,11 +84,13 @@ def main():
     stderr = open(str(args.output) + '.stderr', 'w', encoding='utf-8')
     proc = subprocess.Popen([sys.executable, '-m', 'acp_adapter'], cwd=repo, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True)
+    assert proc.stdin is not None and proc.stdout is not None  # PIPE was requested for both
+    pipe_in, pipe_out = proc.stdin, proc.stdout
     received = queue.Queue()
     wire = []
 
     def reader():
-        for line in proc.stdout:
+        for line in pipe_out:
             received.put(line)
     threading.Thread(target=reader, daemon=True).start()
 
@@ -95,8 +98,8 @@ def main():
         request_id = len(wire) + 1
         request = {'jsonrpc': '2.0', 'id': request_id, 'method': method, 'params': params}
         wire.append({'sent': request})
-        proc.stdin.write(json.dumps(request) + '\n')
-        proc.stdin.flush()
+        pipe_in.write(json.dumps(request) + '\n')
+        pipe_in.flush()
         while True:
             response = json.loads(received.get(timeout=120))
             wire.append({'received': response})
@@ -110,7 +113,7 @@ def main():
             entries = store.sessions.search_sessions(window=SessionWindow(limit=None))
         return sorted((e.session.session_id, e.session.source, e.session.message_count) for e in entries)
 
-    result = {'repo': str(repo), 'home': str(home)}
+    result: dict[str, Any] = {'repo': str(repo), 'home': str(home)}
     try:
         rpc('initialize', {'protocolVersion': 1, 'clientCapabilities': {},
                            'clientInfo': {'name': 'local-acp-probe', 'version': '1'}})

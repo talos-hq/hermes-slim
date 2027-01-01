@@ -127,7 +127,7 @@ def plan_hold(
     window_end = _window_end(hold_seconds)
     natural_next = _parse_aware(job.get("next_run_at"))
     blocked = natural_next is None or _instant_before(natural_next, window_end)
-    recover = (kind == "cron" and not blocked and recover_consumed_fire
+    recover = (kind == "cron" and not blocked and recover_consumed_fire and natural_next is not None
                and _recovery_worthwhile(job, natural_next, window_end))
     if not blocked and not recover:
         clear_state(job)

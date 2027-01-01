@@ -2,6 +2,7 @@
 
 import logging
 import re
+from typing import Any
 
 logger = logging.getLogger("gateway.outbound.send")
 
@@ -119,7 +120,8 @@ def resolve_send_target(
     if entry is None and not is_builtin:
         return None, None, unknown_platform_error(platform_name)
     is_plugin = entry is not None and entry.source == "plugin" and not is_builtin
-    if pass_unresolved_references and (not is_plugin or entry.parse_target_ref_fn is None):
+    entry_view: Any = entry
+    if pass_unresolved_references and (not is_plugin or entry_view.parse_target_ref_fn is None):
         # Hand the raw target to the adapter unchanged (it validates).
         chat_id, thread_id, error = _validated(target_ref, None)
         if not error:

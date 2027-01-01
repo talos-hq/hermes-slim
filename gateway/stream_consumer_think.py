@@ -11,12 +11,20 @@ import logging
 
 from agent.think_scrubber import THINK_CLOSE_TAGS, THINK_OPEN_TAGS
 from agent.think_scrubber import StreamingThinkScrubber as _Scrubber
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.stream_consumer import GatewayStreamConsumer
 
 logger = logging.getLogger("gateway.stream_consumer")
 
 
 class StreamThinkFilterMixin:
     """Progressive <think>-tag suppression over streamed deltas."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _accumulated = GatewayStreamConsumer._accumulated
+        _append_accumulated = GatewayStreamConsumer._append_accumulated
 
     _OPEN_THINK_TAGS = THINK_OPEN_TAGS
     _CLOSE_THINK_TAGS = THINK_CLOSE_TAGS

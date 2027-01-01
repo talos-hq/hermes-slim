@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Image-generation JSON-RPC handler (ws twin of the image_generate tool) for UI surfaces
 (avatar pickers, artifact panes). The result is a data URL: a remote desktop can't read a
 gateway file path and hosted URLs are often CORS-opaque to a renderer canvas. Bodies are
@@ -5,6 +6,12 @@ rebound onto server.py's globals (method_ctx.bind_module) and reference them bar
 """
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from utils import is_truthy_value
+    import json
+    from .server import _display_cfg, _err, _ok
 
 _registry = HandlerRegistry()
 # Mirrors ui-tui/src/config/limits.ts INLINE_IMAGE_MAX_COLS/ROWS: no client gets a bigger preview.

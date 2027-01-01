@@ -256,7 +256,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Optional
+from typing import Any, Iterator, Optional
 
 from hermes_cli.main_ignored_config import run_command
 from hermes_cli.main_resume_args import apply_in_dir as _apply_in_dir
@@ -476,6 +476,7 @@ def _apply_profile_override() -> None:
             from hermes_cli.main_profile_recovery import is_stale_profile_recovery_command
 
             if is_stale_profile_recovery_command(argv):
+                from hermes_cli.profiles import resolve_profile_env  # already imported by the try above
                 hermes_home = resolve_profile_env("default")
                 print(
                     f"Warning: saved profile '{profile_name}' no longer exists; "
@@ -1133,7 +1134,7 @@ def _resolve_workspace_key() -> Optional[str]:
 
 
 @contextlib.contextmanager
-def _session_db():
+def _session_db() -> Iterator[Any]:
     """Yield main's read-only session reads over a storage interface reader on the current profile's store, or None
     when it cannot open (lazy imports, so test patches on ``persistence_assembly`` intercept). Every caller is a lookup
     (last session, title → id, recorded cwd), so it never opens a writer beside the one the CLI opens a moment later.
@@ -1521,7 +1522,7 @@ def cmd_chat(args):
         offer_consent_before_chat(args)
     _confirm_startup_expensive_model_override(args)
 
-    passthrough = {k: getattr(args, k, d) for k, d in _CHAT_PASSTHROUGH}
+    passthrough: dict[str, Any] = {k: getattr(args, k, d) for k, d in _CHAT_PASSTHROUGH}
     if use_tui:
         _launch_tui(
             passthrough.pop("resume"),
@@ -1536,7 +1537,7 @@ def cmd_chat(args):
     _read_query_file(args)
 
     safe_mode = getattr(args, "safe_mode", False)
-    kwargs = {
+    kwargs: dict[str, Any] = {
         "model": args.model,
         "reasoning": getattr(args, "reasoning", None),
         "toolsets": args.toolsets,
@@ -2463,10 +2464,9 @@ def cmd_completion(args, parser=None):
     """Print shell completion script."""
     from hermes_cli import completion
 
+    assert parser is not None  # callers always pass the root parser; generate_zsh would fail on None anyway
     shell = getattr(args, "shell", "bash")
-    generate = {"zsh": completion.generate_zsh, "fish": completion.generate_fish}.get(
-        shell, completion.generate_bash
-    )
+    generate = {"zsh": completion.generate_zsh, "fish": completion.generate_fish}.get(shell, completion.generate_bash)
     print(generate(parser))
 
 

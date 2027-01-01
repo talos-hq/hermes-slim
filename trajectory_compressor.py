@@ -427,7 +427,7 @@ Write only the summary, starting with "[CONTEXT SUMMARY]:" prefix."""
         """Return ``(temperature, create-kwargs)``; temperature None means omit it."""
         cfg = self.config
         temperature = _effective_temperature_for_model(cfg.summarization_model, cfg.temperature, cfg.base_url)
-        kwargs = {"model": cfg.summarization_model, "messages": [{"role": "user", "content": prompt}],
+        kwargs: dict[str, Any] = {"model": cfg.summarization_model, "messages": [{"role": "user", "content": prompt}],
                   "max_tokens": cfg.summary_target_tokens * 2}
         if not getattr(self, '_use_call_llm', False) and temperature is not None:
             kwargs["temperature"] = temperature
@@ -464,13 +464,15 @@ Write only the summary, starting with "[CONTEXT SUMMARY]:" prefix."""
                     from agent.auxiliary_client import call_llm
                     response = call_llm(provider=self._llm_provider, temperature=temperature, **kwargs)
                 else:
-                    response = self.client.chat.completions.create(**kwargs)
+                    client: Any = self.client  # None when the client was not built; the except below retries
+                    response = client.chat.completions.create(**kwargs)
                 return self._finish_summary(response)
             except Exception as e:
                 delay = self._summary_attempt_failed(metrics, attempt, e)
                 if delay is None:
                     return _SUMMARY_FALLBACK
                 time.sleep(delay)
+        return _SUMMARY_FALLBACK  # max_retries <= 0: no attempt was allowed
 
     async def _generate_summary_async(self, content: str, metrics: TrajectoryMetrics) -> str:
         """Async twin of ``_generate_summary``."""
@@ -490,6 +492,7 @@ Write only the summary, starting with "[CONTEXT SUMMARY]:" prefix."""
                 if delay is None:
                     return _SUMMARY_FALLBACK
                 await asyncio.sleep(delay)
+        return _SUMMARY_FALLBACK  # max_retries <= 0: no attempt was allowed
 
     def _plan_compression(self, trajectory: list[dict[str, str]], metrics: TrajectoryMetrics) -> Optional[tuple[int, int]]:
         """Choose the ``[start, until)`` region to summarize, or None if nothing can be.

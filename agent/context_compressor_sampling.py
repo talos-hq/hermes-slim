@@ -6,12 +6,15 @@ compressor class so subclasses and tests can override them.
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from typing import TYPE_CHECKING, Optional, Sequence
 
 from agent.compression_marker import _elision_marker, elide_middle
 
 
 class SummaryInputSamplingMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _SUMMARY_INPUT_MAX_CHARS: int
+
     @classmethod
     def _bound_summary_input(cls, content: str) -> str:
         """Cap total summarizer input, keeping head and tail and marking the omitted middle."""
@@ -24,6 +27,7 @@ class SummaryInputSamplingMixin:
         )
         # Marker width can change with the omitted count; estimate, then rebuild once.
         omitted = len(content)
+        marker, head_chars, tail_chars = "", 0, 0  # the loop below always runs twice and sets all three
         for _ in range(2):
             marker = marker_template.format(omitted=omitted)
             remaining = max(cls._SUMMARY_INPUT_MAX_CHARS - len(marker), 0)

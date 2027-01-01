@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """The prompt turn: ``_run_prompt_submit`` and the per-phase helpers it drives.
 
 Bodies are rebound onto server.py's globals at install time (method_ctx.bind_module),
@@ -14,6 +15,117 @@ import dataclasses
 from tui_gateway import user_device_sidecar
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from agent.conversation_loop import INTERRUPT_WAITING_FOR_MODEL_PREFIX
+    from agent.replay_cleanup import canonicalize_replay_history
+    from tui_gateway.render import make_stream_renderer
+    from tui_gateway.render import render_message
+    from tui_gateway.transport import bind_transport
+    from tui_gateway.transport import reset_transport
+    from tui_gateway.turn_marker import clear_turn_marker
+    from tui_gateway.turn_marker import record_turn_start
+    from tui_gateway.user_messages import AGENT_MISSING_FOR_TURN
+    from tui_gateway.user_messages import turn_error_text
+    from typing import Callable
+    import contextlib
+    import inspect
+    import os
+    import sys
+    import time
+    from .agent_callbacks import _rebuild_session_agent, _sync_agent_fallback_with_config, _wire_callbacks
+    from .agent_factory import _persist_live_session_runtime, _resolve_model
+    from .methods_onboarding import _stage_onboarding_turn_note
+    from .methods_prompt import _load_durable_truncation_history, _message_row_id, _pending_reaction_notes
+    from .methods_session_control import _publish_session_control_snapshot
+    from .methods_voice import (
+        _arm_full_duplex_listener,
+        _speak_text_with_barge,
+        _tts_stream_begin,
+        _voice_cfg_dict,
+        _voice_mode_enabled,
+        _voice_tts_enabled,
+    )
+    from .model_switch import (
+        _apply_model_switch,
+        _profile_runtime_scope_tokens,
+        _restore_agent_model_runtime,
+        _session_profile_runtime_scope,
+        _snapshot_agent_model_runtime,
+        _sync_agent_model_with_config,
+        _sync_bot_capabilities,
+    )
+    from .server import (
+        _CRASH_LOG,
+        _GOAL_COMPRESSION_RECOVERY_ATTEMPTS,
+        _GOAL_COMPRESSION_RECOVERY_LIMIT,
+        _clear_session_context,
+        _current_runtime_session_record,
+        _emit,
+        _get_usage,
+        _is_pivot_marker,
+        _load_cfg,
+        _load_interim_assistant_messages,
+        _persist_live_session_system_prompt,
+        _restart_slash_worker,
+        _sessions,
+        _sessions_lock,
+        _set_session_context,
+        _start_usage_ticker,
+    )
+    from .session_auto_continue import (
+        _drain_queued_prompt,
+        _emit_terminal_turn_error,
+        _enqueue_prompt,
+        _restore_agent_history_after_turn_error,
+        _retire_turn_marker,
+        _session_home,
+    )
+    from .session_compression import (
+        _apply_pending_model_switch,
+        _sync_agent_compression_with_config,
+        _sync_session_key_after_compress,
+    )
+    from .session_history import (
+        _active_image_routing_identity,
+        _append_inflight_delta,
+        _build_image_ref_message,
+        _build_persist_user_message,
+        _clear_inflight_turn,
+        _fail_inflight_turn,
+        _start_inflight_turn,
+        _turn_failure_detail,
+    )
+    from .session_lifecycle import (
+        _ensure_active_session_slot,
+        _release_active_session_slot,
+        _release_hosted_room_turn_slot,
+        _session_turn_admission,
+        _start_session_work,
+    )
+    from .session_notifications import (
+        _hud_surface_note,
+        _notif_handle_ready,
+        _notif_release_claim,
+        _prepend_note,
+        _session_owns_notification_event,
+    )
+    from .session_reaper import _sessions_quiescent
+    from .session_registry import _session_live_title, _session_lookup_key
+    from .session_workdir import (
+        _adopt_submit_user_row,
+        _emit_settled_session_info,
+        _ensure_session_db_row,
+        _register_session_cwd,
+        _session_cwd,
+        _session_db,
+        _session_source,
+        _submit_row_target_key,
+    )
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -24,16 +136,16 @@ def _rebuild_for_user_device(sid: str, session: dict) -> None:
     # The new agent runs this turn's model as the old one did: a /model --once pick is not a saved
     # override, so the rebuild alone would fall back to the pinned or configured model.
     old = session.get("agent")
-    running = {**_snapshot_agent_model_runtime(old), "primary_runtime": None} if old else None  # ty: ignore[unresolved-reference]
-    tokens = _set_session_context(sid, cwd=_session_cwd(session))  # ty: ignore[unresolved-reference]
+    running = {**_snapshot_agent_model_runtime(old), "primary_runtime": None} if old else None
+    tokens = _set_session_context(sid, cwd=_session_cwd(session))
     try:
-        new = _rebuild_session_agent(  # ty: ignore[unresolved-reference]
+        new = _rebuild_session_agent(
             sid, session, session_id=session["session_key"],
-            platform_override=_session_source(session))  # ty: ignore[unresolved-reference]
+            platform_override=_session_source(session))
     finally:
-        _clear_session_context(tokens)  # ty: ignore[unresolved-reference]
+        _clear_session_context(tokens)
     if running and new is not None and any(getattr(new, k, "") != running[k] for k in ("model", "provider", "base_url")):
-        _restore_agent_model_runtime(new, running)  # ty: ignore[unresolved-reference]
+        _restore_agent_model_runtime(new, running)
     elif running and new is not None:
         new.reasoning_config = running["reasoning_config"]
 
@@ -238,6 +350,7 @@ def _route_turn_images(agent, prompt: Any, images: list[str]) -> Any:
     """Run message for a turn with attached images: "native" content parts, or "text" path
     references the agent analyzes in-loop (never blocking submit on vision calls).
     Decision table: agent/image_routing.py."""
+    build_native_content_parts: Any = None  # bound whenever the mode below is "native"
     try:
         from agent.image_routing import build_native_content_parts, decide_image_input_mode
         from hermes_cli.config import load_config as _tui_load_config
@@ -564,10 +677,11 @@ def _adopt_out_of_band_turns(session: dict) -> None:
     # holds none of the foreign rows (Telegram reply, cron) this function exists to adopt and the model
     # silently never sees them (#123545).
     from persistence.conversation.messages import TranscriptRead
+    from persistence.core.identity import MessageId
     with _session_db(session) as db, _persistence_for(db) as persistence:
         try:
             newer = persistence.messages.read_transcript(
-                _submit_row_target_key(session), TranscriptRead(after_id=seen)) if persistence is not None else ()
+                _submit_row_target_key(session), TranscriptRead(after_id=MessageId(seen))) if persistence is not None else ()
         except Exception:
             logger.debug("out-of-band history probe failed; turn runs on the in-memory history", exc_info=True)
             return

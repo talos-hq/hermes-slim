@@ -94,6 +94,7 @@ def allocate(env: dict[str, str]) -> dict:
     if disposable and branding != "preview":
         raise ValueError("Disposable namespaces have no published stable identity to copy")
     name = validate_name(disposable_name or channel_name)
+    run = ""
     if disposable:
         if name in {"ci-cas-probe", "stable", "canary", "main"}:
             raise ValueError("Use a non-protected disposable preview name")

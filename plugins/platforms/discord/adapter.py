@@ -27,7 +27,7 @@ import time
 import traceback
 from collections import defaultdict
 from contextlib import nullcontext, suppress
-from typing import Callable, Dict, List, Optional, Any, Tuple
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Any, Sequence, Tuple
 from urllib.parse import quote, urljoin
 
 from agent.async_utils import (consume_detached_task_result as _consume_background_task_result)
@@ -243,17 +243,23 @@ _DISCORD_NONCONVERSATIONAL_HISTORY_MESSAGE_PATTERNS = (
     ),
     re.compile(r"^\s*♻️?\s+Gateway\s+(?:restarted successfully|online\b)[\s\S]*$", re.IGNORECASE),
 )
-try:
+if TYPE_CHECKING:
     import discord
     from discord import Message as DiscordMessage, Intents
     from discord.ext import commands
     DISCORD_AVAILABLE = True
-except ImportError:
-    DISCORD_AVAILABLE = False
-    discord = None
-    DiscordMessage = Any
-    Intents = Any
-    commands = None
+else:
+    try:
+        import discord
+        from discord import Message as DiscordMessage, Intents
+        from discord.ext import commands
+        DISCORD_AVAILABLE = True
+    except ImportError:
+        DISCORD_AVAILABLE = False
+        discord = None
+        DiscordMessage = Any
+        Intents = Any
+        commands = None
 
 from pathlib import Path as _Path
 
@@ -484,7 +490,7 @@ class _DiscordNonConversationalMessageTracker:
         except Exception:
             logger.debug("[%s] Failed to save non-conversational Discord IDs", "Discord", exc_info=True)
 
-    async def mark_many(self, message_ids: list[str]) -> None:
+    async def mark_many(self, message_ids: Sequence[str | None]) -> None:
         changed = False
         for message_id in message_ids:
             key = str(message_id or "").strip()
@@ -602,10 +608,12 @@ def check_discord_requirements() -> bool:
         from discord.ext import commands as _commands
     except ImportError:
         return False
-    discord = _discord
-    DiscordMessage = _DM
-    Intents = _Intents
-    commands = _commands
+    # Runtime-only: these would make the module aliases variables for the type checker.
+    if not TYPE_CHECKING:
+        discord = _discord
+        DiscordMessage = _DM
+        Intents = _Intents
+        commands = _commands
     DISCORD_AVAILABLE = True
     _define_discord_view_classes()
     return True
@@ -689,7 +697,7 @@ class VoiceReceiver:
         self._buffers: dict[int, bytearray] = defaultdict(bytearray)
         self._last_packet_time: dict[int, float] = {}
         # Opus decoder per SSRC (each user needs own decoder state)
-        self._decoders: dict[int, object] = {}
+        self._decoders: dict[int, discord.opus.Decoder] = {}
         # Pause flag: don't capture while bot is playing TTS
         self._paused = False
         # Debug logging counter (instance-level to avoid cross-instance races)
@@ -796,9 +804,7 @@ class VoiceReceiver:
                 "on" if self._dave_session else "off",
             )
         except Exception as e:
-            logger.warning(
-                "VoiceReceiver credential refresh failed (%s): %s", reason, e
-            )
+            logger.warning("VoiceReceiver credential refresh failed (%s): %s", reason, e)
 
     def stop(self):
         """Stop listening and clean up."""
@@ -1009,9 +1015,7 @@ class VoiceReceiver:
             if user_id:
                 try:
                     import davey
-                    decrypted = dave_session.decrypt(
-                        user_id, davey.MediaType.audio, decrypted
-                    )
+                    decrypted = dave_session.decrypt(user_id, davey.MediaType.audio, decrypted)
                 except Exception as e:
                     # Unencrypted passthrough — use NaCl-decrypted data as-is
                     if "Unencrypted" not in str(e):
@@ -1208,6 +1212,10 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         if not preview.url:
             return preview.text
         return _format_discord_markdown_link(preview.text, preview.url)
+
+    def _require_client(self) -> commands.Bot:
+        assert self._client is not None
+        return self._client
 
     def __init__(self, config: PlatformConfig):
         super().__init__(config, Platform.DISCORD)
@@ -1451,7 +1459,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                     self._client = None
                     self._ready_event.clear()
             self._app_info = None
-            self._client = commands.Bot(
+            client = commands.Bot(
                 command_prefix="!",  # Not really used, we handle raw messages
                 intents=intents,
                 allowed_mentions=_build_allowed_mentions(getattr(self.config, "extra", None)),
@@ -1460,12 +1468,13 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             # Fresh connection, fresh dispatch-side silence window: the previous client's last
             # DISPATCH stamp must not leak into this connection's liveness samples (#109521).
             # READY itself is a DISPATCH event, so a healthy connection stamps almost immediately.
+            self._client = client
             self._last_dispatched_event_monotonic = None
             adapter_self = self  # capture for closure
 
-            @self._client.event
+            @client.event
             async def on_ready():
-                logger.info("[%s] Connected as %s", adapter_self.name, adapter_self._client.user)
+                logger.info("[%s] Connected as %s", adapter_self.name, adapter_self._require_client().user)
                 await adapter_self._resolve_allowed_usernames()
                 adapter_self._ready_event.set()
                 if adapter_self._post_connect_task and not adapter_self._post_connect_task.done():
@@ -1476,7 +1485,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 if adapter_self._missed_message_backfill_enabled():
                     adapter_self._ensure_missed_message_backfill_task()
 
-            @self._client.event
+            @client.event
             async def on_socket_event_type(event_type: str):
                 # Dispatch-side liveness stamp (#109521 incident 2): an ESTAB socket can keep
                 # ACKing heartbeats (op 11, no event type) while zero DISPATCH events are parsed,
@@ -1490,32 +1499,32 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 # transport-side check reads healthy.
                 adapter_self._last_dispatched_event_monotonic = time.perf_counter()
 
-            @self._client.event
+            @client.event
             async def on_message(message: DiscordMessage):
                 await adapter_self._dispatch_discord_message(message)
 
-            @self._client.event
+            @client.event
             async def on_message_edit(before: DiscordMessage, after: DiscordMessage):
                 await adapter_self._on_platform_message_edit(before, after)
 
-            @self._client.event
+            @client.event
             async def on_message_delete(message: DiscordMessage):
                 await adapter_self._on_platform_message_delete(message)
 
-            @self._client.event
+            @client.event
             async def on_thread_create(thread):
                 await adapter_self._on_platform_thread_create(thread)
 
-            @self._client.event
+            @client.event
             async def on_raw_thread_update(payload: Any) -> None:
                 await adapter_self._on_platform_raw_thread_update(payload)
 
-            @self._client.event
+            @client.event
             async def on_thread_update(before, after):
                 await adapter_self._on_platform_thread_update(before, after)
 
-            @self._client.event
-            async def on_voice_state_update(member, before, after):
+            @client.event
+            async def on_voice_state_update(member, before: Any, after: Any):
                 """Track voice channel join/leave events."""
                 bot_guild_ids = set(adapter_self._voice_clients.keys())
                 if not bot_guild_ids:
@@ -1523,15 +1532,11 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 guild_id = member.guild.id
                 if guild_id not in bot_guild_ids:
                     return
-                if member == adapter_self._client.user:
+                if member == adapter_self._require_client().user:
                     return
-                joined = before.channel is None and after.channel is not None
-                left = before.channel is not None and after.channel is None
-                switched = (
-                    before.channel is not None
-                    and after.channel is not None
-                    and before.channel != after.channel
-                )
+                was, now = before.channel, after.channel
+                joined, left = was is None and now is not None, was is not None and now is None
+                switched = was is not None and now is not None and was != now
                 if joined or left or switched:
                     logger.info(
                         "Voice state: member %d %s (guild %d)",
@@ -1548,10 +1553,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                     receiver = adapter_self._voice_receivers.get(guild_id)
                     if vc is not None and receiver is not None:
                         bot_channel = getattr(vc, "channel", None)
-                        if bot_channel is not None and (
-                            before.channel == bot_channel
-                            or after.channel == bot_channel
-                        ):
+                        if bot_channel is not None and (before.channel == bot_channel or after.channel == bot_channel):
                             receiver.refresh_credentials("membership change")
 
             # Register slash commands
@@ -1559,7 +1561,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 # Registration walks the skill catalog on disk (#110707); keep the loop free.
                 await asyncio.to_thread(self._register_slash_commands)
             self._disconnecting = False
-            self._bot_task = asyncio.create_task(self._client.start(self.config.token))
+            self._bot_task = asyncio.create_task(self._require_client().start(self.config.token))
             self._bot_task.add_done_callback(self._handle_bot_task_done)
             ready_timeout = _discord_ready_timeout_seconds()
             # Wait for ready, failing fast if the startup task dies first (e.g. SOCKS errors).
@@ -1643,7 +1645,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 return False, False
         elif self._dedup.contains(message_id):
             return False, False
-        if message.author == self._client.user:
+        if message.author == self._require_client().user:
             return False, False
         if message.type not in {discord.MessageType.default, discord.MessageType.reply}:
             return False, False
@@ -1687,7 +1689,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             message.mentions or raw_self_mention
         ):
             other_bots_mentioned = any(
-                mentioned.bot and mentioned != self._client.user
+                mentioned.bot and mentioned != self._require_client().user
                 for mentioned in message.mentions
             )
             if other_bots_mentioned and not raw_self_mention:
@@ -2174,9 +2176,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         return data if isinstance(data, dict) else {}
 
     def _write_command_sync_state(self, state: dict) -> None:
-        atomic_json_write(
-            self._command_sync_state_path(), state, indent=None, separators=(",", ":"),
-        )
+        atomic_json_write(self._command_sync_state_path(), state, indent=None, separators=(",", ":"))
 
     def _command_sync_state_key(self, app_id: Any) -> str:
         return str(app_id or "unknown")
@@ -2219,7 +2219,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         ``fields`` is a callable of ``now`` so timestamps derive from one clock read."""
         state = self._read_command_sync_state()
         key = self._command_sync_state_key(app_id)
-        entry = dict(state.get(key)) if keep_existing and isinstance(state.get(key), dict) else {}
+        entry = dict(existing) if keep_existing and isinstance(existing := state.get(key), dict) else {}
         for name in drop:
             entry.pop(name, None)
         now = time.time()
@@ -2295,7 +2295,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             if isinstance(data, dict):
                 code = data.get("code")
         try:
-            code = int(code)
+            code = int(code) if code is not None else None
         except (TypeError, ValueError):
             code = None
         status = getattr(exc, "status", None)
@@ -2303,7 +2303,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         if status is None and response is not None:
             status = getattr(response, "status", None) or getattr(response, "status_code", None)
         try:
-            status = int(status)
+            status = int(status) if status is not None else None
         except (TypeError, ValueError):
             status = None
         message = str(exc).lower()
@@ -2353,7 +2353,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             http = getattr(self._client, "http", None)
             has_ratelimit_timeout = http is not None and hasattr(http, "max_ratelimit_timeout")
             previous_ratelimit_timeout = getattr(http, "max_ratelimit_timeout", None) if has_ratelimit_timeout else None
-            if has_ratelimit_timeout:
+            if http is not None and has_ratelimit_timeout:
                 http.max_ratelimit_timeout = _DISCORD_COMMAND_SYNC_MAX_RATE_LIMIT_SLEEP_SECONDS
             try:
                 # The command-management bucket is small and discord.py may sleep long on a 429: bound it.
@@ -2372,7 +2372,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 )
                 return
             finally:
-                if has_ratelimit_timeout:
+                if http is not None and has_ratelimit_timeout:
                     http.max_ratelimit_timeout = previous_ratelimit_timeout
             self._record_command_sync_success(app_id, fingerprint, summary)
             logger.info(
@@ -2638,7 +2638,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             except Exception as exc:
                 logger.debug("[%s] Cannot read history for %s: %s", self.name, channel_key, exc)
         child_threads = list(getattr(channel, "threads", []) or [])
-        archived_threads = getattr(channel, "archived_threads", None)
+        archived_threads: Callable[..., Any] | None = getattr(channel, "archived_threads", None)
         if callable(archived_threads):
             try:
                 async for thread in archived_threads(limit=limit):
@@ -2713,7 +2713,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             return False
 
         async def _scan_history(channel: Any) -> bool:
-            history = getattr(channel, "history", None)
+            history: Callable[..., Any] | None = getattr(channel, "history", None)
             if not callable(history):
                 return False
             try:
@@ -2764,7 +2764,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         channel_id, thread_id, parent_id = self._message_channel_ids(message)
         author_id = str(getattr(getattr(message, "author", None), "id", "") or "")
         created_at = getattr(message, "created_at", None)
-        created_text = created_at.isoformat() if hasattr(created_at, "isoformat") else None
+        created_text = created_at.isoformat() if created_at is not None and hasattr(created_at, "isoformat") else None
         now = self._utc_now_iso()
 
         def _op(conn):
@@ -3506,7 +3506,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             return False
         if phrase is None:
             import random
-            phrases = self._voice_fx_cfg.get("ack_phrases") or _default_voice_ack_phrases()
+            phrases: list[str] = self._voice_fx_cfg.get("ack_phrases") or _default_voice_ack_phrases()
             phrase = random.choice(phrases)
         import uuid as _uuid
         audio_path = os.path.join(
@@ -3991,9 +3991,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
             user_id, chan_id, guild_id, command_text.split(" ", 1)[0], reason,
         )
         try:
-            await interaction.response.send_message(
-                _unauthorized(), ephemeral=True,
-            )
+            await interaction.response.send_message(_unauthorized(), ephemeral=True)
         except Exception as e:
             # Interaction may already be responded to (caller deferred, Discord retry).
             logger.debug("[Discord] Could not send unauthorized ephemeral: %s", e)
@@ -4072,9 +4070,9 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 # is not transport failure or permission to reroute to the next target.
                 from gateway.warning_notifications import present_notification
                 result = None
-                async def send_alert():
+                async def send_alert(home_chat_id=str(home.chat_id)):
                     nonlocal result
-                    result = await adapter.send(str(home.chat_id), msg)
+                    result = await adapter.send(home_chat_id, msg)
                 if not await present_notification(send_alert, platform=target,
                                                   diagnostic=True):
                     return
@@ -4105,7 +4103,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                         route = discord.http.Route(
                             "POST", "/channels/{channel_id}/typing", channel_id=chat_id,
                         )
-                        await self._client.http.request(route)
+                        await self._require_client().http.request(route)
                     except asyncio.CancelledError:
                         return
                     except Exception as e:
@@ -4998,7 +4996,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                     return None
                 # DISCORD_ALLOW_BOTS: for history, "mentions" counts as "all" (context, not response).
                 is_bot_author = is_automated_message(msg)
-                if (is_bot_author and msg.author != self._client.user and not include_other_bots):
+                if (is_bot_author and msg.author != self._require_client().user and not include_other_bots):
                     return None
                 if not content and msg.attachments:
                     content = "(attachment)"
@@ -5043,7 +5041,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 ):
                     continue
                 # Partition point: our own conversational message (needed for cold start).
-                if msg.author == self._client.user:
+                if msg.author == self._require_client().user:
                     break
                 line = _keep(msg)
                 if line is None:
@@ -5115,9 +5113,9 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         dying in ``int()`` as a generic send failure."""
         if isinstance(channel_id, str):
             channel_id = discord_channel_id_from_link(channel_id.strip()) or channel_id
-        channel = self._client.get_channel(int(channel_id))
+        channel = self._require_client().get_channel(int(channel_id))
         if not channel:
-            channel = await self._client.fetch_channel(int(channel_id))
+            channel = await self._require_client().fetch_channel(int(channel_id))
         return channel
 
     def _thread_parent_channel(self, channel: Any) -> Any:
@@ -5691,7 +5689,7 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
         attachment_size = getattr(att, "size", None)
         if attachment_size:
             validate_inbound_media_size(int(attachment_size), media_type=media_type)
-        reader = getattr(att, "read", None)
+        reader: Callable[..., Any] | None = getattr(att, "read", None)
         if reader is None or not callable(reader):
             return None
         try:
@@ -5911,10 +5909,11 @@ class DiscordAdapter(DiscordLiveGatesMixin, DiscordCommandSyncMixin, DiscordAuth
                 normalized_content = raw_content
         if self._self_is_explicitly_mentioned(message):
             mention_prefix = True
-            if self._client.user:
-                normalized_content = normalized_content.replace(f"<@{self._client.user.id}>", "").strip()
-                normalized_content = normalized_content.replace(f"<@!{self._client.user.id}>", "").strip()
+            if client_user := self._require_client().user:
+                normalized_content = normalized_content.replace(f"<@{client_user.id}>", "").strip()
+                normalized_content = normalized_content.replace(f"<@!{client_user.id}>", "").strip()
             message.content = normalized_content
+        channel_keys, is_free_channel, in_bot_thread, require_mention = set(), False, False, False
         if not isinstance(message.channel, discord.DMChannel):
             channel_ids = {str(message.channel.id)}
             if parent_channel_id:
@@ -6129,7 +6128,7 @@ def _define_discord_view_classes() -> None:
             # The adapter's live allowlist check and platform extra, bound in ``_send_prompt``.
             self.live_auth, self.answer_extra, self.current_gates = None, {}, None
             self.resolved = False
-            self._message = None
+            self._message: Optional[discord.Message] = None
 
         def _check_auth(self, interaction: discord.Interaction) -> bool:
             from plugins.platforms.discord.adapter_component_auth import _component_check_auth
@@ -6203,7 +6202,7 @@ def _define_discord_view_classes() -> None:
                          if getattr(getattr(child, "callback", None), "__name__", None) == attr
                          or getattr(getattr(getattr(child, "callback", None), "callback", None), "__name__", None) == attr),
                         None)
-                if hasattr(item, "label"):
+                if item is not None and hasattr(item, "label"):
                     item.label = _t_discord(key, _DISCORD_BUTTON_LABEL_LIMIT)
 
         async def on_timeout(self):
@@ -6326,7 +6325,7 @@ def _define_discord_view_classes() -> None:
             select.callback = callback
             self.add_item(select)
 
-        async def _edit(self, interaction: discord.Interaction, description: str, *, view=..., **embed_kw) -> None:
+        async def _edit(self, interaction: discord.Interaction, description: str, *, view: Any = ..., **embed_kw) -> None:
             """Edit the picker message in place with a config embed (``view`` defaults to self)."""
             await interaction.response.edit_message(
                 embed=self._config_embed(description, **embed_kw), view=self if view is ... else view,
@@ -6697,7 +6696,7 @@ def _derive_forum_thread_name(message: str) -> str:
 
 
 def _standalone_response_encoding(resp: Any) -> str:
-    get_encoding = getattr(resp, "get_encoding", None)
+    get_encoding: Callable[..., Any] | None = getattr(resp, "get_encoding", None)
     if callable(get_encoding):
         try:
             return get_encoding() or "utf-8"
@@ -6992,7 +6991,7 @@ def _apply_yaml_config(yaml_cfg: dict, discord_cfg: dict) -> dict | None:
             if yaml_key in allow_mentions_cfg:
                 _env_default(f"DISCORD_ALLOW_MENTION_{yaml_key.upper()}", str(allow_mentions_cfg[yaml_key]).lower())
     # reply_to_mode: top-level preferred, falls back to extra; YAML 1.1 parses bare 'off' as False.
-    _discord_extra = discord_cfg.get("extra") if isinstance(discord_cfg.get("extra"), dict) else {}
+    _discord_extra = _extra_raw if isinstance(_extra_raw := discord_cfg.get("extra"), dict) else {}
     _discord_rtm = discord_cfg["reply_to_mode"] if "reply_to_mode" in discord_cfg else _discord_extra.get("reply_to_mode")
     if _discord_rtm is not None:
         _env_default("DISCORD_REPLY_TO_MODE", "off" if _discord_rtm is False else str(_discord_rtm).lower())

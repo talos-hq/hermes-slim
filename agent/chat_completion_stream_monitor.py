@@ -16,6 +16,12 @@ from agent.process_transport import is_local_server
 from agent.proxy_bypass import is_loopback_host
 from agent.sleep_clock import SleepWatch
 from agent.stream_max_lifetime import StreamLifetime, StreamLifetimeExceeded, resolve_stream_max_lifetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import threading
+    from agent.chat_completion_helpers import _RequestClientRegistry, _StreamingCall
+    from typing import Any
 logger = logging.getLogger(__name__)
 
 # Kills of one dispatched attempt whose worker never unwinds before the monitor gives up on it.
@@ -25,6 +31,30 @@ _STALE_ABANDON_KILLS = 3
 class StreamingWaitMonitor:
     # Stale-kill bookkeeping: consecutive kills of the SAME dispatched attempt, and the error
     # that ends a call whose worker those kills could not unwind.
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _abort_for_interrupt = _StreamingCall._abort_for_interrupt
+        _attempt_stream_response: Any
+        _call_done: threading.Event
+        _cancel_current_stream_attempt = _StreamingCall._cancel_current_stream_attempt
+        _kill_stale_stream = _StreamingCall._kill_stale_stream
+        _quiet = _StreamingCall._quiet
+        _request_cancelled: dict[str, bool]
+        _shutdown_stale_attempt_socket = _StreamingCall._shutdown_stale_attempt_socket
+        _stale_counted_attempts: set[int]
+        _stream_stale_timeout: float | None
+        _visible_text_delivered = _StreamingCall._visible_text_delivered
+        agent: Any
+        api_kwargs: dict[str, Any]
+        clients: _RequestClientRegistry
+        deltas_were_sent: dict[str, bool]
+        first_delta_fired: dict[str, bool]
+        last_chunk_time: dict[str, float]
+        provider_tool_in_flight: dict[str, bool]
+        result: dict[str, Any]
+        stream_attempt_lock: threading.Lock
+        stream_attempt_state: dict[str, Any]
+        worker: threading.Thread | None
+
     _last_killed_attempt = 0
     _same_attempt_kills = 0
     _abandon_error = None
@@ -291,7 +321,8 @@ class StreamingWaitMonitor:
                 self._mon.last_heartbeat = _hb_now
                 self._heartbeat(int(_hb_now - self.last_chunk_time["t"]))
             _stale_elapsed = time.time() - self.last_chunk_time["t"]
-            if _stale_elapsed > self._stream_stale_timeout:
+            stale_limit: Any = self._stream_stale_timeout
+            if _stale_elapsed > stale_limit:
                 self._mon.wait_notice_started_ts = None  # Reconnect status has its own owner.
                 self._mon.wait_notice.reset()
                 self._kill_stale_stream(_stale_elapsed)

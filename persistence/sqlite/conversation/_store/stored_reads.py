@@ -105,7 +105,12 @@ def display_generations(holder: StoreHolder, session_id: str, lineage_ids: list[
     rows = _dedupe_display_generations(holder, [row_dict(row) for row in fetched], drop_removed=True, first_ids=first_ids)
     messages = _rows_to_conversation(holder, rows, session_id=session_id, include_ancestors=True,
                                      repair_alternation=False, include_row_ids=True)
-    return [(message, first_ids.get(message["_row_id"], message["_row_id"])) for message in messages]
+    result: list[tuple[dict[str, Any], int]] = []
+    for message in messages:
+        row_id = message["_row_id"]
+        first_id = first_ids.get(row_id)
+        result.append((message, row_id if first_id is None else first_id))
+    return result
 
 
 def transcript_lineage_ids(holder: StoreHolder, session_id: str) -> list[str]:

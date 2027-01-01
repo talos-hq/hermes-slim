@@ -34,7 +34,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Optional, TypeGuard
 
 from agent.retry_utils import parse_retry_after_seconds
 from hermes_cli.auth_constants import (
@@ -167,7 +167,7 @@ def guest_allowed() -> bool:
     return bool(nous_cfg.get("guest", True))
 
 
-def is_guest_state(state: Any) -> bool:
+def is_guest_state(state: Any) -> TypeGuard[dict[str, Any]]:
     return isinstance(state, dict) and state.get("auth_method") == ANON_AUTH_METHOD
 
 
@@ -208,7 +208,7 @@ def on_local_desktop_backend() -> bool:
     return serves_local_desktop_now()
 
 
-def free_inference_active(state: Any = None) -> bool:
+def free_inference_active(state: Any = None) -> TypeGuard[dict[str, Any]]:
     """The welcome trial carries inference: a guest that claimed it and guests
     still allowed. Only the claim is the local Desktop's (``welcome_trial``); once claimed, every
     surface of the install runs on it. *state* defaults to the profile's."""

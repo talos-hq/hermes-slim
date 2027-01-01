@@ -259,7 +259,7 @@ def _record_day(state_key: str, day: Any, rows: Any) -> bool:
         oldest = (date.fromisoformat(today) - timedelta(days=DAILY_REPORT_WINDOW_DAYS)).isoformat()
         usage_day = day if isinstance(day, str) and _DAY.fullmatch(day) and oldest <= day <= today else None
         marks = rows() if usage_day else []
-        if marks:
+        if marks and usage_day:
             store, resource = _store_and_resource()
             store.update_rollup_state(state_key, _daily_rollup(usage_day, oldest, marks, resource))
         return True

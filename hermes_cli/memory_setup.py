@@ -6,6 +6,7 @@ import os
 import sys
 import shlex
 from pathlib import Path
+from typing import Any
 
 from hermes_constants import get_hermes_home
 from hermes_cli.secret_prompt import masked_secret_prompt
@@ -121,6 +122,8 @@ def _schema_of(provider) -> list:
 
 def _get_available_providers() -> list:
     """Discover memory providers from plugins/memory/ as ``(name, setup_hint, provider)`` tuples."""
+    # Only read inside the loop, which runs only when the import below succeeded.
+    load_memory_provider: Any = None
     try:
         from plugins.memory import discover_memory_providers, load_memory_provider
         raw = discover_memory_providers()

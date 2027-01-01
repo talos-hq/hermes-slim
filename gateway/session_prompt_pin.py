@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.session import SessionStore
+    from gateway.session_persistence import SessionPersistenceMixin
 
 PROMPT_PIN_VERSION = 1
 
@@ -45,6 +50,11 @@ def sanitize_prompt_pin(pin: Any) -> Optional[dict[str, Any]]:
 
 class SessionPromptPinMixin:
     """Fenced read/write of ``SessionEntry.prompt_pin`` on the routing index."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _entry_locked = SessionPersistenceMixin._entry_locked
+        _lock = SessionStore._lock
+        _save_entry = SessionPersistenceMixin._save_entry
 
     def set_prompt_pin(
         self, session_key: str, pin: dict[str, Any], *, expected_session_id: Optional[str] = None,

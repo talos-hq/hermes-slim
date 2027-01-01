@@ -95,10 +95,10 @@ async def _open(authority, row, event):
     try:
         async with prefetched_delivery_scopes(adapter, event):  # the activity probe reads no file on the loop
             bracket = turns[row['admission_id']] = _Bracket(adapter, event, hooks)
-            if typing:
+            if typing and adapter is not None:  # typing implies an adapter
                 # None for a heartbeat or ``typing_indicator: false``, as on the adapter path.
                 bracket.typing = adapter._start_typing_refresh(event, bracket.stop, bracket.metadata)
-            if hooks:
+            if hooks and adapter is not None:  # hooks apply only to an adapter that overrides the hook
                 await adapter._run_processing_hook('on_processing_start', event)
     except BaseException:
         # Cancelled before ``producer_turn``'s finally exists: release what was opened here.

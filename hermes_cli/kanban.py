@@ -14,7 +14,7 @@ import shlex
 import sys
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
@@ -379,6 +379,7 @@ def _cmd_create(args: argparse.Namespace) -> int:
                              if is_dispatcher_owned_worker_context() else None),
         )
         task = kb.get_task(conn, task_id)
+        assert task is not None  # the card was created in this same connection
     if getattr(args, "json", False):
         _print_json(_task_to_dict(task))
     else:
@@ -485,7 +486,8 @@ def _cmd_show(args: argparse.Namespace) -> int:
         events = kb.list_events(conn, args.task_id)
         parents = kb.parent_ids(conn, args.task_id)
         children = kb.child_ids(conn, args.task_id)
-        runs = kb.list_runs(conn, args.task_id, **rsk)
+        runs = kb.list_runs(conn, args.task_id, state_type=(rsk or {}).get("state_type"),
+                            state_name=(rsk or {}).get("state_name"))
         # Workers hand off via task_runs.summary; tasks.result stays NULL unless set.
         latest_summary = kb.latest_summary(conn, args.task_id)
         if not want_json:
@@ -1053,9 +1055,10 @@ def _cmd_request_review(args: argparse.Namespace) -> int:
             "Provide acceptance evidence matching the task.")
         if gate_err:
             return _err(gate_err)
-        ok, reason = kb.request_review(
+        review_result: Any = kb.request_review(
             conn, tid, summary=summary, metadata=metadata, reviewer=getattr(args, "reviewer", None),
             expected_run_id=_worker_run_id_for(tid), force=bool(getattr(args, "force", False)), with_reason=True)
+        ok, reason = review_result
         if not ok:
             return _err(f"cannot request review for {tid}: {reason or 'not running/ready?'}")
         persisted_run = kb.latest_run(conn, tid)
@@ -1250,7 +1253,8 @@ def _cmd_runs(args: argparse.Namespace) -> int:
     if rc:
         return rc
     with kbc.connect_closing() as conn:
-        runs = kb.list_runs(conn, args.task_id, **rsk)
+        runs = kb.list_runs(conn, args.task_id, state_type=(rsk or {}).get("state_type"),
+                            state_name=(rsk or {}).get("state_name"))
     if _json_out(args, [_obj_dict(r, _RUNS_RUN_FIELDS) for r in runs]):
         return 0
     if not runs:

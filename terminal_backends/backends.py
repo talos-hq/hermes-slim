@@ -328,8 +328,9 @@ def _create_environment(env_type: str, image: str, cwd: str, timeout: int,
     Inside a hosted scope the environment is always the bound agent's sandbox (:func:`_build_hosted_env`)."""
     from terminal_backends.hosted_scope import hosted_scope
     builder = _ENV_BUILDERS.get(env_type)
-    kwargs = dict(image=image, cwd=cwd, timeout=timeout, cc=container_config or {}, task_id=task_id,
-                  ssh_config=ssh_config, local_config=local_config, host_cwd=host_cwd, probe_only=probe_only)
+    kwargs: dict[str, Any] = dict(image=image, cwd=cwd, timeout=timeout, cc=container_config or {}, task_id=task_id,
+                                  ssh_config=ssh_config, local_config=local_config, host_cwd=host_cwd,
+                                  probe_only=probe_only)
     if hosted_scope() is not None:
         env = _build_hosted_env(env_type=env_type, **kwargs)
     elif builder is not None:
@@ -338,8 +339,9 @@ def _create_environment(env_type: str, image: str, cwd: str, timeout: int,
         env = _build_plugin_env(env_type=env_type, **kwargs)
     # Backend tag for consumers that only hold the instance (cwd sanitizers on
     # live cached envs); __slots__ plugin providers simply keep going untagged.
+    tagged: Any = env
     try:
-        env.env_type = env_type
+        tagged.env_type = env_type
     except Exception:
         pass
     return env

@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from contextlib import nullcontext
-from typing import Optional
+from typing import Any, Optional
 
 from gateway.config import Platform
 
@@ -59,7 +59,8 @@ def _ask_chat(runner, source, session_key, loop, question, labels) -> Optional[s
     retire = getattr(type(adapter), "retire_clarify_card", None)
     if callable(retire):  # a persistent card must stop looking answerable
         from gateway.run_turn_runner import _clarify_expired_notice
-        asyncio.run_coroutine_threadsafe(retire(adapter, clarify_id, _clarify_expired_notice()), loop)
+        retire_coro: Any = retire(adapter, clarify_id, _clarify_expired_notice())  # a coroutine function's call
+        asyncio.run_coroutine_threadsafe(retire_coro, loop)
     return None
 
 

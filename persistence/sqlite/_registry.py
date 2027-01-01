@@ -35,7 +35,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, Generator, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, Generator, List, Optional, Tuple
 
 from persistence.sqlite._state.common import path_is_under as _path_is_under
 from persistence.sqlite._state.common import stat_db_file_identity as _stat_db_file_identity
@@ -211,6 +211,10 @@ def acquire(db_path: Path) -> StoreHolder:
 
     while True:
         wait_for: Optional[threading.Event] = None
+        # Each is bound on every path that reads it (see the branches below); None is a placeholder.
+        opening: Any = None
+        lifecycle_lock: Any = None
+        winner: Any = None
         with _lock:
             generation = _generations.get(path)
             if generation is not None:

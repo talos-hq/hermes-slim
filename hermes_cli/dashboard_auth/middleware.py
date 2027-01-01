@@ -14,7 +14,7 @@ redirected to ``/login``; ``/api/*`` routes get a 401 JSON envelope.
 from __future__ import annotations
 
 import logging
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
 from fastapi import Request
@@ -383,9 +383,10 @@ async def gated_auth_middleware(
 
     request.state.session = session
     response = await call_next(request)
-    if not provider_hint and session.provider:
+    session_view: Any = session
+    if not provider_hint and session_view.provider:
         set_session_provider_cookie(
-            response, provider=session.provider, use_https=detect_https(request),
+            response, provider=session_view.provider, use_https=detect_https(request),
             prefix=prefix_from_request(request), gateway=gateway)
     return response
 

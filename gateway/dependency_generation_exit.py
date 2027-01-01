@@ -31,7 +31,7 @@ import logging
 import os
 import sys
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Optional, Any
 
 from gateway.restart import GATEWAY_SERVICE_RESTART_EXIT_CODE
 from gateway.restart_when_idle import background_units
@@ -75,8 +75,9 @@ def _dashboard_mount_busy() -> Optional[str]:
 
 
 def _approval_pending() -> Optional[str]:
-    from tools.approval import pending_gateway_approval_count
-    return "approval pending" if pending_gateway_approval_count() else None
+    import tools.approval
+    approval: Any = tools.approval  # a shim that forwards names at runtime
+    return "approval pending" if approval.pending_gateway_approval_count() else None
 
 
 def restart_blocker(runner) -> Optional[str]:

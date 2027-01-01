@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Credential-vault JSON-RPC handlers — the Desktop's door to the local vault.
 
 The Desktop's Settings → Credential Vault panel manages the encrypted,
@@ -32,6 +33,10 @@ method_ctx.py) and may reference server module globals (``_ok``, ``_err``).
 """
 
 from .method_ctx import HandlerRegistry
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _err, _ok
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -185,10 +190,10 @@ def _(rid, params: dict) -> dict:
 
     item_id = str(params.get("id") or "")
     if not item_id:
-        return _err(rid, 5095, "id is required")  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _err(rid, 5095, "id is required")  # rebound onto server.py globals
     secret = params.get("secret")
     if secret is not None and not isinstance(secret, dict):
-        return _err(rid, 5095, "secret must be an object")  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _err(rid, 5095, "secret must be an object")  # rebound onto server.py globals
     secret = secret or {}
     try:
         meta = get_vault_store().update_item(
@@ -197,12 +202,12 @@ def _(rid, params: dict) -> dict:
             origin=(str(params["origin"]) if params.get("origin") is not None else None),
             secret=secret,
         )
-        return _ok(rid, {"id": meta.id})  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _ok(rid, {"id": meta.id})  # rebound onto server.py globals
     except VaultError as e:
         # VaultError messages are metadata-safe by contract, but scrub anyway (as vault.add does).
-        return _err(rid, 5095, scrub_secret_from_text(str(e), secret))  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _err(rid, 5095, scrub_secret_from_text(str(e), secret))  # rebound onto server.py globals
     except Exception as e:  # health: allow BLE001 -- any store failure becomes a scrubbed RPC error, as in vault.add
-        return _err(rid, 5095, scrub_secret_from_text(str(e), secret))  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _err(rid, 5095, scrub_secret_from_text(str(e), secret))  # rebound onto server.py globals
 
 
 @method("vault.remove")
@@ -243,6 +248,7 @@ def _(rid, params: dict) -> dict:
     try:
         meta = backend.get_meta(handle) if backend is not None else None
     except UnlockRequired:
+        assert backend is not None  # get_meta ran only on a backend, and raised
         return _ok(rid, {"success": False, "error_type": "unlock_required",
                          "error": f"Unlock {backend.display_name} first."})
     if meta is None or meta.kind != "login":

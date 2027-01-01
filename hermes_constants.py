@@ -28,7 +28,7 @@ DEFAULT_INDICATOR_STYLE: str = "kaomoji"
 WEBAPP_ATTACHMENT_MAX_BYTES: int = 16 * 1024 * 1024
 
 
-def set_hermes_home_override(path: str | Path | None):
+def set_hermes_home_override(path: str | os.PathLike[str] | None):
     """Set a context-local Hermes home override (``None``: the process home); returns a token for
     :func:`reset_hermes_home_override`.
 
@@ -39,7 +39,7 @@ def set_hermes_home_override(path: str | Path | None):
     (``agent.runtime_scope.bind_profile_scope``).
     """
     from hermes_scope import current_scope, push_state
-    path = _expand_hermes_home(str(path)) if path else path
+    path = _expand_hermes_home(str(path)) if path else None if path is None else str(path)
     if current_scope() is not None:
         from agent.runtime_scope import legacy_switch
         switched = legacy_switch(path)
@@ -147,7 +147,8 @@ def hermes_root_for_environment(environ: Mapping[str, str]) -> Path | None:
         native_home = _platform_default_hermes_home(names, user_home)
         if not raw:
             return native_home
-        expanded = _ENV_REFERENCE.sub(lambda match: names[match.group(match.lastindex).upper()], raw)
+        # lastindex is None only for a match with no group, which _ENV_REFERENCE cannot produce.
+        expanded = _ENV_REFERENCE.sub(lambda match: names[match.group(match.lastindex or 0).upper()], raw)
         if expanded == "~" or expanded.startswith(("~/", "~\\")):
             expanded = str(user_home()) + expanded[1:]
     except LookupError:
@@ -190,20 +191,22 @@ def _warn_profile_fallback_once() -> None:
         active = active_path.read_text(encoding="utf-8").strip() if active_path.exists() else ""
     except (UnicodeDecodeError, OSError):
         active = ""
-    if active and active != "default":
-        # Direct stderr, not logging: runs at import time (often before logging is
-        # configured) and root-logger propagation would double-emit.
-        msg = (
-            f"[HERMES_HOME fallback] HERMES_HOME is unset but active "
-            f"profile is {active!r}. Falling back to {fallback_home}, which "
-            f"is the DEFAULT profile — not {active!r}. Any data this "
-            f"process writes will land in the wrong profile. The "
-            f"subprocess spawner should pass HERMES_HOME explicitly "
-            f"(see issue #18594)."
-        )
-        with contextlib.suppress(Exception):
-            sys.stderr.write(msg + "\n")
-            sys.stderr.flush()
+    else:
+        # Only reached when the try completed, so fallback_home is bound (the except sets active = "").
+        if active and active != "default":
+            # Direct stderr, not logging: runs at import time (often before logging is
+            # configured) and root-logger propagation would double-emit.
+            msg = (
+                f"[HERMES_HOME fallback] HERMES_HOME is unset but active "
+                f"profile is {active!r}. Falling back to {fallback_home}, which "
+                f"is the DEFAULT profile — not {active!r}. Any data this "
+                f"process writes will land in the wrong profile. The "
+                f"subprocess spawner should pass HERMES_HOME explicitly "
+                f"(see issue #18594)."
+            )
+            with contextlib.suppress(Exception):
+                sys.stderr.write(msg + "\n")
+                sys.stderr.flush()
 
 
 def get_hermes_home() -> Path:
@@ -767,7 +770,7 @@ def _norm_home_path(path: str | None) -> str:
         return os.path.normcase(raw)
 
 
-def _profile_home_path(env: dict[str, str] | None = None) -> str | None:
+def _profile_home_path(env: Mapping[str, str] | None = None) -> str | None:
     """Return ``{HERMES_HOME}/home`` when the profile-home directory exists."""
     hermes_home = get_hermes_home_override() or (env or {}).get("HERMES_HOME") or os.getenv("HERMES_HOME")
     if not hermes_home:
@@ -780,12 +783,12 @@ def _is_profile_home(candidate: str | None, profile_home: str | None) -> bool:
     return bool(candidate and profile_home and _norm_home_path(candidate) == _norm_home_path(profile_home))
 
 
-def _env_get(env: dict[str, str], key: str, default: str = "") -> str:
+def _env_get(env: Mapping[str, str], key: str, default: str = "") -> str:
     """Stripped *key* from *env*, falling back to the process environment."""
     return str(env.get(key) or os.getenv(key, default)).strip()
 
 
-def _iter_real_home_candidates(env: dict[str, str] | None = None) -> list[str]:
+def _iter_real_home_candidates(env: Mapping[str, str] | None = None) -> list[str]:
     """Return likely OS-user home candidates in trust order."""
     env = env or {}
     candidates = [_env_get(env, "HERMES_REAL_HOME"), _env_get(env, "HOME")]
@@ -802,7 +805,7 @@ def _iter_real_home_candidates(env: dict[str, str] | None = None) -> list[str]:
     return [c for c in candidates if c]
 
 
-def get_real_home(env: dict[str, str] | None = None) -> str:
+def get_real_home(env: Mapping[str, str] | None = None) -> str:
     """The OS user's real home, avoiding the Hermes profile HOME.
 
     ``HOME`` belongs to the OS account and external CLIs keeping credentials under ``~``; a parent
@@ -841,7 +844,7 @@ def _bound_terminal_home_mode() -> str | None:
     return None if mode is None else str(mode).strip() or "auto"
 
 
-def get_subprocess_home(env: dict[str, str] | None = None) -> str | None:
+def get_subprocess_home(env: Mapping[str, str] | None = None) -> str | None:
     """Subprocess ``HOME`` override, or ``None``.
 
     ``auto``: hosts keep real HOME (repairing a profile-home parent), containers use
@@ -1012,7 +1015,8 @@ def _resolve_hermes_uid_gid() -> tuple[int | None, int | None]:
 
     def _env_int(name: str) -> int | None:
         try:
-            return int(os.environ.get(name, "").strip() or None)
+            raw = os.environ.get(name, "").strip()
+            return int(raw) if raw else None
         except (TypeError, ValueError):
             return None
 
@@ -1372,7 +1376,8 @@ def resolve_reasoning_config(cfg: dict | None, model: str = "") -> dict | None:
     Single chokepoint for every surface (CLI, gateway, TUI, cron, ``/model``, fallback activation).
     """
     cfg = cfg if isinstance(cfg, dict) else {}
-    agent_cfg = cfg.get("agent") if isinstance(cfg.get("agent"), dict) else {}
+    raw_agent_cfg = cfg.get("agent")
+    agent_cfg = raw_agent_cfg if isinstance(raw_agent_cfg, dict) else {}
 
     if not model:
         model_cfg = cfg.get("model")

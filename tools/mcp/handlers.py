@@ -30,7 +30,8 @@ from tools.context import capture_thread_callbacks, current_tool_progress
 from tools.mcp.models import _exc_str, _sanitize_error, exact_mcp_identifier, mcp_field
 from tools.mcp import runtime as _loop
 from tools.mcp.models import (
-    _AdmissionLapsed, _call_admission, _check_call_admission, _foreign_admission, _resolve_server_key, _server_key)
+    _AdmissionLapsed, _call_admission, _check_call_admission, _foreign_admission, _resolve_server_key, _server_key,
+    ServerKey)
 from tools.mcp.schema import (
     _MCP_HARD_RESULT_CAP_CHARS, _cache_mcp_audio_block, _cache_mcp_image_block, _mcp_result_with_native_images,
     _render_mcp_dropped_block_notice, _render_mcp_resource_block, _strip_reserved_meta_keys,
@@ -74,7 +75,8 @@ _BAD_TOKEN_MSG = (
 _APP_TOKEN_MSG = (
     "MCP server '{s}' rejected this call with 401: the access token its app published was refused. Do NOT retry "
     "this tool — ask the user to restart the app (or reconnect it in Hermes), then try again.")
-_AUTH_FAILURE_MSG_BY_SHAPE = {"anonymous": _NEEDS_SIGNIN_MSG, "headers": _BAD_TOKEN_MSG, "app": _APP_TOKEN_MSG}
+_AUTH_FAILURE_MSG_BY_SHAPE: dict[str | None, str] = {
+    "anonymous": _NEEDS_SIGNIN_MSG, "headers": _BAD_TOKEN_MSG, "app": _APP_TOKEN_MSG}
 _STDIO_NO_RESPAWN_MSG = (
     "MCP server '{s}' stdio subprocess had exited (this is not a timeout — the call never reached the server). A "
     "respawn was requested but no fresh session came back within {t:.0f}s. Wait a few seconds before retrying; if it "
@@ -432,8 +434,7 @@ async def _track_inflight_rpc(server: Any, server_name: str, op: str, *, retry_s
     """
     inflight, task = getattr(server, "_inflight_tasks", None), asyncio.current_task()
     reasons = getattr(server, "_teardown_reasons", None)
-    tracked = task is not None and inflight is not None
-    if tracked:
+    if task is not None and inflight is not None:
         inflight.add(task)
     try:
         yield
@@ -452,7 +453,7 @@ async def _track_inflight_rpc(server: Any, server_name: str, op: str, *, retry_s
             raise RuntimeError(f"MCP {op} on '{server_name}' was aborted by a {reason} teardown; {advice}") from None
         raise
     finally:
-        if tracked:
+        if task is not None and inflight is not None:
             inflight.discard(task)
         if task is not None and isinstance(reasons, dict):
             reasons.pop(task, None)
@@ -1002,7 +1003,7 @@ def _forget_mcp_tool_server(tool_name: str) -> None:
         _store.tool_server_names.pop(tool_name, None)
 
 
-def _server_key_for_task(server) -> object:
+def _server_key_for_task(server) -> ServerKey:
     """Connection key of a live ``MCPServerTask`` (teardown runs on the MCP loop without the
     discovering profile's context, so the key is found by identity, never re-derived)."""
     with _store.lock:

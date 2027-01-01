@@ -20,6 +20,7 @@ import json
 import os
 import sys
 import zipfile
+from typing import Any
 
 from docx import Document
 
@@ -52,7 +53,7 @@ def append_part_text(target: list[str], part, seen: set[int]) -> None:
 
 
 def extract_text(doc) -> dict:
-    out = {"body": [p.text for p in doc.paragraphs],
+    out: dict[str, Any] = {"body": [p.text for p in doc.paragraphs],
            "tables": [table_to_rows(t) for t in doc.tables],
            "headers": [], "footers": []}
     seen_headers: set[int] = set()

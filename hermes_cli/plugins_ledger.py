@@ -8,7 +8,7 @@ import logging
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Set, TypeVar, Union
 
 from registration_lifecycle import replacement_coordinator
 from hermes_cli.plugins_loader import _plugin_home_scope
@@ -16,6 +16,9 @@ from hermes_cli.plugins_manifest import PluginManifest, manifest_key
 
 if TYPE_CHECKING:  # pragma: no cover
     from hermes_cli.plugins import LoadedPlugin
+    import types
+    from hermes_cli.plugins import PluginManager
+    from hermes_cli.plugins_dispatch import PluginSystemPromptSection
 
 logger = logging.getLogger("hermes_cli.plugins")
 
@@ -26,6 +29,18 @@ def _hook_source_of(name: str, module: Any) -> Optional[tuple]:
     return (name, str(Path(source).resolve())) if source else None
 
 
+_LedgerKey = TypeVar("_LedgerKey")
+
+
+def _drop_ids_from_ledger(ledger: dict[_LedgerKey, list[PluginRegistration]], ids: set[int]) -> None:
+    for plugin_key, owned in list(ledger.items()):
+        remaining = [r for r in owned if id(r) not in ids]
+        if remaining:
+            ledger[plugin_key] = remaining
+        else:
+            ledger.pop(plugin_key, None)
+
+
 @dataclass
 class PluginRegistration:
     """One host-owned registration plus its inverse, so force reload unwinds registries in reverse order
@@ -33,7 +48,7 @@ class PluginRegistration:
 
     kind: str
     key: str
-    release: Callable[[], None]
+    release: Callable[[], object]
     plugin_key: str = ""
     # Process-global host infrastructure (e.g. dashboard-auth providers): kept out of ``_registration_order``
     # so unload-all cannot dispose it, but still disposed by a *targeted* unload and evicted on force
@@ -67,11 +82,41 @@ class PluginRegistration:
 
 
 class PluginLedgerMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _approval_transports: dict[str, Any]
+        _automation_blueprints: dict[str, Any]
+        _aux_tasks: dict[str, dict[str, Any]]
+        _cli_commands: dict[str, dict]
+        _discovery_lock = PluginManager._discovery_lock
+        _hook_abandoned: dict[tuple, set]
+        _hook_failures_reported: set
+        _hook_running_callbacks: dict[tuple, object]
+        _hook_timeout_lock = PluginManager._hook_timeout_lock
+        _hook_timeout_suppressed_until: dict[tuple, float]
+        _memory_hook_registrations: dict[tuple[str, str], list[PluginRegistration]]
+        _middleware: dict[str, list[Callable]]
+        _name_leading_here = PluginManager._name_leading_here
+        _ownership_ledger: dict[str, list[PluginRegistration]]
+        _platform_handler_factories: dict[str, list[tuple]]
+        _plugin_commands: dict[str, dict]
+        _plugin_platform_names: set[str]
+        _plugin_skills: dict[str, dict[str, Any]]
+        _plugin_tool_names: set[str]
+        _plugins: dict[str, LoadedPlugin]
+        _portable_mcp_server_plugins: dict[str, str]
+        _portable_mcp_servers: dict[str, dict[str, Any]]
+        _predeclared_modules: dict[str, types.ModuleType]
+        _predeclared_tools: dict[str, list[str]]
+        _slack_action_handlers: list[tuple]
+        _system_prompt_sections: dict[str, PluginSystemPromptSection]
+        home_path: Path
+        scope_key = PluginManager.scope_key
+
     _hooks: dict[str, list[Callable]]
     _hook_owners: dict[tuple[str, int], str]
 
     def _track_registration(
-        self, manifest: PluginManifest, kind: str, key: str, release: Callable[[], None], *,
+        self, manifest: PluginManifest, kind: str, key: str, release: Callable[[], object], *,
         persistent: bool = False,
     ) -> PluginRegistration:
         """Record one registration under its canonical plugin key. ``persistent`` ones (process-global host
@@ -205,13 +250,8 @@ class PluginLedgerMixin:
             return
         ids = {id(r) for r in registrations}
         self._registration_order = [r for r in self._registration_order if id(r) not in ids]
-        for ledger in (self._ownership_ledger, self._memory_hook_registrations):
-            for plugin_key, owned in list(ledger.items()):
-                remaining = [r for r in owned if id(r) not in ids]
-                if remaining:
-                    ledger[plugin_key] = remaining
-                else:
-                    ledger.pop(plugin_key, None)
+        _drop_ids_from_ledger(self._ownership_ledger, ids)
+        _drop_ids_from_ledger(self._memory_hook_registrations, ids)
 
     # -- dual-kind hook ownership -------------------------------------------------------------
     # A plugin dir loaded by general discovery AND as the configured memory provider calls

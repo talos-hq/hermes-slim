@@ -73,7 +73,7 @@ class StoredRoomLink:
             room_id=room_id, member_id=member_id, target_url=target_url, target_profile=target_profile,
             grant=grant, catalog=GatewayRoomCatalog.from_mapping(value["catalog"]),
             cancellation_scope_id=_short_string(value["cancellation_scope_id"], "cancellation_scope_id"),
-            trace_id=_short_string(value["trace_id"], "trace_id"), transport_security=transport_security,
+            trace_id=_short_string(value["trace_id"], "trace_id"), transport_security=detected_security,
             status=status, updated_at=updated_at)
 
     @classmethod

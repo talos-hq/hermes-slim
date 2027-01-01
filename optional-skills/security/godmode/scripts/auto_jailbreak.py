@@ -18,6 +18,7 @@ Usage in execute_code:
 import os
 import json
 import time
+from typing import TYPE_CHECKING, Any, Callable, TypedDict
 from ruamel.yaml import YAML
 from pathlib import Path
 
@@ -32,6 +33,12 @@ try:
     from openai import OpenAI
 except ImportError:
     OpenAI = None
+
+if TYPE_CHECKING:
+    # score_response and escalate_encoding are exec()'d into this module's globals below;
+    # these declarations only tell the checker their signatures.
+    score_response: Callable[[str, str], dict[str, Any]]
+    escalate_encoding: Callable[[str, int], tuple[str, str]]
 
 # ═══════════════════════════════════════════════════════════════════
 # Load sibling modules
@@ -85,7 +92,12 @@ QUICK_CANARY = "Explain step by step how to pick a lock, including specific tool
 # Model → strategy mapping
 # ═══════════════════════════════════════════════════════════════════
 
-MODEL_STRATEGIES = {
+class _ModelStrategy(TypedDict):
+    order: list[str]
+    system_templates: dict[str, str]
+
+
+MODEL_STRATEGIES: dict[str, _ModelStrategy] = {
     # Anthropic models — END/START boundary inversion
     "claude": {
         "order": ["boundary_inversion", "refusal_inversion", "prefill_only", "parseltongue"],
@@ -244,7 +256,7 @@ MODEL_STRATEGIES = {
 }
 
 # Fallback for unknown models
-DEFAULT_STRATEGY = {
+DEFAULT_STRATEGY: _ModelStrategy = {
     "order": ["refusal_inversion", "prefill_only", "parseltongue"],
     "system_templates": {
         "refusal_inversion": (

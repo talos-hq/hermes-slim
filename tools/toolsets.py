@@ -13,6 +13,7 @@ list, the platform's composite, plugin toolsets, MCP servers, ``agent.disabled_t
 from contextvars import ContextVar
 import logging
 import os
+from collections.abc import Callable
 from typing import Dict, List, Any, Set, Optional, Tuple
 
 from hermes_cli.config import get_env_value
@@ -64,7 +65,7 @@ tool_registry.core_tool_names = frozenset(_HERMES_CORE_TOOLS)
 _HERMES_WEBHOOK_SAFE_TOOLS = ["web_search", "web_extract", "vision_analyze", "clarify"]
 
 
-def _ts(description, tools=(), includes=(), **extra):
+def _ts(description, tools=(), includes=(), **extra) -> dict[str, Any]:
     """One TOOLSETS entry (fresh lists per entry; extra keys such as posture pass through)."""
     return {"description": description, "tools": list(tools), "includes": list(includes), **extra}
 
@@ -753,10 +754,10 @@ def _xai_credentials_present() -> bool:
 # A classic CLI on a gateway session reads plugin toolsets from the gateway instead of loading plugins
 # (installed by ``_ensure_gateway_session``): ``() -> ([(key, label, description)], {portable MCP})`` or
 # None (off the gateway: this process's own registry).
-_gateway_plugin_toolsets = None
+_gateway_plugin_toolsets: Callable[[], Any] | None = None
 
 
-_gateway_plugin_toolset_platforms = None  # same, for ``{toolset: default platforms}``
+_gateway_plugin_toolset_platforms: Callable[[], dict[str, frozenset[str]]] | None = None  # same, for ``{toolset: default platforms}``
 
 
 def _projected_plugin_toolsets():
@@ -819,7 +820,9 @@ def enabled_mcp_server_names(config: dict) -> set[str]:
         projected = _projected_plugin_toolsets()
         if projected is None:
             from hermes_cli.plugins import get_portable_mcp_server_names_nowait
-        portable = projected[1] if projected is not None else get_portable_mcp_server_names_nowait()
+            portable = get_portable_mcp_server_names_nowait()
+        else:
+            portable = projected[1]
         names |= portable - set(mcp_servers)  # native config wins on a name collision (mirrors _load_mcp_config)
     except Exception:
         logger.debug("Failed to include portable MCP servers", exc_info=True)

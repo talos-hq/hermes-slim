@@ -14,6 +14,7 @@ from __future__ import annotations
 import importlib.util
 import logging
 from dataclasses import dataclass, field as dataclass_field
+from typing import Any
 
 _log = logging.getLogger(__name__)
 
@@ -97,8 +98,10 @@ def get_provider_config_schema(name: str) -> ProviderConfigSchema | None:
     from plugins.memory import find_provider_dir
 
     provider_dir = find_provider_dir(name)
-    path = provider_dir / "config_schema.py" if provider_dir else None
-    if path is None or not path.is_file():
+    if not provider_dir:
+        return None
+    path = provider_dir / "config_schema.py"
+    if not path.is_file():
         return None
 
     key = str(path)
@@ -113,6 +116,7 @@ def get_provider_config_schema(name: str) -> ProviderConfigSchema | None:
             schema = _schema_from_record(host.config_schema(path))
         else:
             spec = importlib.util.spec_from_file_location(f"_hermes_memory_config_schema.{name}", path)
+            assert spec is not None and spec.loader is not None  # a .py path always has a loader
             module = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(module)
             schema = getattr(module, "CONFIG_SCHEMA", None)
@@ -135,9 +139,13 @@ def _schema_from_record(record) -> ProviderConfigSchema | None:
     """Rebuild a schema that crossed the plugin-host boundary as plain data."""
     if not record:
         return None
-    fields = tuple(
-        ProviderField(**{**f, "options": tuple(ProviderFieldOption(**o) for o in f.get("options") or ()),
-                         "aliases": tuple(f.get("aliases") or ()),
-                         "env_fallbacks": tuple(f.get("env_fallbacks") or ())})
-        for f in record.get("fields") or ())
-    return ProviderConfigSchema(**{**record, "fields": fields})
+    fields = tuple(_field_from_record(f) for f in record.get("fields") or ())
+    schema_kwargs: dict[str, Any] = {**record, "fields": fields}
+    return ProviderConfigSchema(**schema_kwargs)
+
+
+def _field_from_record(f) -> ProviderField:
+    field_kwargs: dict[str, Any] = {**f, "options": tuple(ProviderFieldOption(**o) for o in f.get("options") or ()),
+                                    "aliases": tuple(f.get("aliases") or ()),
+                                    "env_fallbacks": tuple(f.get("env_fallbacks") or ())}
+    return ProviderField(**field_kwargs)

@@ -9,7 +9,7 @@ stays with its only caller in the origin module's commit path.
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional, Sequence
 
 logger = logging.getLogger("agent.conversation_compression")
 
@@ -77,7 +77,7 @@ def held_archive_watermark(
             from agent.conversation_compression_archive import held_message
             rewritten = persistence.messages.rewritten_held_row_ids(session_id, [held_message(m) for m in exact])
         else:
-            rewritten_of = getattr(session_db, "rewritten_held_row_ids", None)
+            rewritten_of: Optional[Callable[..., Sequence[int]]] = getattr(session_db, "rewritten_held_row_ids", None)
             rewritten = rewritten_of(session_id, exact) if callable(rewritten_of) else None
         if rewritten:
             raise StaleHeldHistory(

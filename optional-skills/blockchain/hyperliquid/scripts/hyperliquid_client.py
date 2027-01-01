@@ -355,7 +355,8 @@ def _normalize_spot_markets(payload: Any) -> list[dict[str, Any]]:
             continue
         ctx = ctxs[index] if index < len(ctxs) and isinstance(ctxs[index], dict) else {}
         raw_name = pair.get("name", f"@{index}")
-        tokens_for_pair = pair.get("tokens") if isinstance(pair.get("tokens"), list) else []
+        raw_tokens = pair.get("tokens")
+        tokens_for_pair = raw_tokens if isinstance(raw_tokens, list) else []
         display_name = raw_name
         if "/" not in raw_name and len(tokens_for_pair) == 2:
             base = token_lookup.get(tokens_for_pair[0], str(tokens_for_pair[0]))
@@ -465,7 +466,8 @@ def _normalize_positions(payload: Any) -> dict[str, Any]:
         position = item.get("position") if isinstance(item.get("position"), dict) else item
         if not isinstance(position, dict):
             continue
-        leverage = position.get("leverage") if isinstance(position.get("leverage"), dict) else {}
+        raw_leverage = position.get("leverage")
+        leverage = raw_leverage if isinstance(raw_leverage, dict) else {}
         positions.append(
             {
                 "coin": position.get("coin", "-"),
@@ -486,10 +488,10 @@ def _normalize_positions(payload: Any) -> dict[str, Any]:
         reverse=True,
     )
 
-    summary = payload.get("marginSummary") if isinstance(payload.get("marginSummary"), dict) else {}
-    cross_summary = (
-        payload.get("crossMarginSummary") if isinstance(payload.get("crossMarginSummary"), dict) else {}
-    )
+    raw_summary = payload.get("marginSummary")
+    summary = raw_summary if isinstance(raw_summary, dict) else {}
+    raw_cross_summary = payload.get("crossMarginSummary")
+    cross_summary = raw_cross_summary if isinstance(raw_cross_summary, dict) else {}
 
     return {
         "summary": {
@@ -532,7 +534,8 @@ def _normalize_fills(payload: Any) -> list[dict[str, Any]]:
     for item in payload:
         if not isinstance(item, dict):
             continue
-        fill = item.get("fill") if isinstance(item.get("fill"), dict) else item
+        raw_fill = item.get("fill")
+        fill = raw_fill if isinstance(raw_fill, dict) else item
         rows.append(
             {
                 "coin": fill.get("coin", "-"),
@@ -562,7 +565,8 @@ def _normalize_orders(payload: Any) -> list[dict[str, Any]]:
     for item in payload:
         if not isinstance(item, dict):
             continue
-        order = item.get("order") if isinstance(item.get("order"), dict) else item
+        raw_order = item.get("order")
+        order = raw_order if isinstance(raw_order, dict) else item
         rows.append(
             {
                 "coin": order.get("coin", "-"),

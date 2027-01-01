@@ -20,7 +20,7 @@ Two artifacts, one authority each:
 """
 
 from __future__ import annotations
-from typing import Callable
+from typing import Any, Callable
 
 import calendar
 import errno
@@ -162,7 +162,8 @@ def _windows_kernel32():
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     kernel32.OpenProcess.restype = wintypes.HANDLE
     kernel32.GetProcessTimes.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.FILETIME)] * 4
@@ -189,7 +190,8 @@ def _windows_lockfile_api():
         _fields_ = [("Internal", ctypes.c_void_p), ("InternalHigh", ctypes.c_void_p),
                     ("Offset", wintypes.DWORD), ("OffsetHigh", wintypes.DWORD), ("hEvent", wintypes.HANDLE)]
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
                                     wintypes.DWORD, ctypes.POINTER(_Overlapped)]
     kernel32.LockFileEx.restype = wintypes.BOOL
@@ -388,7 +390,8 @@ def _windows_toolhelp_api():
             ("dwFlags", wintypes.DWORD), ("szExeFile", ctypes.c_wchar * 260),
         ]
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     for walk in (kernel32.Process32FirstW, kernel32.Process32NextW):
@@ -799,7 +802,8 @@ def _windows_open_exclusive(path: Path):
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
                                      wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
     kernel32.CreateFileW.restype = wintypes.HANDLE
@@ -808,18 +812,19 @@ def _windows_open_exclusive(path: Path):
         handle = kernel32.CreateFileW(str(path), access, 0, None, disposition, 0x80, None)
         if handle and handle != invalid:
             return handle
-        error = ctypes.get_last_error()
+        error = win_ctypes.get_last_error()
         if error == 32:  # ERROR_SHARING_VIOLATION: held
             return None
         if error != 5:  # anything but access denied: no read-only retry helps
             break
-    raise ctypes.WinError(error)
+    raise win_ctypes.WinError(error)
 
 
 def _windows_close(handle) -> None:
     import ctypes
 
-    ctypes.WinDLL("kernel32").CloseHandle(handle)
+    win_ctypes: Any = ctypes
+    win_ctypes.WinDLL("kernel32").CloseHandle(handle)
 
 
 def _mutex_acquire(path: Path, wait: float):
@@ -1084,9 +1089,10 @@ def _lock_bytes(fd: int, offset: int, count: int = 1) -> bool:
     """Windows: lock ``count`` bytes at ``offset`` without waiting (fails if any is held)."""
     import msvcrt
 
+    win_msvcrt: Any = msvcrt
     os.lseek(fd, offset, os.SEEK_SET)
     try:
-        msvcrt.locking(fd, msvcrt.LK_NBLCK, count)
+        win_msvcrt.locking(fd, win_msvcrt.LK_NBLCK, count)
     except OSError:
         return False
     return True
@@ -1338,10 +1344,12 @@ def resume_suspended_child(proc: subprocess.Popen) -> None:
     resume kills it and raises ``OSError``."""
     import ctypes
 
-    ntdll = ctypes.WinDLL("ntdll")
+    win_ctypes: Any = ctypes
+    win_proc: Any = proc
+    ntdll = win_ctypes.WinDLL("ntdll")
     ntdll.NtResumeProcess.argtypes = [ctypes.c_void_p]
     ntdll.NtResumeProcess.restype = ctypes.c_long
-    if ntdll.NtResumeProcess(int(proc._handle)) != 0:
+    if ntdll.NtResumeProcess(int(win_proc._handle)) != 0:
         proc.kill()
         raise OSError(f"could not resume update child {proc.pid}")
 
@@ -1355,11 +1363,13 @@ def assign_to_job(job: int, proc: subprocess.Popen) -> None:
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    win_proc: Any = proc
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
     kernel32.AssignProcessToJobObject.restype = wintypes.BOOL
-    if not kernel32.AssignProcessToJobObject(job, int(proc._handle)):
-        raise ctypes.WinError(ctypes.get_last_error())
+    if not kernel32.AssignProcessToJobObject(job, int(win_proc._handle)):
+        raise win_ctypes.WinError(win_ctypes.get_last_error())
 
 
 def update_tree_job() -> int:
@@ -1390,7 +1400,8 @@ def new_kill_on_close_job(limit_flags: int) -> int:
                     ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
                     ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
     kernel32.CreateJobObjectW.restype = wintypes.HANDLE
     kernel32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
@@ -1398,13 +1409,13 @@ def new_kill_on_close_job(limit_flags: int) -> int:
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     job = kernel32.CreateJobObjectW(None, None)  # unnamed, non-inheritable: only we hold it
     if not job:
-        raise ctypes.WinError(ctypes.get_last_error())
+        raise win_ctypes.WinError(win_ctypes.get_last_error())
     limits = _Extended()
     limits.BasicLimitInformation.LimitFlags = 0x2000 | limit_flags  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
     if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-        error = ctypes.get_last_error()
+        error = win_ctypes.get_last_error()
         kernel32.CloseHandle(job)
-        raise ctypes.WinError(error)
+        raise win_ctypes.WinError(error)
     return job
 
 
@@ -1722,5 +1733,5 @@ def _release_marker(path: Path) -> None:
         if action == "delete":
             with suppress(FileNotFoundError):
                 path.unlink()
-        elif action == "rewrite":
+        elif action == "rewrite" and new is not None:
             _compare_and_swap(path, raw, new)

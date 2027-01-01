@@ -23,6 +23,7 @@ from agent.retry_utils import LIVE_RETRY_WAIT_CAP_S
 
 if TYPE_CHECKING:
     from agent.credential_pool import PooledCredential
+    from agent.credential_pool import CredentialPool
 
 # Claude subscription plan windows. A plan 429 carries ``anthropic-ratelimit-unified-status: rejected``
 # and names the refusing window in ``anthropic-ratelimit-unified-representative-claim``. ``five_hour``
@@ -196,6 +197,14 @@ def merge_row_model_cooldowns(
 
 
 class CredentialPoolModelCooldownMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _adopt = CredentialPool._adopt
+        _entries: list[PooledCredential]
+        _is_sole_credential = CredentialPool._is_sole_credential
+        _lock = CredentialPool._lock
+        _persist = CredentialPool._persist
+        provider = CredentialPool.provider
+
     def token_is_blocked(self, token: str, *, model: Optional[str] = None) -> bool:
         """Whether a pool cooldown blocks *token* for *model*: a cooldown on that model, or a
         credential-wide 429 bench (a spent plan window refuses every model).

@@ -6,10 +6,16 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import TYPE_CHECKING, Any, Optional
 
 from agent.i18n import t
 from hermes_cli.gateway_client import GatewayClientError
 from rich.markup import escape as _escape
+
+if TYPE_CHECKING:
+    import queue
+
+    from hermes_cli.gateway_session_store import GatewaySessionStore
 
 
 def _fresh_start() -> str:
@@ -79,6 +85,44 @@ def _goal_blocks_loop_tick(mgr) -> bool:
 
 class CLILoopsMixin:
     """Simple slash-command wrappers plus goal/heartbeat/loop manager hooks for the interactive CLI"""
+
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        from rich.console import Console
+
+        agent: Any | None
+        _agent_running: bool
+        _app: Any  # prompt_toolkit Application; the checker env has no prompt_toolkit, so it is Unknown anyway
+        _pending_input: queue.Queue
+        _session_db: GatewaySessionStore | None
+        console: Console
+        conversation_history: list[dict[str, Any]]
+        disabled_toolsets: Optional[list[str]]
+        enabled_toolsets: list[str] | None
+        session_id: str
+        _slash_metrics_surface: str | None
+
+        @classmethod
+        def _split_destructive_skip(cls, cmd_text: str | None) -> tuple[str, bool]: ...
+        def _busy_command(self, status: str, *, blocks_input: bool = True) -> Any: ...
+        def _confirm_destructive_slash(
+            self, command: str, detail: str, cmd_original: str | None = None) -> str | None: ...
+        def _console_print(self, *args, **kwargs) -> None: ...
+        def _expand_paste_references(self, text: str | None) -> str: ...
+        def _force_full_redraw(self) -> None: ...
+        def _handle_skills_command(self, cmd: str) -> bool | None: ...
+        def _handle_update_command(self) -> bool: ...
+        def _print_random_tip(self) -> None: ...
+        def _reload_skills(self) -> None: ...
+        def _show_gateway_banner(self, build_welcome_banner, inventory, banner_kw) -> None: ...
+        def _slow_command_status(self, command: str) -> str: ...
+        def _title_session_id(self) -> str: ...
+        def new_session(self, silent=False, title=None) -> None: ...
+        def retry_last(self) -> str | None: ...
+        def show_banner(self) -> None: ...
+        def show_help(self, arg: str = "") -> None: ...
+        def undo_last(self, n: int = 1, prefill: bool = True) -> int | None: ...
 
     def _cmd_exit(self, cmd_original: str):
         # /exit --delete also removes the session's transcripts + SQLite history.
@@ -549,7 +593,7 @@ class CLILoopsMixin:
         is_management = handler is not None and (
             rest.split(None, 1)[0].isdigit() if takes_index and rest else not rest
         )
-        if is_management:
+        if is_management and handler is not None:  # is_management already implies a handler
             getattr(self, handler)(rest)
         else:
             self._queue_enqueue(payload)
@@ -725,6 +769,7 @@ class CLILoopsMixin:
                 return
             if not (state.waiting_on_pid is not None or state.waiting_on_session is not None or state.waiting_until):
                 return  # not parked
+            assert mgr is not None  # state is read only from a non-None manager above
             if mgr.is_waiting():
                 return  # barrier still holds (is_waiting() also applies the age cap)
             prompt = mgr.next_continuation_prompt()

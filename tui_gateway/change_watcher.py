@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Skin + config-change watcher: on-disk signatures for skin/pet/cron/sessions/platforms/
 pairing/bot-relay state and the broadcast loop that pushes *.changed events. Bodies are
 rebound onto server.py's globals at install time (method_ctx.bind_module)."""
@@ -16,6 +17,23 @@ from typing import TYPE_CHECKING
 
 from .change_notice_log import ChangeNoticeLog
 from .method_ctx import HandlerRegistry, bind_module
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import get_hermes_home_override
+    from hermes_constants import reset_hermes_home_override
+    from hermes_constants import set_hermes_home_override
+    from tui_gateway.pet_sheet import _pet_sheet_revision
+    from typing import Any
+    from utils import is_truthy_value
+    from .server import (
+        _broadcast_global_event,
+        _event_frame,
+        _hermes_home,
+        _live_transports,
+        _live_transports_lock,
+        _load_cfg,
+        _pet_active_selection,
+    )
 
 if TYPE_CHECKING:
     _served_profile_homes: set[Path]
@@ -164,7 +182,7 @@ def _skin_home_for(profile_id) -> str | None:
 
 
 def _under_home(home: str, fn):
-    token = set_hermes_home_override(home)
+    token = set_hermes_home_override(home)  # health: allow HX016 -- reads change stamps only; runs no turn, secret or terminal code
     try:
         return fn()
     finally:
@@ -609,7 +627,8 @@ def _groups_sig() -> dict:
         *((location, (location, "profile"))
           for location in (store_location(profile_scope(home=root)) for root in _watched_homes())),
         (default_db_path(), (store_location(profile_scope()), "shared")),
-        *((service.db_path, (service.store, service.placement)) for service in services)) if reader[0] is not None}
+        *((service.db_path, (service.store, service.placement)) for service in services))
+              if path is not None and reader[0] is not None}
     rooms: dict[str, list] = {}
     for store, (target, placement) in stores.items():
         read = partial(_room_rows_sig, target, placement)

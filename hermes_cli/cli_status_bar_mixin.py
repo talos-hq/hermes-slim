@@ -17,6 +17,19 @@ from agent import terminal_image
 from agent.pet import render as pet_render
 from hermes_cli.banner import _format_context_length
 from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
+    from cli import HermesCLI
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.prompt_stash import PromptStash
+    from hermes_cli.cli_loops_mixin import CLILoopsMixin
+    from hermes_cli.cli_session_mixin import CLISessionMixin
+    from hermes_cli.cli_stream_mixin import CLIStreamMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
 
 _SB = "class:status-bar"
 _DIM = "class:status-bar-dim"
@@ -43,6 +56,38 @@ def _finite(v):
 class CLIStatusBarMixin:
     """Status bar, spinner, turn-summary, pet pane, and prompt-stash rendering for the
     interactive CLI."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _PET_CFG_INTERVAL = HermesCLI._PET_CFG_INTERVAL
+        _PET_FRAME_INTERVAL = HermesCLI._PET_FRAME_INTERVAL
+        _console_print = CLIStreamMixin._console_print
+        _get_goal_manager = CLILoopsMixin._get_goal_manager
+        _is_session_yolo_active = CLISessionMixin._is_session_yolo_active
+        _mark_terminal_io_broken = CLITerminalMixin._mark_terminal_io_broken
+        _pet_frames_cache: dict
+        _pet_kitty_cache: dict
+        _title_session_id = CLISessionMixin._title_session_id
+        # Instance attributes set in CLIInitMixin / HermesCLI (no class-level value to alias): declared by type.
+        _approval_state: dict[str, Any] | None
+        _cache_hit_baseline_compressions: int
+        _cache_hit_baseline_model: Optional[str]
+        _cache_hit_baseline_prompt: int
+        _cache_hit_baseline_read: int
+        _clarify_state: dict[str, Any] | None
+        _pet_lock: threading.Lock
+        _pet_reasoning: bool
+        _pet_turn_error: bool
+        _prompt_stash: PromptStash
+        _secret_state: dict[str, Any] | None
+        _status_bar_visible: bool
+        _sudo_state: dict[str, Any] | None
+        _voice_continuous: bool
+        _voice_processing: bool
+        _voice_recording: bool
+        _voice_tts: bool
+        model: str
+        session_start: datetime
+        agent: Any | None  # HermesCLI.__init__ declares ``self.agent: Optional[Any]``
 
     def _status_bar_context_style(self, percent_used: Optional[int]) -> str:
         if percent_used is None:
@@ -151,6 +196,8 @@ class CLIStatusBarMixin:
     def _handle_battery_command(self, cmd_original: str) -> None:
         """``/statusbar battery`` toggles, ``/statusbar battery on|off`` sets, ``/statusbar battery status`` reports the
         setting plus a live reading. Persisted to ``display.battery``."""
+        if TYPE_CHECKING:  # bound by the lazy import in the try below; _detail() runs only after it
+            from agent.battery import format_battery
         from cli import save_config_value
         parts = (cmd_original or "").split()
         arg = parts[1].strip().lower() if len(parts) > 1 else ""
@@ -1086,7 +1133,7 @@ class CLIStatusBarMixin:
             if _ok(name):
                 segs.append([(style, text)])
 
-        def add_count(name, key, glyph, style=_STRONG):
+        def add_count(name, key, glyph, style: str | Callable[[int], str] = _STRONG):
             count = snapshot.get(key, 0)
             if count:
                 add(name, style(count) if callable(style) else style, f"{glyph} {count}")

@@ -13,7 +13,7 @@ import hashlib
 import json
 from collections.abc import Mapping
 from contextlib import contextmanager
-from typing import Any, Generator, Optional
+from typing import TYPE_CHECKING, Any, Generator, Optional, overload
 
 from persistence.authority.vocabulary import ADMITTED_REQUEST_CONFLICT, STEERING, admission_fingerprint, retry_input
 from persistence.core.canonical import canonical_json
@@ -25,6 +25,9 @@ from ..conversation._errors import refusals
 from ..conversation._store.terminal import (
     ADMISSION_PREFIX, IDENTITY_PREFIX, RESULT_PREFIX, WORKER_PREFIX, encode_result, identity_key, load_result,
 )
+
+if TYPE_CHECKING:
+    import sqlite3
 
 __all__ = [
     "ADMISSION_PREFIX",
@@ -161,6 +164,10 @@ def _retire_admission_workers(conn, row, owner_epoch):
                  (*targets, row['generation'], owner_epoch))
 
 
+@overload
+def _row(row: None) -> None: ...
+@overload
+def _row(row: sqlite3.Row) -> dict[str, Any]: ...
 def _row(row):
     if row is None:
         return None
@@ -303,6 +310,8 @@ def retry_terminal_admission(holder, *, epoch, principal_id, session_id, request
         if saved is None:
             raise AuthorityRefusal('not_found')
         row = terminal_admission(conn, json.loads(saved[0]))
+        if row is None:
+            raise AuthorityRefusal('not_found')
         if row['payload_digest'] != digest:
             raise AuthorityRefusal('admission_conflict', **ADMITTED_REQUEST_CONFLICT)
         return _row(row)

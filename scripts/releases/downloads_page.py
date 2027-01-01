@@ -332,7 +332,7 @@ def supersedes(existing_page: str | None, tag: str) -> bool:
     tag_stamp = canary_timestamp(tag)
     if (recorded_stamp is not None) != (tag_stamp is not None):
         return False
-    if tag_stamp is not None:
+    if tag_stamp is not None and recorded_stamp is not None:
         return recorded_stamp <= tag_stamp
     try:
         return semver.compare(recorded.lstrip("v"), tag.lstrip("v")) <= 0

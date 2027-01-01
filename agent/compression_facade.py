@@ -12,6 +12,10 @@ import logging
 import threading
 
 from agent.session_activity import ActivityProvenance
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from run_agent import AIAgent
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -224,6 +228,9 @@ def _rebind_caller_session_context(agent) -> None:
 class CompressionFacadeMixin:
     """``_compress_context`` (see module docstring)."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _conversation_root_id = AIAgent._conversation_root_id
+
     def _compress_context(
         self, messages: list, system_message: str, *, approx_tokens: int | None = None, task_id: str = "default",
         focus_topic: str | None = None, force: bool = False, bypass_cooldown: bool = False,
@@ -300,6 +307,9 @@ class CompressionFacadeMixin:
             # Callers that already own a progress-aware wait (gateway session
             # hygiene) pass commit_fence and must not be double-wrapped.
             direct_path = commit_fence is not None
+            # Bound below on every path that reads them (the not-direct branch); the placeholders only satisfy the checker.
+            idle_timeout: float = 0.0
+            total_ceiling: float = 0.0
             if not direct_path:
                 idle_timeout, total_ceiling = resolve_context_compression_timeouts()
                 direct_path = idle_timeout <= 0

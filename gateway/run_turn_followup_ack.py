@@ -10,6 +10,7 @@ interrupting and steer-demoted messages (#72502, salvage #72503).
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from gateway.platforms.base import BasePlatformAdapter, MessageEvent, ProcessingOutcome
 
@@ -57,4 +58,5 @@ async def _run_followup_processing_hook(adapter, event: MessageEvent | None, hoo
     run_hook = getattr(adapter, "_run_processing_hook", None)
     if not callable(run_hook):
         return
-    await run_hook(hook_name, event, *args)
+    pending: Any = run_hook(hook_name, event, *args)
+    await pending

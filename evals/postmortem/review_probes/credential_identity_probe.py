@@ -39,7 +39,7 @@ class Handler(BaseHTTPRequestHandler):
             raw=json.dumps({'error':{'message':'expired bearer','type':'authentication_error'}}).encode();self.send_response(401);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw);return
         data={'id':'local-probe','object':'chat.completion','created':int(time.time()),'model':'hermes-test','choices':[{'index':0,'message':{'role':'assistant','content':'local-only'},'finish_reason':'stop'}],'usage':{'prompt_tokens':1,'completion_tokens':1,'total_tokens':2}}
         raw=json.dumps(data).encode(); self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw)
-    def log_message(self,*a): pass
+    def log_message(self,format,*a): pass
 server=ThreadingHTTPServer(('127.0.0.1',0),Handler); threading.Thread(target=server.serve_forever,daemon=True).start()
 url=f'http://127.0.0.1:{server.server_port}/v1'
 # Runtime override preserves loopback routing, without relaxing URL validation.
@@ -51,7 +51,9 @@ import agent.client_lifecycle as lifecycle
 from hermes_cli import auth
 print(json.dumps({'mode':MODE,'module':lifecycle.__file__,'has_new':hasattr(AIAgent,'_adopt_nous_key_before_expiry'),'home':str(home)}),flush=True)
 if MODE=='main':
-    spec=importlib.util.spec_from_file_location('main_prep',Path(__file__).with_name('main-turn_iteration_prep.py')); mod=importlib.util.module_from_spec(spec);sys.modules[spec.name]=mod;spec.loader.exec_module(mod);prepare_iteration=mod.prepare_iteration
+    spec=importlib.util.spec_from_file_location('main_prep',Path(__file__).with_name('main-turn_iteration_prep.py'))
+    assert spec is not None and spec.loader is not None
+    mod=importlib.util.module_from_spec(spec);sys.modules[spec.name]=mod;spec.loader.exec_module(mod);prepare_iteration=mod.prepare_iteration
 
 def store(token):
     exp=claims(token)['exp']; state={'portal_base_url':'https://portal.nousresearch.com','inference_base_url':'https://inference-api.nousresearch.com/v1','client_id':'hermes-cli','token_type':'Bearer','scope':'inference:invoke','access_token':token,'refresh_token':'fixture-refresh-never-send','expires_at':datetime.fromtimestamp(exp,UTC).isoformat(),'expires_in':3600,'agent_key':token,'agent_key_expires_at':datetime.fromtimestamp(exp,UTC).isoformat()}
@@ -67,6 +69,7 @@ for case, own_sub, store_sub, ttl in [('same-account','account-A','account-A',30
     result={'case':case,'before_sub':own_sub,'after_sub':claims(agent.api_key)['sub'],'adopted_fresh':agent.api_key==fresh,'messages_unchanged':json.dumps(messages)==before,'wire':records[-1],'reply':reply.choices[0].message.content}
     results.append(result); print(json.dumps(result),flush=True)
     agent._close_request_openai_client(client,reason='probe_done')
+    assert agent.client is not None
     agent.client.close()
 # Contended peer-adoption: real auth-store locking and SDK wire, no resolver mocks.
 from concurrent.futures import ThreadPoolExecutor
@@ -85,7 +88,7 @@ def worker(_):
     except Exception as e:
         status=getattr(e,'status_code',type(e).__name__)
     finally:
-        a._close_request_openai_client(c,reason='probe_done'); a.client.close()
+        a._close_request_openai_client(c,reason='probe_done'); assert a.client is not None; a.client.close()
     return status
 with ThreadPoolExecutor(max_workers=12) as executor:
     statuses=list(executor.map(worker,range(12)))

@@ -177,12 +177,13 @@ def _profile_proxy(base: type, plugin_dir: str, module_name: str, entry: dict[st
 
 
 def _as_method(call: Callable[..., Any]) -> Callable[..., Any]:
-    if asyncio.iscoroutinefunction(call):
-        async def method(self_: Any, *args: Any, **kwargs: Any) -> Any:
-            return await call(*args, **kwargs)
-    else:
-        def method(self_: Any, *args: Any, **kwargs: Any) -> Any:
-            return call(*args, **kwargs)
+    async def async_method(self_: Any, *args: Any, **kwargs: Any) -> Any:
+        return await call(*args, **kwargs)
+
+    def sync_method(self_: Any, *args: Any, **kwargs: Any) -> Any:
+        return call(*args, **kwargs)
+
+    method = async_method if asyncio.iscoroutinefunction(call) else sync_method
     method.__name__ = method.__qualname__ = call.__name__
     signature = getattr(call, "__signature__", None)
     if signature is not None:  # callers introspect accepted kwargs; bound access drops ``self`` again

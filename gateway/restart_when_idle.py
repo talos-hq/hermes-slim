@@ -20,6 +20,7 @@ import contextlib
 import logging
 import os
 import time
+from typing import Any
 
 from gateway.run_watchers_idle import any_buffered_input
 from hermes_constants import get_hermes_home
@@ -63,7 +64,7 @@ def process_units(runner, now: float) -> list[dict]:
     units = []
     for proc_id in sorted(getattr(runner, "_live_process_watchers", ()) or ()):
         session = process_registry.get(proc_id)
-        unit = {"kind": "process", "process_id": proc_id}
+        unit: dict[str, Any] = {"kind": "process", "process_id": proc_id}
         if session is not None:
             unit.update(pid=session.pid, command=str(session.command or "")[:80],
                         session=session.session_key or None, exited=bool(session.exited))

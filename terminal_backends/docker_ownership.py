@@ -201,6 +201,7 @@ def strip_sandbox_privileges(docker_exe: str, container_id: str, info: Optional[
         info = _inspect(docker_exe, container_id) if _handback_ids(docker_exe) else None
     if not (mounts := _sandbox_binds(info) if info and _runs_as_root(info) else []):
         return
+    assert info is not None  # mounts is non-empty only when info was inspected and truthy
     target = _throwaway(container_id, info, [a for src, dst in mounts
                                              for a in ("--mount", f"type=bind,src={src},dst={dst}")])
     # Only the sandbox dirs are mounted, so PATH (reset to system dirs) finds the image's own tools.

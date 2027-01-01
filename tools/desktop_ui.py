@@ -19,7 +19,7 @@ from gateway.session_context import get_session_env
 from tools.registry import tool_error
 
 # (sid, event, payload) sink, installed by the desktop gateway.
-_emit: Optional[Callable[[str, str, dict], None]] = None
+_emit: Optional[Callable[[str, str, dict], object]] = None
 
 # Events that target a specific chat session rather than a window/socket.
 # The renderer's gateway-event stream is keyed on the session id, so
@@ -29,7 +29,7 @@ _emit: Optional[Callable[[str, str, dict], None]] = None
 _SESSION_SCOPED_EVENTS: frozenset[str] = frozenset({"message.reaction"})
 
 
-def set_emitter(fn: Optional[Callable[[str, str, dict], None]]) -> None:
+def set_emitter(fn: Optional[Callable[[str, str, dict], object]]) -> None:
     """Install (or clear) the renderer-event sink. Called by the desktop gateway."""
     global _emit
     _emit = fn

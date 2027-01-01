@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Ink TUI / desktop host for ``PluginContext.inject_message``.
 
 Separate from ``PluginManager.set_gateway_message_injector``. A messaging gateway
@@ -14,6 +15,14 @@ from __future__ import annotations
 import atexit
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    import threading
+    import time
+    import uuid
+    from .server import _sessions, _sessions_lock
+    from .session_auto_continue import _drain_queued_prompt, _enqueue_prompt
 
 # Identity for the process-owned host. A later owner can replace it; clear is
 # identity-conditional so this process cannot drop that replacement.

@@ -282,6 +282,7 @@ def _marker_mutex():
     pulled = sys.modules.get(name)
     if pulled is None:
         spec = importlib.util.spec_from_file_location(name, update_lock.__file__)
+        assert spec is not None and spec.loader is not None  # a .py module file always yields a loader
         pulled = importlib.util.module_from_spec(spec)
         sys.modules[name] = pulled  # before exec: dataclasses resolve the module by name
         spec.loader.exec_module(pulled)

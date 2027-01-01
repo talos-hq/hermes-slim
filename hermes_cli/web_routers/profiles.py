@@ -597,7 +597,7 @@ def get_profiles_sessions(
 
     # Source scoping (see /api/sessions): recents pass exclude_sources=cron, the cron-jobs
     # section source=cron — two independent lists so cron sessions can't starve recents.
-    filters = dict(
+    filters: dict[str, Any] = dict(
         source=source or None, sources=_csv_list(sources) or None,
         exclude_sources=_csv_list(exclude_sources) or None, min_message_count=max(0, min_messages),
         include_archived=archived == "include", archived_only=archived == "only")
@@ -911,7 +911,8 @@ def get_profiles_projects_tree(preview_limit: int = 3, session_limit: int = 2000
     ``profile`` limits the scan to that one profile: a native grant may read only its own, so
     the Desktop merges one such read per profile by each project's ``mergeKey``.
     """
-    from tui_gateway import server as gateway_server
+    from tui_gateway import server as server_mod
+    gateway_server: Any = server_mod  # _build_project_tree is bound into the module at runtime
     merged: dict[str, dict[str, Any]] = {}
     scoped_session_ids: list[str] = []
     errors: list[dict[str, str]] = []

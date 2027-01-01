@@ -7,8 +7,9 @@ and they ride the hydrated request beside ``turn_v1``. The child validates the c
 """
 import json
 from pathlib import Path
+from typing import Any
 
-KEYS = frozenset({'fallback_model', 'ephemeral_system_prompt', 'prefill_messages'})
+KEYS =frozenset({'fallback_model', 'ephemeral_system_prompt', 'prefill_messages'})
 
 
 def construct_inputs(authority, policy, chat_id, source=None):
@@ -161,7 +162,7 @@ def route_runtime(policy, frozen, model, key, *, fallback=True):
         frozen_runtime_config, resolve_runtime_provider, resolve_runtime_with_fallback,
     )
     from hermes_cli.runtime_provider_custom import _resolve_named_custom_runtime
-    provider = (frozen.get('model') or {}).get('provider')
+    provider: Any = (frozen.get('model') or {}).get('provider')
     launch_url = json.loads(policy.request_json).get('base_url')
     if launch_url:
         # The creation request is immutable identity, not the current selection: once a canonical
@@ -208,7 +209,7 @@ def worker_route(policy, construct):
     the frozen snapshot's otherwise (older owner)."""
     frozen, model = policy.effective()
     if 'fallback_model' in construct:
-        frozen = {**frozen, 'fallback_providers': construct['fallback_model'] or [], 'fallback_model': None}
+        frozen: dict[str, Any] = {**frozen, 'fallback_providers': construct['fallback_model'] or [], 'fallback_model': None}
     runtime, fallback_entry = route_runtime(policy, frozen, model, construct['api_key'])
     if fallback_entry is not None:
         return {}
@@ -224,7 +225,7 @@ def worker_route(policy, construct):
             'api_mode': api_mode}
 
 
-def checkpoint_agent_kwargs(config):
+def checkpoint_agent_kwargs(config) -> dict[str, Any]:
     """``AIAgent`` checkpoint arguments from a config dict (every turn: the gateway's live config, a
     managed worker's frozen session snapshot). The gateway bypasses ``load_config()``, so defaults
     are here; legacy ``checkpoints: true`` works."""

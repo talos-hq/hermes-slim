@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Auto-continue: resume a turn killed by a process/machine death, plus queued-prompt drain and
 busy-submit handling. Bodies are rebound onto server.py's globals at install time
 (method_ctx.bind_module), so they reference server.py globals bare."""
@@ -8,6 +9,60 @@ import contextlib
 import os
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from tui_gateway.render import render_message
+    from tui_gateway.turn_marker import clear_turn_marker
+    from tui_gateway.turn_marker import marker_writer_state
+    from tui_gateway.turn_marker import read_turn_marker
+    from tui_gateway.user_messages import turn_error_text
+    from typing import Any
+    from typing import Optional
+    from utils import is_truthy_value
+    import threading
+    import time
+    from .compute_host_bridge import (
+        _get_compute_host_supervisor,
+        _session_uses_compute_host,
+        _submit_prompt_to_compute_host,
+    )
+    from .model_switch import _session_profile_runtime_scope
+    from .prompt_turn import _run_prompt_submit
+    from .server import (
+        _coerce_int_config_value,
+        _emit,
+        _get_usage,
+        _hermes_home,
+        _load_busy_input_mode,
+        _load_cfg,
+        _ok,
+    )
+    from .session_history import (
+        _AUTO_CONTINUE_NOTE_PREFIX,
+        _clear_inflight_turn,
+        _coerce_message_text,
+        _fail_inflight_turn,
+        _inflight_text,
+        _is_text_only_busy_payload,
+        _record_inflight_correction,
+    )
+    from .session_lifecycle import _ensure_active_session_slot, _session_turn_admission, _start_session_work
+    from .session_notifications import _notif_log_failure, _notif_release_claim
+    from .session_reaper import _transport_is_dead
+    from .session_registry import _start_agent_build, _wait_agent
+    from .session_transports import _attach_session_transport
+    from .session_workdir import (
+        _ensure_session_db_row,
+        _persist_submit_user_row,
+        _session_db,
+        _submit_row_owner_key,
+        _write_submit_user_row,
+    )
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 # A concluded turn (success, handled error, interrupt) clears its durable marker (turn_marker.py) in _run_prompt_submit's
 # finally; only a process death leaves it behind, so a marker at session.resume proves the turn never finished AND the
@@ -127,8 +182,9 @@ def _maybe_schedule_auto_continue(sid: str, session: dict, session_key: str) -> 
                     _emit("status.update", sid, {"kind": "process", "text": "Resuming interrupted turn…"})
                     _emit("message.start", sid)
                 render_notification(announce, platform="tui", diagnostic=diagnostic)
-                _run_prompt_submit(rid, sid, session, text, display_kind="auto_continue",
-                    **({"display_metadata": {"notification_category": "diagnostic"}} if diagnostic else {}))
+                extra: dict[str, Any] = (
+                    {"display_metadata": {"notification_category": "diagnostic"}} if diagnostic else {})
+                _run_prompt_submit(rid, sid, session, text, display_kind="auto_continue", **extra)
         except Exception as exc:
             _notif_log_failure("auto-continue dispatch failed", exc)
             _notif_release_claim(session, claim)  # a user turn admitted after a refusal keeps its ``running``
@@ -234,10 +290,16 @@ def _interrupt_busy_session(sid: str, session: dict, agent: Any) -> None:
             return
         session["_busy_interrupt_pending"] = True
 
+    live_agent: Any = agent  # the use_agent guard below says it is set
+
     def interrupt() -> None:
         try:
             with contextlib.suppress(Exception):
-                agent.interrupt() if use_agent else _get_compute_host_supervisor().interrupt(sid)
+                if use_agent:
+                    live_agent.interrupt()
+                else:
+                    supervisor: Any = _get_compute_host_supervisor()
+                    supervisor.interrupt(sid)
         finally:
             with session["history_lock"]:
                 session["_busy_interrupt_pending"] = False
@@ -426,7 +488,7 @@ def _handle_busy_submit(rid, sid: str, session: dict, text: Any, transport: Any,
             "steer": hasattr(agent, "steer"),
             "interrupt": getattr(agent, "_supports_active_turn_redirect", False) is True and hasattr(agent, "redirect")}
         method, status = {"steer": ("steer", "steered"), "interrupt": ("redirect", "redirected")}.get(mode, (None, None))
-        if (method and supported[mode]
+        if (method and status and supported[mode]
                 and (resp := _ac_try_correction(rid, session, agent, method, plain_text, status)) is not None):
             return resp
     # Queue before asking the live turn to stop. Never call a provider/compute-host method under history_lock: an
@@ -534,7 +596,7 @@ def _inflight_snapshot(session: dict) -> dict | None:
     streaming, error = bool(turn.get("streaming")), str(turn.get("error") or "").strip()
     if not (user or assistant or streaming or error):
         return None
-    snapshot = {"assistant": assistant, "streaming": streaming, "user": user}
+    snapshot: dict[str, object] = {"assistant": assistant, "streaming": streaming, "user": user}
     if isinstance(display_kind := turn.get("display_kind"), str) and display_kind:
         snapshot["display_kind"] = display_kind
     if isinstance(display_metadata := turn.get("display_metadata"), dict):

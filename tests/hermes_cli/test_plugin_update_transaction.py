@@ -102,6 +102,29 @@ def test_unattended_update_refuses_newly_declared_python_dependencies(installed)
 
 
 @pytest.mark.parametrize("installed", ["custom"], indirect=True)
+def test_feed_update_without_git_says_so_and_changes_nothing(installed, monkeypatch):
+    from hermes_cli import plugins_cmd, plugins_updates
+
+    _root, _home, repo, target, _state = installed
+    old_head = _head(target)
+    url = "https://example.invalid/feed.yml"
+    with (target / "plugin.yaml").open("a", encoding="utf-8") as manifest:
+        manifest.write(f"update_url: {url}\n")
+    metadata = plugins_cmd._read_install_metadata()
+    metadata["transactional"]["update_url"] = url
+    monkeypatch.setattr(plugins_cmd, "_read_install_metadata", lambda: metadata)
+    feed = f"version: 2.0.0\nartifacts:\n  git: {_version(repo, '2.0.0')}\n"
+    monkeypatch.setattr(plugins_updates, "default_fetch", lambda _url: feed)
+    monkeypatch.setattr(plugins_cmd, "_resolve_git_executable", lambda: None)
+
+    result = plugins_cmd.dashboard_update_user_plugin("transactional")
+
+    assert result["ok"] is False
+    assert "git is not installed" in result["error"]
+    assert _head(target) == old_head
+
+
+@pytest.mark.parametrize("installed", ["custom"], indirect=True)
 @pytest.mark.parametrize("answer, published", [("y", True), ("n", False)])
 def test_interactive_update_asks_before_installing_new_python_dependencies(
         installed, monkeypatch, answer, published):

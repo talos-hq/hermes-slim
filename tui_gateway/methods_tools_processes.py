@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Which background processes belong to a session, for ``process.list`` / ``process.kill`` (``methods_tools``).
 
 Bodies are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare.
@@ -6,6 +7,10 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 from __future__ import annotations
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _live_session_agent_db
 
 
 def _session_process_keys(session: dict) -> frozenset:

@@ -6,7 +6,7 @@ import logging
 import json
 import threading
 from collections import OrderedDict
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from tools.user_device.schema import apply_device_parameter
 
@@ -464,7 +464,7 @@ def _reinject_post_build_tools(agent, tools_list: list, name_set: set) -> set:
         name_set.add(name)
         return True
 
-    def _schema_getter(attr: str, method: str):
+    def _schema_getter(attr: str, method: str) -> Optional[Callable[..., Any]]:
         getter = getattr(getattr(agent, attr, None) or None, method, None)
         return getter if callable(getter) else None
 

@@ -12,7 +12,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +71,7 @@ def _profile_entry(entry) -> tuple:
     return entry if isinstance(entry, tuple) else (None, entry)
 
 
-def _existing_profile_homes(profile_homes: list) -> list:
+def _existing_profile_homes(profile_homes: list | Callable[[], list]) -> list:
     """Drop homes no longer on disk: ticking/heartbeating a deleted home would recreate its
     ``cron/`` workspace and silently resurrect the profile.
 
@@ -224,7 +224,7 @@ class CronScheduler(ABC):
             return None
 
         execution = create_execution(job_id, source=self.name)
-        claim_kwargs = {"return_job": True}
+        claim_kwargs: dict[str, Any] = {"return_job": True}
         if force:
             claim_kwargs["force"] = True
         if manual:
@@ -534,8 +534,8 @@ class InProcessCronScheduler(CronScheduler):
 
     def start(
         self, stop_event, *, adapters=None, loop=None, interval=60, can_dispatch=None,
-        profile_homes=None, profile_adapters=None, default_profile=None, profile_gate=None,
-        profile_bot_platforms=None,
+        profile_homes: list | Callable[[], list] | None = None, profile_adapters=None, default_profile=None,
+        profile_gate=None, profile_bot_platforms=None,
     ):
         from cron.scheduler import CronTickYielded
         from cron.scheduler import tick as cron_tick
@@ -634,7 +634,7 @@ class InProcessCronScheduler(CronScheduler):
             stop_event.wait(max(0.0, next_tick - now))
 
     def _start_multiplex(
-        self, stop_event, *, profile_homes, adapters=None, loop=None, interval=60,
+        self, stop_event, *, profile_homes: list | Callable[[], list], adapters=None, loop=None, interval=60,
         can_dispatch=None, profile_adapters=None, default_profile=None, profile_gate=None,
         profile_bot_platforms=None,
     ):

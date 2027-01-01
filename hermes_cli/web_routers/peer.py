@@ -243,9 +243,10 @@ async def _outside_the_bot_chat(client: httpx.AsyncClient, base: str, key: str, 
     if template == "api/sessions" and body is None:  # the listing: only the exact-title lookup
         titles = [value for name, value in query if name == "title"]
         return None if titles and all(title.strip() == BOT_CHAT_TITLE for title in titles) else _bot_chat_only()
-    if template == "api/sessions":
+    if template == "api/sessions" and body is not None:  # body None was handled by the branch above
         return None if str(body.get("title") or "").strip() == BOT_CHAT_TITLE else _bot_chat_only()
     if template == "v1/runs":
+        assert body is not None  # the caller only passes a body for the (method, template) pairs that carry one
         session_id = body.get("session_id")
         if not isinstance(session_id, str) or not session_id:
             return _bot_chat_only()

@@ -75,5 +75,8 @@ def compression_deadline_scope(fence: Optional[CompressionCommitFence]):
     if fence is None:
         yield
         return
-    with aux_stream_deadline(lambda: fence.deadline_monotonic), prompt_reading_hook(fence.extend_deadline):
+    def _extend_deadline(seconds: float) -> None:
+        fence.extend_deadline(seconds)  # the hook's verdict is unused; the reader only reports the time
+
+    with aux_stream_deadline(lambda: fence.deadline_monotonic), prompt_reading_hook(_extend_deadline):
         yield

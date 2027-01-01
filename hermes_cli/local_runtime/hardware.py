@@ -19,6 +19,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 from hermes_cli.local_runtime.devices import GGML_DEVICE_GPU
 from hermes_cli.local_runtime.estimator import HardwareBudget
@@ -136,7 +137,8 @@ def _windows_memory_status():
     try:
         stat = MEMORYSTATUSEX()
         stat.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+        win_ctypes: Any = ctypes  # windll exists only on Windows; this path is the win32 branch
+        if not win_ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
             return None
         return stat
     except (AttributeError, OSError):

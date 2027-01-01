@@ -1,6 +1,12 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Desktop foreign-history browsing, scoped to the serving backend and profile."""
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _db_unavailable_error, _err, _ok, _profile_db, _response_profile_name
+    from .store_handles import _persistence_for
 
 _registry = HandlerRegistry()
 method = _registry.method

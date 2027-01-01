@@ -56,7 +56,7 @@ def restore_turn_cwd(runner, session_key: str | None, policy) -> object | None:
     dropping one an earlier conversation on this chat left. Returns the conversation token
     :func:`persist_turn_cwd` saves against."""
     entry = _routing_entry(runner, session_key) if session_key else None
-    if entry is None or not _local_backend(policy):
+    if session_key is None or entry is None or not _local_backend(policy):
         return None
     from tools.terminal_tool import _qualify_task_key, clear_session_cwd, get_session_cwd, record_session_cwd
     owner, token = _qualify_task_key(session_key), entry.created_at

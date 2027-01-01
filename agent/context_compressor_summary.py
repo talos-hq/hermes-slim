@@ -10,6 +10,7 @@ from agent.auxiliary_client import AuxiliaryExplicitCancellation
 
 if TYPE_CHECKING:
     from agent.context_compressor import _HandoffScan
+    from agent.context_compressor import ContextCompressor
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,14 @@ def accepts_keyword_argument(callable_obj: Any, name: str) -> bool:
 
 
 class SummaryDispatchMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _derive_auto_focus_topic = ContextCompressor._derive_auto_focus_topic
+        _generate_summary = ContextCompressor._generate_summary
+        base_url: str
+        model: str
+        provider: str
+        summary_model: str
+
     def adopt_main_credential(self, agent: Any) -> None:
         """Point the compressor's main-route key at the key ``agent`` sends right now (#138469).
 

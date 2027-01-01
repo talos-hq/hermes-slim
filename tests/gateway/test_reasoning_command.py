@@ -112,6 +112,20 @@ class TestReasoningCommand:
         }
 
     @pytest.mark.asyncio
+    async def test_reasoning_status_names_the_level_the_configured_route_sends(self, tmp_path, monkeypatch):
+        """The label reads the configured model and provider, not only a session override."""
+        hermes_home = tmp_path / "hermes"
+        hermes_home.mkdir()
+        (hermes_home / "config.yaml").write_text(
+            "agent:\n  reasoning_effort: max\nmodel:\n  provider: openai-codex\n  default: gpt-5.5\n", encoding="utf-8")
+        monkeypatch.setattr(gateway_run, "_hermes_home", hermes_home)
+
+        reply = await _make_runner()._handle_reasoning_command(_make_event())
+
+        assert reply is not None
+        assert "max (sends xhigh on this route)" in reply
+
+    @pytest.mark.asyncio
     async def test_reasoning_status_scope_follows_this_sessions_override(self, tmp_path, monkeypatch):
         from agent.i18n import t
 

@@ -7,6 +7,7 @@ bodies in methods_tools resolve it.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from typing import Any, Dict, Mapping
 
 logger = logging.getLogger(__name__)
@@ -25,7 +26,7 @@ def plugin_server_descriptions() -> dict[str, str]:
 
         discover_plugins()
         manager = get_plugin_manager()
-        desc_fn = getattr(manager, "get_portable_mcp_server_descriptions", None)
+        desc_fn: Callable[[], dict[str, str]] | None = getattr(manager, "get_portable_mcp_server_descriptions", None)
         return desc_fn() if callable(desc_fn) else {}
     except Exception:
         logger.debug("Failed to load portable MCP server descriptions", exc_info=True)

@@ -15,8 +15,12 @@ import io
 import shlex
 from contextlib import redirect_stdout
 from io import StringIO
+from typing import TYPE_CHECKING, Any
 
 from agent.i18n import t
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _cp(*lines: str) -> None:
@@ -104,6 +108,20 @@ class CLICommandsSessionToolsMixin:
     """``/stop``, ``/agents``, ``/journey``, ``/paste``, ``/copy``, ``/image``, ``/tools``,
     ``/profile`` handlers (moved from ``CLICommandsMixin``)."""
 
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        agent: Any | None
+        conversation_history: list[dict[str, Any]]
+        _attached_images: list[Path]
+
+        def _queue_prompt_turn(self, msg: str, command: str, ack: str = "") -> None: ...
+        def _try_attach_clipboard_image(self) -> bool: ...
+        def _write_osc52_clipboard(self, text: str) -> None: ...
+        def new_session(self, silent=False, title=None) -> None: ...
+        def show_tools(self) -> None: ...
+        def undo_last(self, n: int = 1, prefill: bool = True) -> int | None: ...
+
     def _handle_workflow_command(self, cmd: str):
         """Handle /workflow <name> [input] — queue a saved workflow as the next normal turn
         (``agent/workflow.py``); no name or an unknown one prints usage and the saved names."""
@@ -164,7 +182,7 @@ class CLICommandsSessionToolsMixin:
         process_registry, view = _registry(), process_view()
         if view is not None:
             view.refresh(force=True)
-        processes = process_registry.list_sessions()
+        processes: list[dict[str, Any]] = process_registry.list_sessions()
         running = [p for p in processes if p.get("status") == "running"]
         finished = [p for p in processes if p.get("status") != "running"]
         _cp(f"  {_t('agents.running_processes', count=len(running))}")

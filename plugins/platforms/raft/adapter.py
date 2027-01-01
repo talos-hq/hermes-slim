@@ -24,14 +24,18 @@ import time
 import uuid
 import weakref
 from pathlib import Path as _Path
-from typing import Any, Deque, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Deque, Dict, List, Optional
 
-try:
+if TYPE_CHECKING:  # the checker sees the real module; at runtime the else branch is the import
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
-except ImportError:
-    AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+else:
+    try:
+        from aiohttp import web
+        AIOHTTP_AVAILABLE = True
+    except ImportError:
+        AIOHTTP_AVAILABLE = False
+        web = None
 
 _checkout_root = _Path(__file__).resolve().parents[3]
 # Append, never prepend: the checkout must not shadow same-named installed packages.

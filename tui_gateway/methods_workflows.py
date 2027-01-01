@@ -1,9 +1,14 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Saved-workflow RPCs for the desktop editor (``agent/workflow.py`` owns the format).
 Bodies are rebound onto server.py's globals at install (method_ctx.bind_module)."""
 
 from __future__ import annotations
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _err, _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

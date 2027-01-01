@@ -379,11 +379,11 @@ def _validate_file_path(file_path: str) -> Optional[str]:
         allowed = ", ".join(sorted(ALLOWED_SUBDIRS))
         return f"File must be under one of: {allowed}. Got: '{file_path}'"
     if len(parts) < 2:
-        return f"Provide a file path, not just a directory. Example: '{parts[0]}/myfile.md'"
+        return f"Provide a file path, not just a directory. Example: '{Path(file_path).parts[0]}/myfile.md'"
     return None
 
 
-def _resolve_supporting_file(skill_dir: Path, file_path: str):
+def _resolve_supporting_file(skill_dir: Path, file_path: str) -> tuple[Path | None, dict[str, Any] | None]:
     """Validate ``file_path`` and resolve it inside ``skill_dir``
     -> ``(target, None)`` | ``(None, error_dict)``."""
     from utils.path_safety import validate_within_dir
@@ -392,7 +392,8 @@ def _resolve_supporting_file(skill_dir: Path, file_path: str):
     return (None, _err(err)) if err else (target, None)
 
 
-def _locate_for_write(name: str, action: str, not_found_suffix: str = ""):
+def _locate_for_write(name: str, action: str,
+                      not_found_suffix: str = "") -> tuple[Path | None, dict[str, Any] | None]:
     """Find the skill; a delete also runs the background-review delete guard -> ``(skill_dir, None)``
     | ``(None, error_dict)``."""
     existing = _find_skill(name)
@@ -514,8 +515,11 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
     if err := _validate_frontmatter(content) or _validate_content_size(content):
         return _err(err)
     skill_dir, guard = _locate_for_write(name, "edit")
+    if guard:
+        return guard
+    assert skill_dir is not None  # no guard means _locate_for_write found the directory
     # SKILL.md always exists here (_find_skill requires it), so a blocked scan restores it.
-    if guard := guard or _guarded_write(name, skill_dir, skill_dir / "SKILL.md", "edit", "SKILL.md", content):
+    if guard := _guarded_write(name, skill_dir, skill_dir / "SKILL.md", "edit", "SKILL.md", content):
         return guard
     result = {
         "success": True, "message": f"Skill '{name}' updated (full rewrite).",
@@ -535,11 +539,13 @@ def _patch_skill(name: str, old_string: str, new_string: str, file_path: str | N
     skill_dir, guard = _locate_for_write(name, "patch")
     if guard:
         return guard
+    assert skill_dir is not None  # no guard means _locate_for_write found the directory
     target_label = file_path or "SKILL.md"
     if file_path:
         target, err = _resolve_supporting_file(skill_dir, file_path)
         if err:
             return err
+        assert target is not None  # no error means the path resolved
     else:
         target = skill_dir / "SKILL.md"
     if not target.exists():
@@ -581,7 +587,10 @@ def _delete_skill(name: str, absorbed_into: Optional[str] = None) -> dict[str, A
     """Delete a skill. ``absorbed_into``: None = undeclared (legacy, accepted); "" = explicit prune;
     "<skill>" = absorbed into that umbrella, which must exist (so the model can't claim one)."""
     skill_dir, guard = _locate_for_write(name, "delete")
-    if guard := guard or _curator_consolidation_delete_guard(name, absorbed_into):
+    if guard:
+        return guard
+    assert skill_dir is not None  # no guard means _locate_for_write found the directory
+    if guard := _curator_consolidation_delete_guard(name, absorbed_into):
         return guard
     if pinned_err := _pinned_guard(name):
         return _err(pinned_err)
@@ -633,8 +642,12 @@ def _write_file(name: str, file_path: str, file_content: str) -> dict[str, Any]:
     skill_dir, guard = _locate_for_write(name, "write_file", " Create it first with action='create'.")
     if guard:
         return guard
+    assert skill_dir is not None  # no guard means _locate_for_write found the directory
     target, err = _resolve_supporting_file(skill_dir, file_path)
-    if guard := err or _guarded_write(name, skill_dir, target, "write_file", file_path, file_content):
+    if err:
+        return err
+    assert target is not None  # no error means the path resolved
+    if guard := _guarded_write(name, skill_dir, target, "write_file", file_path, file_content):
         return guard
     result = {"success": True, "message": f"File '{file_path}' written to skill '{name}'.", "path": str(target)}
     # references/ is where per-session hoarding shows up; surface the sprawl finding on the write
@@ -651,9 +664,11 @@ def _remove_file(name: str, file_path: str) -> dict[str, Any]:
     skill_dir, guard = _locate_for_write(name, "remove_file")
     if guard:
         return guard
+    assert skill_dir is not None  # no guard means _locate_for_write found the directory
     target, err = _resolve_supporting_file(skill_dir, file_path)
     if err:
         return err
+    assert target is not None  # no error means the path resolved
     if not target.exists():  # list what IS there so the model can pick the right path
         available = [str(f.relative_to(skill_dir)) for subdir in ALLOWED_SUBDIRS
                      if (skill_dir / subdir).exists() for f in (skill_dir / subdir).rglob("*") if f.is_file()]

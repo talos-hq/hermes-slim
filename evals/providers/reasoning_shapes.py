@@ -14,6 +14,7 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 
 
 CASES = {
@@ -27,7 +28,7 @@ CASES = {
 }
 
 
-def run_matrix(surfaces):
+def run_matrix(surfaces) -> dict[str, Any]:
     from openai import AsyncOpenAI, OpenAI
     from run_agent import AIAgent
     from agent.agent_runtime_helpers import extract_reasoning
@@ -35,7 +36,7 @@ def run_matrix(surfaces):
     from agent.chat_completion_helpers import interruptible_streaming_api_call
     from agent.chat_completion_helpers_relay import RelayChatAccumulator
 
-    active = {"message": {}, "deltas": [], "answer": "LOCAL_CAPTURE_OK"}
+    active: dict[str, Any] = {"message": {}, "deltas": [], "answer": "LOCAL_CAPTURE_OK"}
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -69,9 +70,10 @@ def run_matrix(surfaces):
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/v1"
-    rows = []
+    rows: list[dict[str, Any]] = []
     client = OpenAI(base_url=url, api_key="local-fixture", max_retries=0)
-    agent = AIAgent(base_url=url, api_key="local-fixture", provider="custom", model="probe",
+    # Annotated Any: the finally block closes agent.client, which the type declares as None only.
+    agent: Any = AIAgent(base_url=url, api_key="local-fixture", provider="custom", model="probe",
                     api_mode="chat_completions", enabled_toolsets=[], quiet_mode=True,
                     skip_memory=True, skip_context_files=True, skip_background_review=True)
     kwargs = {"model": "probe", "messages": [{"role": "user", "content": "probe"}]}
@@ -107,7 +109,8 @@ def run_matrix(surfaces):
                     try:
                         if surface == "main":
                             response = interruptible_streaming_api_call(agent, dict(kwargs))
-                            message = response.choices[0].message
+                            response_obj: Any = response  # the helper can return None; the probe reads it anyway
+                            message = response_obj.choices[0].message
                             reasoning = extract_reasoning(agent, message) or ""
                             row["callbacks"] = callbacks
                         elif surface == "relay":

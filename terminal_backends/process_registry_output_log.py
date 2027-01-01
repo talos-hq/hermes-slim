@@ -13,12 +13,15 @@ import logging
 import os
 from pathlib import Path
 import time
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from hermes_dir_acl import make_user_dir
 
 from hermes_constants import get_hermes_home
 
-logger = logging.getLogger("terminal_backends.process_registry")
+if TYPE_CHECKING:
+    from terminal_backends.process_registry import ProcessSession
+
+logger =logging.getLogger("terminal_backends.process_registry")
 
 _TAIL_SECONDS = 0.2
 # After the process ended: an orphaned grandchild may keep appending; stop draining after this.
@@ -80,6 +83,20 @@ def recorded_exit_code(log) -> Optional[int]:
 class ProcessOutputLogMixin:
     """The subclass supplies ``_ingest_output``, ``_clean_shell_noise``, ``_finish_reader``,
     ``_finish_exited`` and ``_detached_host_fate``. See ProcessRegistry."""
+
+    if TYPE_CHECKING:
+        # Subclass methods, with the real signatures from ProcessRegistry.
+        def _ingest_output(self, session: ProcessSession, text: str, *, unless_exited: bool = False) -> None: ...
+
+        @staticmethod
+        def _clean_shell_noise(text: str) -> str: ...
+
+        def _finish_reader(self, session, decoder, append, label, wait, exit_code) -> None: ...
+
+        def _finish_exited(self, session: ProcessSession, exit_code, reason: str = "exited",
+                           source: str = "") -> bool: ...
+
+        def _detached_host_fate(self, pid: Optional[int], expected_start: Optional[int]) -> str: ...
 
     def _log_reader_loop(self, session) -> None:
         """Tail ``session.output_log`` until its process ends. The spawner decides the exit from

@@ -15,14 +15,16 @@ import logging
 import time
 import uuid
 from datetime import datetime, timezone, UTC
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 try:
     import httpx
     HTTPX_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     HTTPX_AVAILABLE = False
-    httpx = None  # type: ignore[assignment]
+    httpx = None
 
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import BasePlatformAdapter, SendResult, describe_proxy_error, env_proxy_for_redaction
@@ -202,6 +204,7 @@ class NtfyAdapter(BasePlatformAdapter):
     async def _consume_stream(self, url: str, headers: dict[str, str]) -> None:
         """Open an HTTP streaming connection and dispatch events."""
         # poll=false keeps a persistent streaming connection alive with keepalive events
+        assert self._http_client is not None  # connect() creates it; None already raised AttributeError here
         async with self._http_client.stream(
             "GET", url, headers=headers, params={"poll": "false"},
             timeout=httpx.Timeout(connect=15.0, read=STREAM_TIMEOUT_SECONDS, write=15.0, pool=15.0),

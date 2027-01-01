@@ -1,5 +1,6 @@
 import os, sys, tempfile, json, socket, threading
 from pathlib import Path
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 os.environ.clear()
@@ -30,7 +31,7 @@ captures = []
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
+    def log_message(self, format, *a):
         pass
 
     def do_POST(self):
@@ -85,7 +86,7 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 url = f"http://127.0.0.1:{server.server_port}/serving-endpoints"
 import hermes_yaml as yaml
 
-config = {
+config: dict[str, Any] = {
     "model": {"provider": "fixture-provider", "default": "model-a"},
     "providers": {
         "fixture-provider": {
@@ -104,13 +105,16 @@ from agent.auxiliary_client import resolve_provider_client
 
 try:
     from agent.client_lifecycle import _swap_fallback_clients
-except ImportError:
-    from agent.chat_completion_helpers import _swap_fallback_clients
+except ImportError:  # a checkout from before the move
+    from agent import chat_completion_helpers
+    old_home: Any = chat_completion_helpers
+    _swap_fallback_clients = old_home._swap_fallback_clients
 from openai import OpenAI
 from types import SimpleNamespace
 
 runtime = resolve_runtime_provider(requested="fixture-provider", target_model="model-a")
-out = {"runtime_key_callable": callable(runtime["api_key"]), "cases": []}
+assert runtime is not None
+out: dict[str, Any] = {"runtime_key_callable": callable(runtime["api_key"]), "cases": []}
 
 
 def request(label, client, model):
@@ -132,6 +136,7 @@ def request(label, client, model):
 direct = OpenAI(api_key=runtime["api_key"], base_url=runtime["base_url"], max_retries=0)
 request("direct-runtime", direct, "model-a")
 fb, _ = resolve_provider_client("fixture-provider", model="model-b", raw_codex=True)
+assert fb is not None
 out["fresh_fallback_sdk_key"] = fb.api_key
 out["fresh_fallback_provider_callable"] = callable(
     getattr(fb, "_api_key_provider", None)
@@ -154,6 +159,7 @@ from hermes_cli.timeouts import get_provider_request_timeout
 
 out["timeout_resolved"] = get_provider_request_timeout("fixture-provider", "model-b")
 fb2, _ = resolve_provider_client("fixture-provider", model="model-b", raw_codex=True)
+assert fb2 is not None
 from agent.client_lifecycle import ClientLifecycleMixin
 
 

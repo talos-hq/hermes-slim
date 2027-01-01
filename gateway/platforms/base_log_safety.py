@@ -1,10 +1,16 @@
 """Log-safe URL and path rendering for adapter logs (split from :mod:`gateway.platforms.base`)."""
 import os
 import re
+from typing import Any
+from urllib import request as _urllib_request
 from urllib.parse import urlsplit
-from urllib.request import getproxies_environment, proxy_bypass_environment
+from urllib.request import getproxies_environment
 
 from agent.redact import _LOG_UNSAFE_CHARS  # one class for the formatter and model-emitted paths
+
+# typeshed omits proxy_bypass_environment from urllib.request; the runtime module defines it.
+_urllib_untyped: Any = _urllib_request
+proxy_bypass_environment = _urllib_untyped.proxy_bypass_environment
 
 _UNSAFE_URL_PLACEHOLDER = "<unparseable URL redacted>"
 _FILE_NAME = re.compile(r"[\w-]{1,40}\.[A-Za-z0-9]{1,5}")

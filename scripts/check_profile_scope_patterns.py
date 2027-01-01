@@ -92,7 +92,7 @@ def added_lines_vs_base(base: str, head: str | None) -> dict[str, set[int]]:
         if change.status == "A":
             out[change.new] = set(range(1, len(after) + 1))
             continue
-        before = (_read(change.old, base) or "").split("\n")
+        before = (_read(str(change.old), base) or "").split("\n")
         opcodes = difflib.SequenceMatcher(None, before, after, autojunk=False).get_opcodes()
         added = {j + 1 for tag, _, _, j1, j2 in opcodes if tag in ("replace", "insert") for j in range(j1, j2)}
         if added:

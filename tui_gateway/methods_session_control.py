@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Structured Desktop controls for persisted goal, loop, and heartbeat state.
 
 ``session.control.read`` is a stable, allowlisted view of one live session.
@@ -16,6 +17,12 @@ import threading
 import time
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .model_switch import _session_profile_runtime_scope
+    from .server import _emit, _err, _methods, _ok
+    from .session_registry import _sess_nowait
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -259,6 +266,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     session_key = str(session.get("session_key") or "")
     if not session_key:
         return _err(rid, 4001, "session has no stored key")
@@ -290,10 +298,12 @@ def _(rid, params: dict) -> dict:
     validated, validation_error = _validate_action_args(rid, action, args)
     if validation_error:
         return validation_error
+    assert validated is not None  # _validate_action_args returns the args whenever validation_error is None
 
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     session_key = str(session.get("session_key") or "")
     if not session_key:
         return _err(rid, 4001, "session has no stored key")
@@ -365,6 +375,7 @@ def _execute_subgoal_action(session_key: str, action: str, args: dict) -> dict:
     manager = GoalManager(session_id=session_key)
     if action == "subgoal.add":
         text = manager.add_subgoal(args["text"])
+        assert manager.state is not None  # add_subgoal raised unless a goal is loaded
         return {"result": {"type": "exec", "output": f"✓ Added subgoal {len(manager.state.subgoals)}: {text}"}}
     if action == "subgoal.remove":
         index = args["index"]

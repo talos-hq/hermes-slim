@@ -50,7 +50,7 @@ def _writer_identity() -> dict:
     this, and are they still alive?" (``marker_writer_state``); ``writer_start_time`` pairs the pid with its create
     time so a recycled pid cannot pass as the original writer. Identity is bookkeeping, never turn-critical, so
     every failure degrades to a bare pid."""
-    identity = {"writer_pid": os.getpid()}
+    identity: dict[str, object] = {"writer_pid": os.getpid()}
     try:
         from hermes_cli.active_sessions import _own_start_time
         start = _own_start_time()

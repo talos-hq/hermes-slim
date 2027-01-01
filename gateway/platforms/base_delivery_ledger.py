@@ -93,7 +93,7 @@ async def finalize_final_obligation(adapter: Any, obligation_id: str, result: An
         error = str(getattr(result, "error", "") or "")
         await asyncio.to_thread(mark_failed, obligation_id, error)
         if is_reconnect_only(error):
-            redeliver = getattr(
+            redeliver: Callable[..., Awaitable[Any]] | None = getattr(
                 adapter.gateway_runner, "_redeliver_failed_obligations_for_platform", None)
             live = adapter._final_delivery_adapter(event.source)
             if live is not delivery_adapter and callable(redeliver):

@@ -292,7 +292,7 @@ class XAIImageGenProvider(StaticImageGenProvider):
                 payload["images"] = image_fields
             endpoint_url = f"{base_url}/images/edits"
         else:
-            payload: dict[str, Any] = {
+            payload = {
                 "model": model_id, "prompt": prompt, "aspect_ratio": _XAI_ASPECT_RATIOS.get(aspect, "1:1"),
                 "resolution": xai_res,
             }
@@ -301,6 +301,7 @@ class XAIImageGenProvider(StaticImageGenProvider):
             payload["storage_options"] = storage_options
 
         fail = error_factory(provider_name, aspect, model=model_id, prompt=prompt)
+        result: Any
         result, failure = post_json(
             endpoint_url, headers=headers, payload=payload, timeout=_REQUEST_TIMEOUT, label="xAI")
         if failure:
@@ -317,6 +318,7 @@ class XAIImageGenProvider(StaticImageGenProvider):
         file_output = file_output if isinstance(file_output, dict) else {}
         public_url = file_output.get("public_url")
         public_url = public_url if isinstance(public_url, str) else None
+        image_ref: Any
         if public_url:
             image_ref = public_url
         else:

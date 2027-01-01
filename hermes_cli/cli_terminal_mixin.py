@@ -22,6 +22,15 @@ from hermes_cli.cli_render import (
     _take_suspect_rows,
 )
 from hermes_constants import get_hermes_home
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from cli import HermesCLI
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from pathlib import Path
 
 
 # A replay ``fit`` with no room: nothing is replayed.
@@ -78,6 +87,17 @@ def _write_terminal_sequence(app, seq: str) -> None:
 
 class CLITerminalMixin:
     """Terminal repaint/resize recovery, input-mode healing, and clipboard helpers for the interactive CLI"""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _app = HermesCLI._app
+        _attached_images: list[Path]
+        _image_counter: int
+        _get_tui_terminal_width = CLIStatusBarMixin._get_tui_terminal_width
+        _pet_queue_kitty_frame = CLIStatusBarMixin._pet_queue_kitty_frame
+        _pet_stop_anim = CLIStatusBarMixin._pet_stop_anim
+        # Instance attributes set in CLIInitMixin (no class-level value to alias): declared by type.
+        _resize_recovery_timer: threading.Timer | None
+        config: dict[str, Any]
 
     def _mark_terminal_io_broken(self, reason: str = "") -> None:
         """Stop UI paints after the PTY/stdout becomes unusable (#81521)."""
@@ -415,7 +435,8 @@ class CLITerminalMixin:
             reflows = _terminal_reflows()
             if width_changed and self._redraw_rebuilds_scrollback():
                 _replay_output_history(self._clear_prompt_toolkit_screen(app, rebuild_scrollback=True))
-            elif reflows and width_changed and new_width < prev_width:
+            elif (reflows and width_changed and new_width is not None and prev_width is not None
+                  and new_width < prev_width):
                 self._aim_erase_at_reflowed_chrome(app, new_width)
             elif not reflows and narrowed:
                 fit = self._clear_prompt_toolkit_screen(app, keep_above=True)

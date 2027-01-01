@@ -14,10 +14,15 @@ import asyncio
 import base64
 import json
 import logging
+import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import parse_qs, urlparse
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from browser.supervisor import CDPSupervisor
 
 # Logger-name parity with the origin module (records must look unchanged).
 logger = logging.getLogger("browser.supervisor")
@@ -143,6 +148,17 @@ class DialogRecord:
 
 class DialogSupervisionMixin:
     """Dialog event handling for ``CDPSupervisor`` (all methods run on its loop)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cdp = CDPSupervisor._cdp
+        _dialog_watchdogs: dict[str, asyncio.TimerHandle]
+        _page_session_id: Optional[str]
+        _pending_dialogs: dict[str, PendingDialog]
+        _state_lock: threading.Lock
+        dialog_policy: str
+        dialog_timeout_s: float
+        task_id: str
+        _dialog_seq: int
 
     async def _cdp_quiet(self, method: str, params: dict[str, Any], *, session_id: Optional[str],
                          timeout: float, what: str) -> None:

@@ -7,6 +7,7 @@ a small real task with real tools in a temp HERMES_HOME. Per-call usage is taken
 usage accounting.
 """
 import json, os, sys, tempfile, time, uuid
+from typing import Any
 
 ARM, OUT, REP = sys.argv[1], sys.argv[2], int(sys.argv[3])
 TREE, URL, KEY = os.environ["RL_TREE"], os.environ["RL_URL"], os.environ.pop("RL_KEY")
@@ -41,6 +42,8 @@ sys.path.insert(0, TREE)
 import agent.turn_response_check as trc
 from run_agent import AIAgent
 
+_trc: Any = trc  # annotated Any: the probe monkeypatches one module function
+
 calls = []
 
 
@@ -61,7 +64,7 @@ def _rec(agent, *a, **k):
     return out
 
 
-trc.record_response_usage = _rec
+_trc.record_response_usage = _rec
 
 CHILDREN = [
     ("A", "The parent is auditing numbers; report digits only.", "alpha", "4127"),

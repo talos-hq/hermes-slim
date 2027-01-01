@@ -10,15 +10,17 @@ import re
 from collections import deque
 from hashlib import sha1
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional
 
 try:
     from aiohttp import web
 
     AIOHTTP_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+    web = None
 
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import secrets_match

@@ -120,6 +120,7 @@ class GGUFHeader:
         per_block = 4 * (inner * state + max(0, ssm("conv_kernel") - 1) * conv_dim)
         return len(self.recurrent_blocks) * per_block
 
+    @staticmethod
     def _arch_int(suffix: str, doc: str = ""):
         return property(lambda self: int(self._arch_key(suffix) or 0), doc=doc)
 

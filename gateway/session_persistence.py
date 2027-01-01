@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING, Any, Dict, Optional
 from utils import atomic_json_write
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+    from typing import TypeVar
+
+    from gateway.config import GatewayConfig
     from gateway.session import SessionEntry, SessionSource
+    from gateway.session_db_recovery import RecoverableHandleCache
+    from persistence.core.io_guard import MemoryLock
+    _T = TypeVar("_T")
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.session")
@@ -105,6 +113,30 @@ def _apply_to_held_row(data: dict, mutate) -> Optional[dict]:
 
 class SessionPersistenceMixin:
     """SessionStore storage plumbing: storage interface handle resolution and routing-index load/save."""
+
+    if TYPE_CHECKING:
+        # Declarations only: the host (SessionStore) and the sibling mixins define these.
+        sessions_dir: Path
+        config: GatewayConfig
+        _lock: MemoryLock
+        _entries: dict[str, SessionEntry]
+        _session_owner_hints: dict[str, str]
+        _profile_home_cache: dict[str, Optional[Path]]
+        _db_handle_cache: RecoverableHandleCache
+
+        def _lazy(self, name: str, factory: Callable[[], _T]) -> _T: ...
+        @staticmethod
+        def _profile_from_session_key(session_key: Optional[str]) -> Optional[str]: ...
+        @staticmethod
+        def _owner_route_entry(entry, owner: str) -> SessionEntry: ...
+        def _generate_session_key(self, source: SessionSource, key_source: Optional[SessionSource] = None) -> str: ...
+        def _poisoned_route_owner(self, session_key: str, session_id: str) -> Optional[str]: ...
+        def _recover_session_from_db(
+            self, *, session_key: str, source: SessionSource, now: datetime,
+            raise_on_lookup_error: bool = False) -> Optional[SessionEntry]: ...
+        def _compression_tip_for_session_id(self, session_id: Optional[str]) -> Optional[str]: ...
+        def _local_receipt_target(self, entry: Optional[SessionEntry]) -> Optional[str]: ...
+        def _route_reset_reason(self, entry: SessionEntry) -> Optional[str]: ...
 
     def retire_runtime_sessions(self, session_ids):
         """Publish committed retirement; durable fences reject delayed saves."""
@@ -628,7 +660,9 @@ class SessionPersistenceMixin:
             # keeps every route this boot.
             owner = self._poisoned_route_owner(key, entry.session_id)
             if owner is not None:
-                self._persistence_for_key(key).sessions.reopen(owner)
+                store = self._persistence_for_key(key)
+                assert store is not None  # the store failed to open; this line already raised on None
+                store.sessions.reopen(owner)
                 restored = self._owner_route_entry(entry, owner)
                 logger.warning("gateway.session: route %r was taken over by delegate session %s; handed "
                                "back to its chat session %s", key, entry.session_id, owner)

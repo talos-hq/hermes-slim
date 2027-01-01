@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 from urllib.parse import unquote, urlsplit
 
 from hermes_cli.update_channel import STABLE_TAG_RE
@@ -116,7 +116,7 @@ def payload_version(tag: str) -> str:
     return version
 
 
-def require_release_identity(tag: str, commit: str) -> None:
+def require_release_identity(tag: str | None, commit: str | None) -> None:
     """A payload the pipeline may validate: a stable release, canary or commit claim.
 
     Only the stable shape may ever receive a final receipt tag (require_stable_identity)."""
@@ -316,10 +316,12 @@ def _validate_package_platform_row(item: dict, tag: str, expected_windows_versio
             raise ValueError("Termux candidate version differs from the admitted release")
 
 
-def _validated_rows(manifest: dict, tag: str, commit: str, public_base: str,
-                    release_epoch: int | None, *, archive: str) -> dict:
+def _validated_rows(manifest: dict, tag: str | None, commit: str | None, public_base: str,
+                    release_epoch: int | None, *, archive: str | None) -> dict:
     """The per-row checks shared by the full-manifest and receipt validators."""
     require_release_identity(tag, commit)
+    # require_release_identity already rejects a None tag; this only narrows the type for the checker.
+    assert tag is not None
     if manifest.get("schema") != 2 or manifest.get("tag") != tag or manifest.get("commit") != commit or not isinstance(manifest.get("packages"), list):
         raise ValueError("Candidate manifest does not match release identity")
     if manifest.get("archive") != archive:
@@ -350,8 +352,8 @@ def _validated_rows(manifest: dict, tag: str, commit: str, public_base: str,
     return rows
 
 
-def validate_candidates(manifest: dict, tag: str, commit: str, public_base: str,
-                        release_epoch: int | None = None, *, archive: str) -> dict:
+def validate_candidates(manifest: dict, tag: str | None, commit: str | None, public_base: str,
+                        release_epoch: int | None = None, *, archive: str | None) -> dict:
     """`tag` is the plain payload identity; `archive` is the releases/tag/<ref>/
     prefix every artifact URL must live under. Stable attempts name the attempt
     ref as their archive; the two are separate fields and never overloaded.
@@ -372,8 +374,8 @@ def validate_candidates(manifest: dict, tag: str, commit: str, public_base: str,
     return rows
 
 
-def validate_receipt(manifest: dict, receipt: str, tag: str, commit: str, public_base: str,
-                     release_epoch: int | None = None, *, archive: str) -> dict:
+def validate_receipt(manifest: dict, receipt: str, tag: str | None, commit: str | None, public_base: str,
+                     release_epoch: int | None = None, *, archive: str | None) -> dict:
     """One per-arch or bundle receipt: exactly that group's rows and no others."""
     targets = RECEIPT_TARGETS.get(receipt)
     if targets is None:
@@ -488,7 +490,7 @@ def _receipt_manifest(root: Path, receipt: str, tag: str, commit: str, archive: 
             "archive": archive, "packages": packages}
 
 
-def stage_receipt(env: dict, receipt: str) -> None:
+def stage_receipt(env: Mapping[str, str], receipt: str) -> None:
     """Publish one group's signed receipt into its immutable attempt archive.
 
     The receipt names exactly that group's rows (decision 11): it is staged
@@ -609,7 +611,7 @@ def canary_claim(raw: str, *, tag: str, commit: str) -> dict:
     return stamped_claim(raw, tag=tag, commit=commit)
 
 
-def commit_actor_permissions(env: dict, run=output) -> None:
+def commit_actor_permissions(env: Mapping[str, str], run=output) -> None:
     """A commit build of any pushed commit needs the dispatching and triggering actors to hold
     write, maintain or admin on the repository (scripts/releases/commit_build.py's tagless rule)."""
     repository = env.get("GITHUB_REPOSITORY", "")
@@ -694,7 +696,7 @@ def is_claim_run(*, title: str | None, head_branch: str | None, head_sha: str | 
     return title == claim_run_title(claim_tag) or (head_branch == claim_tag and head_sha == commit)
 
 
-def check_controller(env: dict) -> None:
+def check_controller(env: Mapping[str, str]) -> None:
     """Require the default-branch dispatch of Stable Release.
 
     Reusable workflows keep the top-level caller's identity, so the same check holds
@@ -708,7 +710,7 @@ def check_controller(env: dict) -> None:
         raise ValueError("Stable release must run from the default-branch controller workflow")
 
 
-def check_claim(env: dict, run=output) -> dict:
+def check_claim(env: Mapping[str, str], run=output) -> dict:
     """Bind the run to one remote annotated claim object and its commit."""
     claim_tag = env.get("RELEASE_CLAIM_TAG")
     if not isinstance(claim_tag, str) or not claim_tag:
@@ -768,7 +770,7 @@ def check_claim(env: dict, run=output) -> dict:
             "require_green": True, "claim_epoch": claim_epoch, "policy": "stable"}
 
 
-def stable_context(env: dict, run=output) -> tuple[str, str, dict]:
+def stable_context(env: Mapping[str, str], run=output) -> tuple[str, str, dict]:
     claim = check_claim(env, run=run)
     tag = env.get("RELEASE_TAG")
     if not isinstance(tag, str) or tag != claim["tag"]:
@@ -776,7 +778,7 @@ def stable_context(env: dict, run=output) -> tuple[str, str, dict]:
     return tag, claim["commit"], claim
 
 
-def final_context(env: dict, run=output) -> tuple[str, str, dict]:
+def final_context(env: Mapping[str, str], run=output) -> tuple[str, str, dict]:
     """Verify the final annotated receipt, its claim, and published release."""
     repository = env.get("GITHUB_REPOSITORY", "")
     tag = env.get("RELEASE_TAG", "")
@@ -835,12 +837,12 @@ def final_context(env: dict, run=output) -> tuple[str, str, dict]:
                          "docker_manifest_digest": final["dockerManifestDigest"]}
 
 
-def emit(values: dict, env: dict) -> None:
+def emit(values: dict, env: Mapping[str, str]) -> None:
     with Path(env["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as file:
         file.writelines(f"{key}={value if isinstance(value, str) else json.dumps(value, separators=(',', ':'))}\n" for key, value in values.items())
 
 
-def read_candidate(env: dict) -> dict:
+def read_candidate(env: Mapping[str, str]) -> dict:
     digest = env.get("CANDIDATE_MANIFEST_SHA256", "")
     if not DIGEST.fullmatch(digest):
         raise ValueError("Pinned candidate manifest digest is required")
@@ -859,12 +861,12 @@ def read_admitted_candidate(tag: str, commit: str, public_base: str, digest: str
     return manifest
 
 
-def summary(text: str, env: dict) -> None:
+def summary(text: str, env: Mapping[str, str]) -> None:
     with Path(env["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as file:
         file.write(text + "\n")
 
 
-def admit(env: dict) -> None:
+def admit(env: Mapping[str, str]) -> None:
     """Admit the claim. The checkout carries 0.0.0, so the tag is the version.
 
     A canary tag admits the same pipeline with its claim's lanes; its GitHub release is a prerelease
@@ -939,7 +941,7 @@ def commit_supports_claim_tag(commit: str, run=output) -> bool:
     return True
 
 
-def verify(env: dict, run=output) -> None:
+def verify(env: Mapping[str, str], run=output) -> None:
     """Revalidate claim custody in a reusable privileged workflow."""
     from hermes_cli.update_channel import tag_core
 
@@ -961,7 +963,7 @@ def verify(env: dict, run=output) -> None:
     emit(outputs, env)
 
 
-def _stage_transition(env: dict, archive: str, base: str, row: dict) -> dict:
+def _stage_transition(env: Mapping[str, str], archive: str, base: str, row: dict) -> dict:
     from scripts.releases.r2 import put
 
     transition = row["transition"]
@@ -977,7 +979,7 @@ def _stage_transition(env: dict, archive: str, base: str, row: dict) -> dict:
             "manifest_sha256": hashlib.sha256(file.read_bytes()).hexdigest()}
 
 
-def _published_baseline(env: dict, base: str) -> dict | None:
+def _published_baseline(env: Mapping[str, str], base: str) -> dict | None:
     """The previous stable package manifest, or None when no stable release shipped one.
 
     A release that skipped bundles never writes the pointer, so its absence
@@ -998,14 +1000,14 @@ def _published_baseline(env: dict, base: str) -> dict | None:
     return previous
 
 
-def _receipt_from_env(env: dict, receipt: str, prefix: str, base: str) -> dict:
+def _receipt_from_env(env: Mapping[str, str], receipt: str, prefix: str, base: str) -> dict:
     digest = env.get(f"{prefix}_SHA256", "")
     if not DIGEST.fullmatch(digest):
         raise ValueError(f"Pinned {receipt} receipt digest is required")
     return read_manifest(env[f"{prefix}_URL"], digest, expected_origin=base)
 
 
-def transitions(env: dict) -> None:
+def transitions(env: Mapping[str, str]) -> None:
     """Plan one install arm from its own receipt.
 
     Each transitions job reads exactly one group's receipt (decision 11) and
@@ -1050,7 +1052,7 @@ CANDIDATE_HANDOFFS = ("win32-x64", "win32-arm64", "darwin-arm64",
 CANDIDATE_INCLUDES = ("metadata-*.json",)
 
 
-def candidate_manifest(env: dict) -> None:
+def candidate_manifest(env: Mapping[str, str]) -> None:
     """Merge the staged handoffs into the accepted candidate manifest."""
     from scripts.bundles.msix_autoupdate import VERDICT_NAME
     from scripts.bundles.release_artifacts import assemble
@@ -1069,7 +1071,7 @@ def candidate_manifest(env: dict) -> None:
     # A call whose package is not a target (the Store variant is not install-smoked) has no smoke.
     built = lane_set.targets(lanes)
     calls = {job: call for job, call in SMOKE_CALLS.items() if runs[call] and SMOKE_TARGETS[job] in built}
-    smoke = {job: {"result": "skipped"} for job in SMOKE_CALLS}
+    smoke: dict[str, dict[str, str | None]] = {job: {"result": "skipped"} for job in SMOKE_CALLS}
     if lane_set.runs_smokes(lanes):
         ran = {job: {"result": (needs.get(call) or {}).get("result")} for job, call in calls.items()}
         require_success(ran, list(ran))
@@ -1120,7 +1122,7 @@ def _final_metadata(tag: str, commit: str, claim: dict, candidate_manifest_sha25
     }
 
 
-def authenticated_push(ref: str, env: dict | None = None) -> list[str]:
+def authenticated_push(ref: str, env: Mapping[str, str] | None = None) -> list[str]:
     """``git push origin <ref>`` that authenticates with GH_TOKEN when it is set.
 
     The publication checkout runs with persist-credentials: false, so git has
@@ -1262,7 +1264,7 @@ def publish_attempt(record: dict, *, repository: str, run=output, read_archive) 
     return {"candidate_manifest_sha256": manifest_sha256, "docker_manifest_digest": docker_digest}
 
 
-def complete(env: dict) -> None:
+def complete(env: Mapping[str, str]) -> None:
     """Validate the accepted candidate archive. The final tag moves to publish."""
     tag, commit, claim = stable_context(env)
     if not lane_set.has_bundles(claim["lanes"]):
@@ -1274,7 +1276,7 @@ def complete(env: dict) -> None:
     require_targets_match_claim(candidate, claim["lanes"])
 
 
-def gate(required: list[str], env: dict, run=output) -> None:
+def gate(required: list[str], env: Mapping[str, str], run=output) -> None:
     """The gate job: every required job's result as the claim's lanes expect.
 
     When a waivable test job is red, a stable release's gate reads the waivers recorded on
@@ -1301,7 +1303,7 @@ def gate(required: list[str], env: dict, run=output) -> None:
     require_gate(needs, required, lanes=lane_set.from_flags(json.loads(env.get("LANES") or "null")), policy=policy)
 
 
-def main(argv: list[str] | None = None, env: dict | None = None) -> None:
+def main(argv: list[str] | None = None, env: Mapping[str, str] | None = None) -> None:
     argv = sys.argv[1:] if argv is None else argv
     env = os.environ if env is None else env
     if argv and argv[0] == "gate":

@@ -18,7 +18,7 @@ import socket
 import time
 import urllib.parse
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Mapping, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +44,7 @@ _TRUTHY = {"1", "true", "yes", "on"}
 DASHBOARD_CLIENT_HEARTBEAT_REL = os.path.join("state", "dashboard_clients.heartbeat")
 
 
-def _env_str(env: Optional[dict], key: str) -> str:
+def _env_str(env: Optional[Mapping[str, str]], key: str) -> str:
     return str((os.environ if env is None else env).get(key, "")).strip()
 
 
@@ -130,7 +130,7 @@ def dashboard_client_last_seen(path: Optional[os.PathLike | str] = None, *,
         return current
 
 
-def self_suspend_available(environ: Optional[dict] = None) -> bool:
+def self_suspend_available(environ: Optional[Mapping[str, str]] = None) -> bool:
     """True iff Fly machine identity is present AND the local Machines API socket exists.
     Off-Fly this is False; see ``suspend_available`` for whether some OTHER lever exists
     before concluding the watcher must abstain."""
@@ -138,7 +138,7 @@ def self_suspend_available(environ: Optional[dict] = None) -> bool:
                 and os.path.exists(FLY_API_SOCKET))
 
 
-def brokered_sleep_url(environ: Optional[dict] = None) -> Optional[str]:
+def brokered_sleep_url(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
     """The NAS sleep endpoint to POST, or None when this backend has no broker.
 
     Validated here rather than at POST time: a malformed value would otherwise let

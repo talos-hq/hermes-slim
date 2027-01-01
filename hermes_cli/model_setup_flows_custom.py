@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import urllib.parse
+from typing import Any
 
 from hermes_cli.cli_output import line_input
 from hermes_cli.providers import custom_provider_slug
@@ -158,7 +159,7 @@ def _model_flow_custom(config):
     if _looks_local and not _url_lower.endswith("/v1"):
         _say("", "  Hint: Did you mean to add /v1 at the end?",
              "  Most local model servers (Ollama, vLLM, llama.cpp) require it.", f"  e.g. {effective_url.rstrip('/')}/v1")
-        if _ask("  Add /v1? [Y/n]: ", raw=True, cancel_msg=None, on_cancel="n").lower() in {"", "y", "yes"}:
+        if str(_ask("  Add /v1? [Y/n]: ", raw=True, cancel_msg=None, on_cancel="n")).lower() in {"", "y", "yes"}:
             effective_url = effective_url.rstrip("/") + "/v1"
             print(f"  Updated URL: {effective_url}")
         print()
@@ -292,7 +293,7 @@ def _discover_named_custom_models(provider_info: dict, api_key: str, configured_
     api_mode = provider_info.get("api_mode", "")
     provider_key = (provider_info.get("provider_key") or "").strip()
     print("Fetching available models...")
-    fetch_kwargs = {"timeout": 8.0}
+    fetch_kwargs: dict[str, Any] = {"timeout": 8.0}
     if api_mode:
         fetch_kwargs["api_mode"] = api_mode
     native_catalog_provider = "ollama" if provider_key.lower() == "ollama" or name.strip().lower() == "ollama" else "custom"

@@ -186,8 +186,9 @@ def _api_request(url: str, token: str) -> dict:
 def _api_get_paginated(url: str, token: str, list_key: str | None = None) -> list:
     """Authenticated GitHub API GET with pagination."""
     results: list = []
-    while url:
-        req = urllib.request.Request(url, headers={
+    next_url: str | None = url
+    while next_url:
+        req = urllib.request.Request(next_url, headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -210,7 +211,6 @@ def _api_get_paginated(url: str, token: str, list_key: str | None = None) -> lis
             if 'rel="next"' in part:
                 next_url = part[part.find("<") + 1:part.find(">")]
                 break
-        url = next_url
 
     return results
 

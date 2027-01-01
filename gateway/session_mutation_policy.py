@@ -76,10 +76,11 @@ async def apply_pending_workspace(authority, ref, live):
                   'operation': 'workspace', 'payload': {'cwd': cwd}}
         await write_mutation(authority, ref, params, None, principal_id=owner.principal_id)
     except (AuthorityRefusal, *MUTATION_GUARD_REFUSALS) as exc:
-        if getattr(exc, 'reason', 'session_busy') in ('session_busy', 'unknown_execution'):
+        reason = getattr(exc, 'reason', 'session_busy')  # a guard refusal has none: it reads as busy
+        if reason in ('session_busy', 'unknown_execution'):
             live.pending_workspace = live.pending_workspace or cwd  # a worker still runs: the next boundary
         else:
-            logging.getLogger(__name__).warning('Project move of %s not committed: %s', ref.session_id, exc.reason)
+            logging.getLogger(__name__).warning('Project move of %s not committed: %s', ref.session_id, reason)
     except Exception:  # health: allow BLE001 -- before the claim: escaping would kill or wedge the drain
         logging.getLogger(__name__).exception('Project move of %s failed to commit', ref.session_id)
 

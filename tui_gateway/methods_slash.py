@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """slash.exec helpers: live-session command output + side-effect mirroring after a worker slash command.
 
 Bodies are rebound onto server.py's globals at install time (see
@@ -9,6 +10,47 @@ from __future__ import annotations
 import contextlib
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.user_messages import busy_message
+    from typing import Optional
+    import queue
+    from .agent_callbacks import _apply_personality_to_session, _validate_personality
+    from .agent_factory import _resolve_agent_model_runtime
+    from .compute_host_bridge import (
+        _apply_compute_host_metadata_mirror,
+        _metadata_mirror,
+        _send_claimed_compute_host_control,
+        _send_compute_host_control,
+        _session_uses_compute_host,
+    )
+    from .model_switch import _apply_model_switch, _session_profile_runtime_scope
+    from .server import (
+        _clear_session_context,
+        _current_runtime_session_record,
+        _emit,
+        _load_cfg,
+        _methods,
+        _session_info,
+        _session_usage_snapshot,
+        _set_session_context,
+        broadcast_session_info,
+    )
+    from .session_compression import (
+        CompressionBusy,
+        CompressionLockHeld,
+        _compress_session_history,
+        _manual_compress_turn,
+        _sync_session_key_after_compress,
+    )
+    from .session_history import _history_to_messages
+    from .session_lifecycle import SessionNotOwned
+    from .session_registry import _deferred_build_agent_kwargs
+    from .session_workdir import _session_cwd, _session_db
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -358,7 +400,7 @@ def _format_live_status_output(sid: str, session: dict, arg: str) -> str:
 
 # name → (reply when there is no session, formatter(sid, session, arg) or a fixed reply).
 # A None no-session reply means the formatter handles a missing session itself.
-_LIVE_SLASH_OUTPUT = {
+_LIVE_SLASH_OUTPUT: dict[str, tuple[str | None, Callable[..., str] | str]] = {
     "compress": ("no active session for /compress",
                  lambda sid, session, arg: _mirror_slash_side_effects(sid, session, f"/compress {arg}".strip())),
     "usage": (_NO_AGENT_USAGE, _format_live_usage_output),
@@ -435,7 +477,7 @@ def _compress_live_with_feedback(sid: str, session: dict, agent, arg: str, *, sn
         def estimate(messages, prompt, tool_defs) -> int:
             return estimate_request_tokens_rough(messages, system_prompt=prompt, tools=tool_defs) if messages else 0
         before_tokens = estimate(before_messages, sys_prompt, tools)
-        snapshot = {"approx_tokens": before_tokens, "before_messages": before_messages, "history_version": history_version}
+        snapshot: dict[str, Any] = {"approx_tokens": before_tokens, "before_messages": before_messages, "history_version": history_version}
         try:
             if snapshot_kwargs:
                 _compress_session_history(session, arg.strip() or None, **snapshot)

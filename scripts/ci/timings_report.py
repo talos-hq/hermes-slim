@@ -35,6 +35,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from scripts.ci.cache_report import cache_review_status, parse_cache_log, render_cache_html, render_cache_summary
+from typing import Any
 
 API_BASE = "https://api.github.com"
 
@@ -361,7 +362,7 @@ def wall_breakdown(jobs: list[dict]) -> dict:
     Timings recorded before jobs carried ``created_at`` (older baselines)
     get only ``since_first_start``.
     """
-    split = {"wall": None, "execution": None, "queue": None, "between": None,
+    split: dict[str, float | None] = {"wall": None, "execution": None, "queue": None, "between": None,
              "without_queue": None, "since_first_start": None}
     windows = [(parse_ts(j.get("created_at")), parse_ts(j.get("started_at")), parse_ts(j.get("completed_at")))
                for j in jobs if not is_skipped(j)]
@@ -424,7 +425,7 @@ def collect_timings(token: str, repo: str, run_id: str, head_sha: str,
     owner, repo_name = repo.split("/")
 
     # Orchestrator run info
-    run_info = api_get(f"/repos/{owner}/{repo_name}/actions/runs/{run_id}", token)
+    run_info: Any = api_get(f"/repos/{owner}/{repo_name}/actions/runs/{run_id}", token)
     created_at = run_info.get("created_at", "")
 
     # Orchestrator direct jobs

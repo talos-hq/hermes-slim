@@ -149,9 +149,9 @@ def _ask_human(command: str, description: str, timeout_seconds: int, allow_perma
     except Exception:
         pass  # prompt_toolkit absent or detection failed: legacy input() path is safe
 
+    from agent.i18n import t  # health: allow PLC0415 -- was lazy here already; now above the try whose handlers use it
     os.environ["HERMES_SPINNER_PAUSE"] = "1"
     try:
-        from agent.i18n import t
         # (prompt key, menu key) by menu shape: once/deny, full, or no [a]lways.
         shape = "smart_deny" if once_only else "long" if allow_permanent else "short"
         prompt_key, menu_key = f"approval.prompt_{shape}", f"approval.choose_{shape}"

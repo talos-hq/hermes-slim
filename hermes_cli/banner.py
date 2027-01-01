@@ -105,7 +105,7 @@ _latest_release_cache: Optional[tuple] = None
 _UNCACHED = object()  # compute() result that must not be memoized
 
 
-def _memo(cache_name: str, compute):
+def _memo(cache_name: str, compute) -> Any:
     """Return the cached value under module global ``cache_name``, computing (and storing) it once.
 
     Not consulted under a routed profile (HERMES_HOME override): every memo here is derived from the
@@ -510,8 +510,9 @@ def _mcp_server_line(srv: dict, *, dim: str, text: str) -> str:
         return (f"[dim {dim}]{name}[/] [{text}]({transport})[/] [dim {dim}]—[/] "
                 f"[{text}]{srv['tools']} tool(s)[/] [dim {dim}](lazy, starts on first use)[/]")
     status = "disabled" if srv.get("disabled") else srv.get("status")
-    suffix = {"disabled": f"[dim {dim}]— disabled[/]", "connecting": "[yellow]— connecting[/]",
-              "configured": f"[dim {dim}]— configured[/]"}.get(status)
+    suffixes: dict[str | None, str] = {"disabled": f"[dim {dim}]— disabled[/]", "connecting": "[yellow]— connecting[/]",
+                                       "configured": f"[dim {dim}]— configured[/]"}
+    suffix = suffixes.get(status)
     if suffix is not None:
         return f"[dim {dim}]{name}[/] [dim]({transport})[/] {suffix}"
     return _mcp_failed_line(name, transport, srv.get("error"))

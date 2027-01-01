@@ -317,6 +317,7 @@ async def dial_gateway(home: Path, subject: str | None, *, start: bool = True):
     if gateway.subprotocol != GATEWAY_WS_PROTOCOL:
         await gateway.close()
         raise GatewayUnavailable("protocol_mismatch")
+    assert found.endpoint is not None  # attachable(found) above returned True, which needs an endpoint
     gateway.hermes_api_origin = found.endpoint.api_origin  # a display ticket it mints is dialed here
     return gateway
 

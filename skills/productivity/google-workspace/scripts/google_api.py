@@ -30,6 +30,7 @@ import sys
 from datetime import datetime, timedelta, timezone, UTC
 from email.mime.text import MIMEText
 from pathlib import Path
+from typing import Any
 
 # Ensure sibling modules (_hermes_home) are importable when run standalone.
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
@@ -982,7 +983,7 @@ def sheets_append(args):
 
 def sheets_create(args):
     """Create a new spreadsheet. Returns the new spreadsheet ID and URL."""
-    body = {"properties": {"title": args.title}}
+    body: dict[str, Any] = {"properties": {"title": args.title}}
     if args.sheet_name:
         body["sheets"] = [{"properties": {"title": args.sheet_name}}]
 

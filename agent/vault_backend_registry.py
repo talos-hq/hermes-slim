@@ -11,6 +11,7 @@ them before anything reads them). ``enabled_plugin_backends`` re-checks every st
 
 import inspect
 import logging
+from typing import TYPE_CHECKING
 import re
 
 from agent.provider_registry import ProviderRegistry
@@ -19,6 +20,11 @@ from agent.vault_backends.base import LoginBackend
 _registry = ProviderRegistry(label="Login backend", provider_cls=LoginBackend,
                              logger=logging.getLogger(__name__))
 _registry.export(globals())
+if TYPE_CHECKING:  # export() above binds these at runtime
+    _providers, _scoped_providers, _lock = _registry._providers, _registry._scoped_providers, _registry._lock
+    register_provider, list_providers, get_provider = _registry.register, _registry.list_providers, _registry.get_provider
+    snapshot_registration, restore_registration = _registry.snapshot_registration, _registry.restore_registration
+    registry_generation, _reset_for_tests = _registry.registry_generation, _registry.reset_for_tests
 
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
 

@@ -16,6 +16,11 @@ from typing import Any, Optional, Sequence, cast
 from gateway.session import SessionEntry
 from gateway.session_lifecycle import chat_owned, is_delegate_child_row
 from persistence import STORE_FAILURES
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
 
 
 def _delegate_parent(config) -> str:
@@ -65,6 +70,11 @@ def _local_completion_card(evt: dict) -> dict[str, str]:
 
 class GatewayNotificationOwnershipMixin:
     """Ownership proof and route resolution for pinned async and process completions."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _current_session_run_generation = GatewayAgentCacheMixin._current_session_run_generation
+        _is_session_run_current = GatewayAgentCacheMixin._is_session_run_current
+        async_session_store = GatewayRunner.async_session_store
 
     async def _resolve_compression_lineage_target(
         self, store_aio: Any, session_entry: Optional[SessionEntry], pinned_session_id: str,

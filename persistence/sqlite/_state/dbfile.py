@@ -766,6 +766,7 @@ def quarantine_cross_process_lock(path: Path, timeout: float = 5.0):
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     handle = lock_path.open("a+b")
     acquired = False
+    _unlock: Any = None  # bound by the platform branch below; the finally reads it only once acquired
     try:
         if sys.platform == "win32":
             import msvcrt

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import sys
 import threading
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,7 +32,7 @@ def scenario(name, provider="openai-codex", replay=True):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_args):
+        def log_message(self, format, *_args):
             pass
 
         def do_POST(self):
@@ -68,7 +69,7 @@ def scenario(name, provider="openai-codex", replay=True):
                 self.send_response(400)
                 self.send_header("Content-Type", "application/json")
             else:
-                response = {"id": "resp_review", "object": "response", "created_at": 1,
+                response: dict[str, Any] = {"id": "resp_review", "object": "response", "created_at": 1,
                             "status": "completed", "model": "gpt-5-codex", "output": [
                                 {"id": "msg_review", "type": "message", "role": "assistant", "status": "completed",
                                  "content": [{"type": "output_text", "text": "local fixture success", "annotations": []}]}],
@@ -97,7 +98,7 @@ def scenario(name, provider="openai-codex", replay=True):
         session_id=f"local-review-{name}-{provider}-{replay}",
     )
     agent._api_max_retries = 3  # show whether a deterministic rejection burns identical retries
-    history = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hello"}]
+    history: list[dict[str, Any]] = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hello"}]
     if replay:
         history[1]["codex_reasoning_items"] = [copy.deepcopy(ITEM)]
     try:

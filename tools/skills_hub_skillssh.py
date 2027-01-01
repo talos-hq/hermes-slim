@@ -144,6 +144,7 @@ class SkillsShSource(SkillSource):
         # if it stays dark return the partial slice without publishing it to the cache.
         seen, results, partial = set(), [], False
         for sitemap_url in skill_sitemap_urls:
+            xml = None  # the loop below always runs at least once (CATALOG_PAGE_RETRIES >= 1)
             for attempt in range(1, self.CATALOG_PAGE_RETRIES + 1):
                 xml = _xml(sitemap_url, 30)
                 if xml is not None or attempt == self.CATALOG_PAGE_RETRIES:

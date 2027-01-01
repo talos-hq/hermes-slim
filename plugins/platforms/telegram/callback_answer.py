@@ -68,7 +68,7 @@ async def answer_or_note(adapter: Any, query: Any, text: str) -> None:
     """Answer an expired-menu tap; when Telegram refused the late answer, post *text* as a normal
     message through the adapter's topic-aware control send, in the tapped card's forum topic."""
     message = getattr(query, "message", None)
-    if await answer_callback(query, text) or getattr(message, "chat_id", None) is None:
+    if await answer_callback(query, text) or message is None or getattr(message, "chat_id", None) is None:
         return
     thread_id = getattr(message, "message_thread_id", None)
     in_topic = thread_id is not None and getattr(message, "is_topic_message", False) is True

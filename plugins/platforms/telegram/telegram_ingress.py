@@ -14,6 +14,11 @@ had just cancelled.
 from typing import Any
 
 from gateway.platforms.event import MessageEvent, MessageType
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.telegram.adapter import TelegramAdapter
+    from plugins.platforms.telegram.telegram_intake import effective_update_message
 
 
 def contact_text(contact) -> str:
@@ -33,10 +38,21 @@ def contact_text(contact) -> str:
 class TelegramContactMixin:
     """``filters.CONTACT`` handler for ``TelegramAdapter``."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _apply_telegram_group_observe_attribution = TelegramAdapter._apply_telegram_group_observe_attribution
+        _build_message_event = TelegramAdapter._build_message_event
+        _effective_update_message = staticmethod(effective_update_message)
+        _is_user_authorized_from_message = TelegramAdapter._is_user_authorized_from_message
+        _log_blocked_user = TelegramAdapter._log_blocked_user
+        _observe_unmentioned_group_message = TelegramAdapter._observe_unmentioned_group_message
+        _should_observe_unmentioned_group_message = TelegramAdapter._should_observe_unmentioned_group_message
+        _should_process_message = TelegramAdapter._should_process_message
+        handle_message = TelegramAdapter.handle_message
+
     async def _handle_contact_message(self, update, context) -> None:
         msg = self._effective_update_message(update)
         contact = getattr(msg, "contact", None) if msg else None
-        if not contact:
+        if not msg or not contact:  # no message means no contact, so this returns in the same cases
             return
         if not self._is_user_authorized_from_message(msg):
             self._log_blocked_user(msg)
@@ -54,7 +70,8 @@ class TelegramContactMixin:
     def _discard_text_debounce(self, session_key: str) -> None:
         """Base calls this where it honours ``/stop``, ``/new`` or ``/reset`` for the session (and on a
         stale-lock heal); the photo/album buffers are this adapter's debounce, so they go too (#81370)."""
-        super()._discard_text_debounce(session_key)
+        parent: Any = super()
+        parent._discard_text_debounce(session_key)
         discard_session_media_buffers(self, session_key)
 
 

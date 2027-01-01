@@ -69,6 +69,7 @@ def launch_template_env() -> dict[str, str]:
     snapshot) is the source's value and is never peeled, even one equal to what the ``.env`` published."""
     capture_launch_env()
     with _lock:
+        assert _snapshot is not None  # capture_launch_env above sets it, and nothing clears it
         snapshot = dict(_snapshot)
         held = {name for (_home, name), rec in _source_writes.items() if snapshot.get(name) == rec[1]}
         record = {name: rec for name, rec in _snapshot_dotenv_record.items() if name not in held}

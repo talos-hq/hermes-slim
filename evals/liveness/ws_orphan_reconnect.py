@@ -11,14 +11,17 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 
 repo = Path(sys.argv[1]).resolve()
 home = tempfile.mkdtemp(prefix="hermes-orphan-wire-")
 os.environ.clear()
 os.environ.update(HOME=home, HERMES_HOME=home + "/.hermes", PATH="/usr/bin:/bin")
 sys.path.insert(0, str(repo))
-from tui_gateway import server as s
+from tui_gateway import server
 from tui_gateway.ws import handle_ws
+# Split-module helpers are bound onto the server module at runtime (method_ctx.bind_module).
+s: Any = server
 from fastapi import FastAPI, WebSocket
 import uvicorn
 from websockets.sync.client import connect
@@ -102,7 +105,7 @@ def detached_running():
     return sid, session, transport, stop, worker
 
 
-trace = {"source": s.__file__, "home": home, "fidelity": "actual WebSocket, offline model boundary"}
+trace: dict[str, Any] = {"source": s.__file__, "home": home, "fidelity": "actual WebSocket, offline model boundary"}
 try:
     # Negative: an orphan which never reconnects must still be reaped.
     sid, session, dead, stop, worker = detached_running()

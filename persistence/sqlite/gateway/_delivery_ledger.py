@@ -10,7 +10,7 @@ from __future__ import annotations
 import sqlite3
 import time
 from collections.abc import Sequence
-from typing import Any, Callable, Optional, TypeVar
+from typing import TYPE_CHECKING, Any, Callable, Optional, TypeVar
 
 from persistence.authority.coordination import (
     OBLIGATION_FLOOD_MARKER, OBLIGATION_MAX_ATTEMPTS, OBLIGATION_MAX_ROWS, OBLIGATION_RECONNECTED_MARKER,
@@ -92,9 +92,10 @@ def _expected_profile(profile: Optional[str]) -> str:
 class DeliveryObligationVerbs:
     """The obligation verbs; the host class provides ``_ledger_write``, ``_ledger_read`` and ``_ledger_setup``."""
 
-    _ledger_write: Callable[..., Any]
-    _ledger_read: Callable[..., Any]
-    _ledger_setup: Callable[..., Any]
+    if TYPE_CHECKING:
+        def _ledger_write(self, fn: Any) -> Any: ...
+        def _ledger_read(self, read: Any) -> Any: ...
+        def _ledger_setup(self, step: Any) -> None: ...
 
     def _obligation_write(self, fn: Callable[[sqlite3.Connection], T]) -> T:
         """``fn(conn)`` through ``_ledger_write``, after the table step."""

@@ -15,11 +15,13 @@ def forward(module: str, name: str, *, static: bool = False):
     """Build an AIAgent method that lazily forwards to ``module.name``
     (``target(self, *args, **kwargs)``; ``static=True`` drops ``self``)."""
     if static:
-        def forwarder(*args, **kwargs):
+        def _static_forwarder(*args, **kwargs):
             return lazy_attr(module, name)(*args, **kwargs)
+        forwarder = _static_forwarder
     else:
-        def forwarder(self, *args, **kwargs):
+        def _method_forwarder(self, *args, **kwargs):
             return lazy_attr(module, name)(self, *args, **kwargs)
+        forwarder = _method_forwarder
     forwarder.__name__ = forwarder.__qualname__ = name
     forwarder.__doc__ = f"Forwarder — see ``{module}.{name}``."
     return staticmethod(forwarder) if static else forwarder

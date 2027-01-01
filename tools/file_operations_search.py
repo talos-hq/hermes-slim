@@ -734,8 +734,8 @@ class SearchMixin:
         # poll and the kill below, and on macOS a not-yet-reaped child has no pgid any more. It is
         # rg's pid by construction (start_new_session), never a getpgid read-back that same race loses.
         from gateway.status import get_process_start_time
-        proc._hermes_pgid = proc.pid  # ty: ignore[missing-attribute]  # dynamic pgid metadata read by _kill_process_group_posix
-        proc._hermes_pgid_start = get_process_start_time(proc.pid)  # ty: ignore[missing-attribute]  # dynamic pgid start time read by _kill_process_group_posix
+        proc._hermes_pgid = proc.pid  # pyright: ignore[reportAttributeAccessIssue]  # dynamic pgid metadata read by _kill_process_group_posix
+        proc._hermes_pgid_start = get_process_start_time(proc.pid)  # pyright: ignore[reportAttributeAccessIssue]  # dynamic pgid start time read by _kill_process_group_posix
 
         # Drain on a thread so a silent rg (huge tree, no hits yet) cannot pin the
         # caller past the deadline or past a /stop; the waiter below owns both.
@@ -1406,7 +1406,7 @@ class SearchMixin:
         # Permission-denied diagnostics are partial-success signals independent of
         # the exit code: exit 2 = traversal hit unreadable paths (degrade below),
         # exit 124 = timed out while ALSO skipping them (warning rides along).
-        skip = _skipped_fields(diagnostics) if _is_permission_only_error(diagnostics) \
+        skip: dict[str, Any] = _skipped_fields(diagnostics) if _is_permission_only_error(diagnostics) \
             else {"skipped_paths": [], "skipped_omitted": 0}
         permission_only = result.exit_code == 2 and bool(skip["skipped_paths"])
         warning = _prepend_skipped_paths_warning(skip, None)

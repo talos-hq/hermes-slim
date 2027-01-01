@@ -582,6 +582,7 @@ def _classify_in_workspace(
     match = _find_canonical_match(command, verify_commands, int(exit_code), pipeline_status)
     if match is not None and match[2] is not None:
         canonical, trailing_args, status = match
+        assert status is not None  # the ``match[2] is not None`` test above; not in a try
         kind = _kind_for_command(canonical)
         scope = "targeted" if any(map(_looks_like_target, trailing_args)) else "full"
     else:

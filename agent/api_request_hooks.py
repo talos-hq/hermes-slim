@@ -8,7 +8,7 @@ import os
 import time
 from contextlib import suppress
 from types import SimpleNamespace
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from agent.usage_pricing import normalize_usage
 
@@ -31,6 +31,16 @@ def _model_dump(value: Any) -> Any:
 
 class ApiRequestHooksMixin:
     """Hook payload sanitising + ``api_request_error`` dispatch (see module docstring)."""
+
+    # Set by AIAgent's constructor (agent/agent_init.py); declared here for the type checker only.
+    session_id: str | None
+    platform: str | None
+    model: str
+    provider: str | None
+    api_mode: str
+    if TYPE_CHECKING:
+        @property
+        def base_url(self) -> str: ...
 
     def _usage_summary_for_api_request_hook(self, response: Any) -> Optional[dict[str, Any]]:
         """Token buckets for ``post_api_request`` plugins (no raw ``response`` object)."""
@@ -96,16 +106,17 @@ class ApiRequestHooksMixin:
             return out
         if isinstance(value, (list, tuple, set)):
             seq = list(value)
-            out = [recurse(item) for item in seq[:max_sequence]]
+            items: list[Any] = [recurse(item) for item in seq[:max_sequence]]
             if len(seq) > max_sequence:
-                out.append({"_truncated_items": len(seq) - max_sequence})
-            return out
+                items.append({"_truncated_items": len(seq) - max_sequence})
+            return items
         with suppress(Exception):
             if hasattr(value, "model_dump"):
                 return recurse(_model_dump(value))
         with suppress(Exception):
             from dataclasses import asdict, is_dataclass
-            if is_dataclass(value):
+            # A dataclass *type* makes asdict() raise, which the suppress swallows: same fall-through.
+            if is_dataclass(value) and not isinstance(value, type):
                 return recurse(asdict(value))
         if isinstance(value, SimpleNamespace):
             return recurse(vars(value))

@@ -457,7 +457,7 @@ class CompressionCommitFence:
             return False
         try:
             alive = self._deadline is not None and self._deadline > time.monotonic() and not self.is_cancelled
-            if alive:
+            if alive and self._deadline is not None:
                 self._deadline += seconds
             return alive
         finally:
@@ -864,7 +864,7 @@ def request_exceeds_model_window(agent: Any, request_tokens: Any) -> Optional[bo
 
 def _retry_compression_on_fallback_chain(
     *, worker: Callable[[CompressionCommitFence], tuple[list, str]], messages: list,
-    system_prompt_fallback: Any, idle_timeout_seconds: float, total_ceiling_seconds: float,
+    system_prompt_fallback: str | Callable[[], str], idle_timeout_seconds: float, total_ceiling_seconds: float,
     precommit_deadline_monotonic: float,
     on_commit_overrun: Optional[Callable[[float, float], None]] = None,
     on_timeout_cause: Optional[Callable[[bool, bool], None]] = None, telemetry_agent: Any = None,
@@ -891,7 +891,7 @@ def _retry_compression_on_fallback_chain(
     # An explicit stop is not a stalled route. The retry worker would abort on
     # the same event anyway, but starting one at all makes /stop look ignored.
     hard_cancel = getattr(telemetry_agent, "_hard_interrupt_requested", None)
-    if callable(getattr(hard_cancel, "is_set", None)) and hard_cancel.is_set():
+    if hard_cancel is not None and callable(getattr(hard_cancel, "is_set", None)) and hard_cancel.is_set():
         return None
     for route in _stall_retry_routes(escalate_deterministic):
         recovered = _run_pinned_compression_retry(
@@ -908,7 +908,7 @@ def _retry_compression_on_fallback_chain(
 
 def _run_pinned_compression_retry(
     route: dict, *, worker: Callable[[CompressionCommitFence], tuple[list, str]], messages: list,
-    system_prompt_fallback: Any, idle_timeout_seconds: float, total_ceiling_seconds: float,
+    system_prompt_fallback: str | Callable[[], str], idle_timeout_seconds: float, total_ceiling_seconds: float,
     precommit_deadline_monotonic: float,
     on_commit_overrun: Optional[Callable[[float, float], None]], on_timeout_cause: Optional[Callable[[bool, bool], None]],
     telemetry_agent: Any, new_fence: Optional[Callable[[], CompressionCommitFence]],
@@ -1111,7 +1111,7 @@ def _release_cancelled_worker(
 
 def run_compress_context_with_progress_timeout(
     *, worker: Callable[[CompressionCommitFence], tuple[list, str]], messages: list,
-    system_prompt_fallback: Any, idle_timeout_seconds: float, total_ceiling_seconds: float,
+    system_prompt_fallback: str | Callable[[], str], idle_timeout_seconds: float, total_ceiling_seconds: float,
     on_timeout: Optional[Callable[[float, float, float], None]] = None,
     on_timeout_cause: Optional[Callable[[bool, bool], None]] = None,
     on_commit_overrun: Optional[Callable[[float, float], None]] = None,
@@ -1333,7 +1333,7 @@ def _refresh_persisted_compression_guards(compressor: Any, *, include_cooldown: 
             logger.debug("compression guard refresh failed (%s): %s", method_name, exc)
 
 
-def _existing_system_prompt(agent: Any, system_message: str) -> str:
+def _existing_system_prompt(agent: Any, system_message: Optional[str]) -> str:
     """Cached system prompt, or a fresh build when nothing is cached (abort paths)."""
     return getattr(agent, "_cached_system_prompt", None) or agent._build_system_prompt(system_message)
 
@@ -1382,7 +1382,11 @@ def _set_context_compression_timeout_outcome(agent: Any, timed_out: bool) -> Non
     """Write this thread's owned-compression timeout outcome.
     The ``agent._last_compression_timed_out`` mirror stays authoritative for minimal agent doubles that do not
     support ``vars()``."""
-    lock, state = _get_context_compression_timeout_state(agent, create=True) or (None, None)
+    timeout_state = _get_context_compression_timeout_state(agent, create=True)
+    if timeout_state is None:
+        agent._last_compression_timed_out = timed_out
+        return
+    lock, state = timeout_state
     if state is None:
         agent._last_compression_timed_out = timed_out
         return
@@ -1528,16 +1532,21 @@ def _adopt_live_compression_child(
     returns the input id when no continuation exists, and a resolved tip is adopted only while its row is
     still live — both cases fail closed exactly as before. ``store`` is the writer handle beside ``session_db``.
     """
+    resolver: Optional[Callable[[Any, str], str]]
+    row_getter: Optional[Callable[[Any, str], Optional[dict[str, Any]]]]
+    loader: Optional[Callable[[Any, str], list[dict[str, Any]]]]
     if store is not None:
-        def resolver(_db: Any, sid: str) -> str:
+        def _store_resolver(_db: Any, sid: str) -> str:
             return store.lineage.tip(sid)
 
-        def row_getter(_db: Any, sid: str) -> Optional[dict[str, Any]]:
+        def _store_row_getter(_db: Any, sid: str) -> Optional[dict[str, Any]]:
             record = store.sessions.get(sid)
             return None if record is None else {"ended_at": record.ended_at, "system_prompt": record.system_prompt}
 
-        def loader(_db: Any, sid: str) -> list[dict[str, Any]]:
+        def _store_loader(_db: Any, sid: str) -> list[dict[str, Any]]:
             return _read_conversation(store, sid)
+
+        resolver, row_getter, loader = _store_resolver, _store_row_getter, _store_loader
     else:
         resolver = getattr(type(session_db), "get_compression_tip", None)
         row_getter = getattr(type(session_db), "get_session", None)
@@ -2731,9 +2740,12 @@ def _adopt_grown_durable_parent(agent: Any, lease: _CompressionLease, messages: 
     clones only rows the snapshot does not already carry."""
     if lease.db is None or not lease.sid:
         return None
+    durable_loader: Optional[Callable[..., list[dict[str, Any]]]]
     if lease.store is not None:
-        def durable_loader(_db: Any, sid: str, include_row_ids: bool = False) -> list[dict[str, Any]]:
+        def _store_durable_loader(_db: Any, sid: str, include_row_ids: bool = False) -> list[dict[str, Any]]:
             return _read_conversation(lease.store, sid, include_row_ids=include_row_ids)
+
+        durable_loader = _store_durable_loader
     else:
         durable_loader = getattr(type(lease.db), "get_messages_as_conversation", None)
         if not callable(durable_loader):
@@ -3193,9 +3205,10 @@ def _publish_rotated_compaction(
     )
     if store is not None:
         from persistence.conversation.lineage import CompressionChild
+        from persistence.core.identity import SessionId
         from persistence.conversation.messages import NewMessage, ReplaceResult, stamp_live
         stamps = store.lineage.publish_compression_child(
-            old_session_id, CompressionChild(session_id=new_session_id, **child),
+            old_session_id, CompressionChild(session_id=SessionId(new_session_id), **child),
             [NewMessage.from_live(message) for message in compressed], **lease_terms)
         stamp_live(compressed, ReplaceResult(rows=stamps))
     else:
@@ -3367,7 +3380,7 @@ def _finish_compaction_boundary(
 
 
 def _candidate_rejected(
-    agent: Any, compressed: Any, messages: list, messages_before_compression: list, *,
+    agent: Any, compressed: Any, messages: list, messages_before_compression: Optional[list], *,
     attempt: _Attempt,
 ) -> bool:
     """Reject an unusable compression candidate before any session mutation.
@@ -3598,14 +3611,15 @@ def _commit_compaction(
                 # old_session_id, hoisted above the flush: the ``except`` handler below keys its in-memory
                 # rollback off this name, so anything that fails from here on rolls the transcript back
                 # instead of leaving the failed attempt's compacted snapshot in place.
-                old_session_id = agent.session_id
+                _parent_sid: Any = agent.session_id
+                old_session_id = _parent_sid
                 if verbatim_tail:
                     # Publish the kept exchanges with the head, as the in-place branch stores them: the
                     # gateway no longer rewrites a published child, so a head-only handoff loses the tail.
                     compressed = rejoin_compressed_head_and_tail(compressed, verbatim_tail)
                 _publish_rotated_compaction(
                     agent, messages, compressed, new_system_prompt=new_system_prompt, lease=lease,
-                    old_session_id=old_session_id, compressed_user_turn_outcome=compressed_user_turn_outcome,
+                    old_session_id=_parent_sid, compressed_user_turn_outcome=compressed_user_turn_outcome,
                 )
                 if verbatim_tail:
                     stamp_db_persisted_markers(verbatim_tail)
@@ -3651,10 +3665,8 @@ def _commit_compaction(
             # If rotation rolled back to the parent, agent.session_id is the indexed parent
             # and old_session_id was cleared: recovery, not an un-indexed orphan.
             if old_session_id is None and not in_place:
-                logger.warning(
-                    "Compression rotation aborted and rolled back to the parent session (%s): %s",
-                    agent.session_id or "?", e,
-                )
+                logger.warning("Compression rotation aborted and rolled back to the parent session (%s): %s",
+                    agent.session_id or "?", e,)
             else:
                 logger.warning("Session DB compression split failed — new session will NOT be indexed: %s", e)
             # Arm the failure cooldown so the next turn can't rerun the doomed compression;
@@ -3759,11 +3771,8 @@ def _run_summary_phase(
         _host_cancel = commit_fence is not None and commit_fence.is_cancelled and not (
             hard_cancel_event is not None and hard_cancel_event.is_set()
         )
-        _emit_aborted_attempt_telemetry(
-            agent, attempt.started_at,
-            STALL_INTERRUPTED_FAILURE_CLASS if _stall_backoff
-            else "commit_fence_cancelled" if _host_cancel else "explicit_interrupt", attempt.seed,
-        )
+        _emit_aborted_attempt_telemetry(agent, attempt.started_at, STALL_INTERRUPTED_FAILURE_CLASS if _stall_backoff
+            else "commit_fence_cancelled" if _host_cancel else "explicit_interrupt", attempt.seed,)
         return _SummaryPhase(messages=messages, abort_prompt=_existing_system_prompt(agent, system_message))
     except BaseException as _compress_exc:
         _restore_messages_snapshot(messages, messages_before_compression)
@@ -3777,8 +3786,7 @@ def _run_summary_phase(
         _stop_heartbeat("context compression completed")
     return _SummaryPhase(
         messages=messages, compressed=compressed, messages_before_compression=messages_before_compression,
-        approx_tokens=approx_tokens, pre_msg_count=pre_msg_count,
-    )
+        approx_tokens=approx_tokens, pre_msg_count=pre_msg_count,)
 
 
 @dataclasses.dataclass
@@ -4047,7 +4055,8 @@ def compress_context(
     messages, compressed = phase.messages, phase.compressed
     messages_before_compression = phase.messages_before_compression
     approx_tokens, _pre_msg_count = phase.approx_tokens, phase.pre_msg_count
-    effect_messages_before = _snapshot_compression_effect_input(messages_before_compression, verbatim_tail)
+    _before_any: Any = messages_before_compression
+    effect_messages_before = _snapshot_compression_effect_input(_before_any, verbatim_tail)
     _commit_fence_entered = False
     try:
         # Capture the verdict before rotation callbacks reset compressor fields on rebind.
@@ -4124,8 +4133,7 @@ def compress_context(
             session_commit_succeeded=commit.session_commit_succeeded,
             defer_context_engine_notification=defer_context_engine_notification,
             compression_made_progress=commit.made_progress, compression_used_fallback=_compression_used_fallback,
-            compression_feasibility_skip=_compression_feasibility_skip, task_id=task_id,
-        )
+            compression_feasibility_skip=_compression_feasibility_skip, task_id=task_id,)
         logger.info(
             "context compression done: session=%s messages=%d->%d rough_tokens=~%s awaiting_real_usage=true",
             agent.session_id or "none", _pre_msg_count, len(compressed), f"{_compressed_est:,}",
@@ -4148,18 +4156,10 @@ def compress_context(
         try:
             lease.release()
         finally:
-            if _commit_fence_entered:
+            if _commit_fence_entered and commit_fence is not None:
                 commit_fence.finish_commit()
 
 
-__all__ = [
-    "COMPACTION_DONE_STATUS",
-    "COMPACTION_HEARTBEAT_STATUS",
-    "COMPACTION_STATUS",
-    "COMPACTION_STATUS_MARKER",
-    "check_compression_model_feasibility",
-    "compaction_status_kind",
-    "compress_context",
-    "is_compaction_progress_status",
-    "replay_compression_warning",
-]
+__all__ = ["COMPACTION_DONE_STATUS", "COMPACTION_HEARTBEAT_STATUS", "COMPACTION_STATUS", "COMPACTION_STATUS_MARKER",
+    "check_compression_model_feasibility", "compaction_status_kind", "compress_context",
+    "is_compaction_progress_status", "replay_compression_warning",]

@@ -409,7 +409,8 @@ def capability_fingerprint(home: str | os.PathLike | None = None) -> str:
             cfg = load_config_readonly() or {}
         finally:
             reset_hermes_home_override(token)
-        skills_cfg = cfg.get("skills") if isinstance(cfg.get("skills"), dict) else {}
+        skills_raw = cfg.get("skills")
+        skills_cfg = skills_raw if isinstance(skills_raw, dict) else {}
         model_cfg = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
         surface["model_capabilities"] = _model_prompt_capability_surface(model_cfg)
         surface["disabled_skills"] = sorted(str(s).lower() for s in (skills_cfg.get("disabled") or []))
@@ -417,7 +418,8 @@ def capability_fingerprint(home: str | os.PathLike | None = None) -> str:
         # tools.enabled_toolsets is written by no surface, so watching it left Bot Chats
         # blind to `hermes tools enable/disable` (#124211). Raw slices: an edit that leaves
         # the effective selection unchanged costs one spurious rebuild at most.
-        agent_cfg = cfg.get("agent") if isinstance(cfg.get("agent"), dict) else {}
+        agent_raw = cfg.get("agent")
+        agent_cfg = agent_raw if isinstance(agent_raw, dict) else {}
         surface["platform_toolsets"] = json.dumps(cfg.get("platform_toolsets") or {}, sort_keys=True, default=str)
         surface["disabled_toolsets"] = sorted(parse_config_string_list(agent_cfg.get("disabled_toolsets")))
         mcp = cfg.get("mcp_servers")

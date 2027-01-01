@@ -6,7 +6,7 @@ import re
 import sys
 from datetime import timezone, UTC
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional
 
 from hermes_cli._startup_fast import project_root_str
 
@@ -147,7 +147,7 @@ def _next_run_row(job: dict[str, Any]) -> tuple[str, str]:
                                    "is the scheduler running?)", Colors.YELLOW))
 
 
-def _dispatch_display(dispatch: dict) -> Optional[str]:
+def _dispatch_display(dispatch: object) -> Optional[str]:
     """One-line scheduled-vs-actual dispatch summary; None when the stamp is malformed.
 
     On-time dispatches render dim; late/catch-up dispatches render loudly so a run fired long
@@ -904,6 +904,8 @@ def cron_edit(args):
 
 
 def _job_action(action: str, job_id: str, success_verb: str) -> int:
+    if TYPE_CHECKING:  # bound by the import inside the suppress below; the finally reads it only after that import
+        from gateway.session_context import _SESSION_ASYNC_DELIVERY
     _stateless_token = None
     if action == "run":
         # One-shot CLI: a background-dispatched run (daemon thread, triggered when the CLI
@@ -1005,7 +1007,7 @@ def cron_notepad(args) -> int:
         if key is None or (action == "set" and value is None):
             print(color(f"Usage: hermes cron notepad <job_id> {usage_args}", Colors.RED))
             return 1
-        if action == "set":
+        if action == "set" and value is not None:  # None value already returned above
             notepad.set_note(job_id, key, value)
             print(color(f"Set notepad key '{key}' for job {job_id}.", Colors.GREEN))
             return 0

@@ -29,7 +29,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from hermes_cli.config import atomic_config_replace
 from hermes_cli.gateway_migrate import set_multiplex_flag
@@ -225,6 +225,7 @@ def new_manifest(plan: BackendPlan, host) -> dict:
         backups["launcher_argv"] = _write_private(home, "launcher-argv.json", json.dumps(list(plan.old_argv)))
         if (env := host.process_env(plan.rec["pid"]) if plan.rec.get("pid") else None) is not None:
             backups["launcher_env"] = _write_private(home, "launcher-env.json", json.dumps(env))
+    assert plan.old_host is not None and plan.new_host is not None  # a plan with an unknown address is blocked
     return {
         "version": 1, "kind": "apply", "state": "running", "step": "manifest", "message": "",
         "steps": [{"name": n, "state": "done" if n == "preflight" else "pending"} for n in APPLY_STEPS],
@@ -463,12 +464,11 @@ def _changed_since_check(host, rec: dict) -> Optional[str]:
 def _turns_now(host, rec: dict) -> Optional[str]:
     """The preflight's turn decision taken again right before the stop, with its reader and its words (a turn
     can start, or the markers become unreadable, during the prompt or the Webapp build), else None."""
-    from types import SimpleNamespace
     from hermes_cli.gateway_migrate_backends_plan import _turns_blocker, _turns_unknown
     pid, start = rec["pid"], rec.get("start_time")
     turns = host.running_turns(pid, start)
-    now = SimpleNamespace(running_turns=turns, turns_unknown=_turns_unknown(host, pid, start) if turns is None else "",
-                          blockers=[], forceable=[], takes_over=[])
+    now = BackendPlan(home=host.home, running_turns=turns,
+                      turns_unknown=_turns_unknown(host, pid, start) if turns is None else "")
     _turns_blocker(now, False)
     return now.blockers[0] if now.blockers else None
 
@@ -1674,11 +1674,12 @@ def _owner_blockers(host, plan: BackendPlan, *, force_interrupt: bool = False) -
         _forceable(plan, "The old backend's running turns cannot be read, so this command cannot prove no reply is "
                          "being written in it. Confirm it is idle, then re-run with --force-interrupt. Nothing changed.",
                    "Cuts off any reply being written on the old backend (its chat activity cannot be read).", False)
+    moved: Any = item  # the plan's own backend, read inside the comprehension below
     others = [i for i in host.backends()
               if i.supervisor not in _NEVER_TOUCHED and _for_this_home(i, host)
               # a launchd job is listed only while it is loaded: idle or not, launchd may start it
               and (i.running or (i.state or "") in _BOOT_STATES or i.supervisor == "launchd")
-              and not (i.pid == item.pid and i.unit == item.unit and i.supervisor == item.supervisor)]
+              and not (i.pid == moved.pid and i.unit == moved.unit and i.supervisor == moved.supervisor)]
     for other in others:
         what = f"{other.supervisor} {other.unit or ''}".strip() + (f" (pid {other.pid})" if other.pid else "")
         plan.blockers.append(f"Another old backend also serves this home: {what}. Moving one would leave it "

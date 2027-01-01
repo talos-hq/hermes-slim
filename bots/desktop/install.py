@@ -21,6 +21,7 @@ import shutil
 import signal
 import subprocess
 import threading
+from typing import TextIO
 from pathlib import Path
 import time
 from typing import Callable, Optional
@@ -34,7 +35,7 @@ _install_lock = threading.Lock()
 # Installs are host-global but the gateway (Install card) and the CLI (`screen install`) are separate
 # processes, so the slot is a non-blocking flock on a file in the profile's state dir, held for the life
 # of the install.
-_slot_files: dict[str, object] = {}
+_slot_files: dict[str, TextIO] = {}
 
 
 NO_SUDO = -2  # install_packages: unprivileged host without sudo; the on_line stream carried the command to run as root

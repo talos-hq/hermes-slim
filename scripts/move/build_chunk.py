@@ -195,6 +195,7 @@ def update_moves_table(root: Path) -> str:
     source = table_file.read_text(encoding="utf-8-sig")
     node = next(n for n in ast.parse(source).body
                 if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", None) == "MOVES")
+    assert node.value is not None  # MOVES is always assigned a literal
     old = ast.literal_eval(node.value)
     new = module_renames(root, "HEAD")
     table = {key: current_name(value, new) or value for key, value in old.items()} | new
@@ -313,6 +314,7 @@ def report(root: Path, name: str, a: str, b: str, log_dir: Path, codemod_out: st
 
 
 def main(argv: list[str] | None = None) -> int:
+    assert __doc__ is not None  # the module docstring is the parser description
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("name", metavar="NN-name")
     parser.add_argument("roots", nargs="*", metavar="ROOT", help="paths at the repository root: a folder or a module file")

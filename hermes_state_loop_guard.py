@@ -18,6 +18,7 @@ import os
 import sys
 import threading
 import traceback
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ CONFIG_KEY = 'gateway.sessiondb_loop_guard'
 _MODES = ('warn', 'raise', 'record')
 _RECORD_MAX = 2000
 
-_state = {'mode': None}
+_state: dict[str, str | None] = {'mode': None}
 _records: list = []
 _warned: set = set()
 _lock = threading.Lock()
@@ -100,9 +101,12 @@ def install(mode):
         def _execute_write(self, *args, **kwargs):
             _check('write')
             return write(self, *args, **kwargs)
-        _read_ctx.__wrapped__, _execute_write.__wrapped__ = read, write
+        wrapped_read: Any = _read_ctx
+        wrapped_write: Any = _execute_write
+        wrapped_read.__wrapped__, wrapped_write.__wrapped__ = read, write
         StoreHolder._read_ctx, StoreHolder._execute_write = _read_ctx, _execute_write
-        StoreHolder._loop_guard_installed = True
+        holder: Any = StoreHolder
+        holder._loop_guard_installed = True
     _state['mode'] = mode
     return mode
 
@@ -110,10 +114,11 @@ def install(mode):
 def uninstall():
     """Restore the unwrapped methods (tests)."""
     from persistence.sqlite._holder import StoreHolder
+    holder: Any = StoreHolder
     if getattr(StoreHolder, '_loop_guard_installed', False):
-        StoreHolder._read_ctx = StoreHolder._read_ctx.__wrapped__
-        StoreHolder._execute_write = StoreHolder._execute_write.__wrapped__
-        StoreHolder._loop_guard_installed = False
+        holder._read_ctx = holder._read_ctx.__wrapped__
+        holder._execute_write = holder._execute_write.__wrapped__
+        holder._loop_guard_installed = False
     _state['mode'] = None
     clear()
 

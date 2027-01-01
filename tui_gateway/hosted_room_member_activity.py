@@ -73,8 +73,8 @@ def record_task_progress(room_id: str, task_id: str, execution_generation: int, 
     progress_at, tool = info.get("progress_at"), info.get("tool")
     reported = _generation(info.get("execution_generation"))
     matches = str(info.get("task_id") or "") == task_id and reported in (None, execution_generation)
-    update = {"active": matches and reported == execution_generation and info.get("active") is True}
-    if matches and type(progress_at) in (int, float) and math.isfinite(progress_at):
+    update: dict[str, Any] = {"active": matches and reported == execution_generation and info.get("active") is True}
+    if matches and (type(progress_at) is int or type(progress_at) is float) and math.isfinite(progress_at):
         update.update(tool=tool[:128] if isinstance(tool, str) and tool else None, progress_at=float(progress_at))
     with _progress_lock:
         _store((room_id, task_id), int(execution_generation), update)

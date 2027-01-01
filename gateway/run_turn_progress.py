@@ -101,7 +101,7 @@ def _tool_lifecycle_payload(call_id, tool_name, args) -> dict:
     name = str(tool_name or "tool")
     args = args if isinstance(args, dict) else {}
     from gateway.session_tool_events import bounded_args
-    payload = {"tool_id": str(call_id or ""), "name": name, "context": build_tool_preview(name, args, max_len=80) or "",
+    payload: dict[str, Any] = {"tool_id": str(call_id or ""), "name": name, "context": build_tool_preview(name, args, max_len=80) or "",
                "tool_call_id": str(call_id or ""), "tool_name": name, "args": bounded_args(args)}
     if labels := [label.as_payload() for label in tool_labels_for_call(name, args)]:
         payload["labels"] = labels
@@ -156,6 +156,13 @@ def publish_worker_tool_event(authority, session_id, generation, frame) -> bool:
 
 class GatewayTurnProgressMixin:
     # ── shared thread→loop plumbing ─────────────────────────────────────────────────────────
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _approval_owner = TurnRunner._approval_owner
+        _ctx = TurnRunner._ctx
+        _publish_api_tool = TurnRunner._publish_api_tool
+        _publish_execution = TurnRunner._publish_execution
+        _runner = TurnRunner._runner
 
     def _schedule(self, coro, log_message: str, loop=None):
         """Hop a coroutine from the agent's sync worker thread onto the gateway loop."""
@@ -389,13 +396,13 @@ class GatewayTurnProgressMixin:
         native = sc is not None and getattr(sc, "accepts_tool_progress", False)
         if msg == ctx.last_progress_msg[0]:
             ctx.repeat_count[0] += 1
-            if native:
+            if native and sc is not None:  # native is only True for a real consumer
                 sc.on_tool_progress(_append_progress_repeat_count(msg, ctx.repeat_count[0] + 1))
             else:
                 ctx.progress_queue.put(("__dedup__", msg, ctx.repeat_count[0]))
             return
         ctx.last_progress_msg[0], ctx.repeat_count[0] = msg, 0
-        if native:
+        if native and sc is not None:  # native is only True for a real consumer
             sc.on_tool_progress(msg)
         else:
             ctx.progress_queue.put(msg)
@@ -1009,8 +1016,9 @@ class GatewayTurnProgressMixin:
         if adapter is None or not hasattr(adapter, "play_ack_in_voice"):
             return
         try:
+            voice_adapter: Any = adapter  # play_ack_in_voice is a voice-platform method, not on the base class
             self._schedule(
-                adapter.play_ack_in_voice(ctx._voice_ack_guild[0]), "voice ack scheduling error", loop=ctx._voice_ack_loop,
+                voice_adapter.play_ack_in_voice(ctx._voice_ack_guild[0]), "voice ack scheduling error", loop=ctx._voice_ack_loop,
             )
         except Exception as err:
             logger.debug("voice ack schedule failed: %s", err)
@@ -1158,7 +1166,8 @@ class GatewayTurnProgressMixin:
             session_id = getattr(agent, "session_id", None)
             if local_viewer_turn(self):
                 # Main's CLI repainted its status-bar title when the auto-title landed.
-                authority, canonical_id, _generation = self._approval_owner
+                approval_owner: Any = self._approval_owner
+                authority, canonical_id, _generation = approval_owner
 
                 async def publish():
                     from gateway.session_contract import SessionRef

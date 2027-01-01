@@ -10,6 +10,7 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 repo = Path(sys.argv[1]).resolve()
 home = Path(tempfile.mkdtemp(prefix="idle-controls-"))
@@ -34,7 +35,14 @@ store = SessionStore(home / "sessions", config)
 entry = store.get_or_create_session(source)
 messages = [{"role": "user", "content": "persist across soft release"}]
 store.append_to_transcript(entry.session_id, messages[0])
-results = {"legacy_yaml_env_ignored": True, "cache": []}
+results: dict[str, Any] = {"legacy_yaml_env_ignored": True, "cache": []}
+
+
+def _persistence():
+    # The scoped handle is Optional in the type; every call site below dereferenced it anyway.
+    handle = store._scoped_persistence()
+    assert handle is not None
+    return handle
 
 for strategy in ("ttl", "lru", "pressure"):
     runner = object.__new__(GatewayRunner)
@@ -73,26 +81,28 @@ for strategy in ("ttl", "lru", "pressure"):
     resumed = store.get_or_create_session(source)
     assert resumed.session_id == entry.session_id
     assert store.load_transcript(resumed.session_id)[0]["content"] == messages[0]["content"]
-    assert store._scoped_persistence().sessions.get(resumed.session_id).end_reason is None
+    assert _persistence().sessions.get(resumed.session_id).end_reason is None
     results["cache"].append({"strategy": strategy, "order": trace, "same_transcript": True, "active_preserved": True})
 
-store._scoped_persistence().sessions.end(entry.session_id, "ws_orphan_reap")
+_persistence().sessions.end(entry.session_id, "ws_orphan_reap")
 recovered = store.get_or_create_session(source)
 assert recovered.session_id == entry.session_id
-assert store._scoped_persistence().sessions.get(entry.session_id).end_reason is None
+assert _persistence().sessions.get(entry.session_id).end_reason is None
 results["ws_orphan_end_reopens_same_transcript"] = True
 
 store.suspend_session(entry.session_key)
 suspended = store.get_or_create_session(source)
 assert suspended.session_id != entry.session_id
-assert store._scoped_persistence().sessions.get(entry.session_id).end_reason == "suspended"
+assert _persistence().sessions.get(entry.session_id).end_reason == "suspended"
 results["explicit_suspension_rotates"] = True
 store.append_to_transcript(suspended.session_id, messages[0])
 # Historical finalization wrote both the flag and durable reset boundary.
-raw_holder(store._scoped_persistence())._execute_write(lambda conn: conn.execute(
+raw_holder(_persistence())._execute_write(lambda conn: conn.execute(
     "UPDATE sessions SET expiry_finalized = 1 WHERE id = ?", (suspended.session_id,)))
-store._scoped_persistence().sessions.promote_to_reset(suspended.session_id)
-store._routing_persistence.routing.replace_routing_entries({}, routing_scope=store._routing_scope())
+_persistence().sessions.promote_to_reset(suspended.session_id)
+routing_handle = store._routing_persistence
+assert routing_handle is not None
+routing_handle.routing.replace_routing_entries({}, routing_scope=store._routing_scope())
 store._entries.clear()
 fenced = store.get_or_create_session(source)
 assert fenced.session_id != suspended.session_id

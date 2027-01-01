@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Any, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 from agent.delegation_provider import DelegationProvider, DelegationRouteError
 from agent.provider_registry import ProviderRegistry, is_available_safe, lower_key
@@ -28,6 +28,11 @@ _registry: ProviderRegistry[DelegationProvider] = ProviderRegistry(
     label="Delegation", provider_cls=DelegationProvider, logger=logger, normalize=lower_key,
 )
 _registry.export(globals())
+if TYPE_CHECKING:  # export() above binds these at runtime
+    _providers, _scoped_providers, _lock = _registry._providers, _registry._scoped_providers, _registry._lock
+    register_provider, list_providers, get_provider = _registry.register, _registry.list_providers, _registry.get_provider
+    snapshot_registration, restore_registration = _registry.snapshot_registration, _registry.restore_registration
+    registry_generation, _reset_for_tests = _registry.registry_generation, _registry.reset_for_tests
 
 _BUNDLED_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 
@@ -71,10 +76,11 @@ def _load_bundled(name: str) -> Optional[DelegationProvider]:
     plugin_dir = get_bundled_plugins_dir() / "delegation" / name
     if not (plugin_dir / "plugin.yaml").is_file():
         return None
-    package = f"{plugin_loader.__package__}.delegation"
+    root_pkg: Any = plugin_loader.__package__
+    package = f"{root_pkg}.delegation"
     try:
         module = plugin_loader.load_plugin_module(
-            f"{package}.{name.replace('-', '_')}", plugin_dir, parents=(plugin_loader.__package__, package),
+            f"{package}.{name.replace('-', '_')}", plugin_dir, parents=(root_pkg, package),
             logger=logger)
     except Exception as exc:  # health: allow BLE001 -- a broken strategy fails closed with its reason, never the tool
         logger.warning("Bundled delegation strategy '%s' failed to import: %s", name, exc)

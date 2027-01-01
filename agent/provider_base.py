@@ -30,7 +30,7 @@ class ProviderBase(abc.ABC):
         """Human-readable label shown in ``hermes tools``. Defaults to ``name``."""
         return self.name
 
-    def get_setup_schema(self) -> dict[str, Any]:
+    def get_setup_schema(self) -> Optional[dict[str, Any]]:
         """Provider row for the ``hermes tools`` picker.
 
         Shape: ``{"name", "badge", "tag", "env_vars": [{"key", "prompt", "url"}, ...]}``

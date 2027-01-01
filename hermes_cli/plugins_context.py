@@ -120,7 +120,7 @@ class PluginContext(PluginCapabilityCtxMixin, PluginIdleTaskCtxMixin):
         return ValueError(f"Plugin '{self.manifest.name}' tried to register {what}.")
 
     def _track(
-        self, kind: str, key: str, release: Callable[[], None], *, persistent: bool = False,
+        self, kind: str, key: str, release: Callable[[], object], *, persistent: bool = False,
     ) -> PluginRegistration:
         """Record host-owned cleanup for a registration (``persistent``: see ``_track_registration``)."""
         return self._manager._track_registration(self.manifest, kind, key, release, persistent=persistent)

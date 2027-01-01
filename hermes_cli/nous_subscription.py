@@ -291,7 +291,8 @@ def managed_image_partner(config: dict[str, object]) -> Optional[str]:
     from tools.image_generation_managed import FAL, KREA, PORTAL, managed_route
 
     section = _section(config, "image_gen")
-    return {FAL: "FAL", KREA: "Krea", PORTAL: "Nous Portal"}.get(
+    labels: dict[str | None, str] = {FAL: "FAL", KREA: "Krea", PORTAL: "Nous Portal"}
+    return labels.get(
         managed_route(section.get("provider"), section.get("model")))
 
 
@@ -418,7 +419,7 @@ def get_nous_subscription_features(config: Optional[dict[str, object]] = None, *
     # Coarse "entitled to any managed tool" gate: paid access OR a live free tool pool. Per-backend
     # availability is then narrowed by coverage (the pool funds image but not video, etc.).
     nous_auth_present = bool(account_info and account_info.logged_in)
-    managed_tools_flag = nous_auth_present and account_info.tool_gateway_entitled
+    managed_tools_flag = account_info is not None and nous_auth_present and account_info.tool_gateway_entitled
     enabled = {key: _toolset_enabled(config, key) for key in ("web", "image_gen", "video_gen", "tts", "browser", "terminal")}
     # Stored selections (strict model): "nous" = managed gateway; vendor name = that vendor direct;
     # None = never configured (autodetect). Lockstep with tool_backend_helpers.read_selection: a
@@ -433,7 +434,7 @@ def get_nous_subscription_features(config: Optional[dict[str, object]] = None, *
     # Features without a config selection field (modal) have no pin and read as unselected.
     managed = {
         key: (
-            managed_tools_flag and is_managed_tool_gateway_ready(spec.gateway)
+            account_info is not None and managed_tools_flag and is_managed_tool_gateway_ready(spec.gateway)
             and account_info.tool_gateway_entitled_for(spec.coverage)
             and (selected.get(key) is None or use_gateway.get(key, False))
         )

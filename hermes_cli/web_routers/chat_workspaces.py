@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 
@@ -41,7 +41,8 @@ def resolve_chat_cwd(raw: Optional[str]) -> Optional[str]:
 def _collect_workspaces(profile: Optional[str], scan: bool) -> dict:
     # The dashboard hosts the in-process gateway (``web_server`` imports ``tui_gateway.server``
     # at startup), so the sidebar's repo-discovery helpers are already bound there.
-    import tui_gateway.server as gateway
+    import tui_gateway.server as server_mod
+    gateway: Any = server_mod  # its repo-discovery helpers are bound into the module at runtime
     from hermes_cli import projects_db as pdb
 
     # Browsing never bootstraps the owner's session store: a profile whose gateway has not

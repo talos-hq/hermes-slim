@@ -35,7 +35,7 @@ _repeat_counts: dict[tuple[str, str], int] = {}
 _repeat_lock = threading.Lock()
 
 
-def _cfg_vision(key: str, default=None):
+def _cfg_vision(key: str, default: Any = None) -> Any:
     """``vision.<key>`` from config.yaml; ``default`` when config is unavailable."""
     try:
         from hermes_cli.config import cfg_get, load_config

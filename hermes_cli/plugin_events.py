@@ -93,7 +93,7 @@ def broadcast_plugin_event(plugin_id: str, event: str, payload: Optional[dict[st
     _broadcast_global_event(name, dict(payload or {}))
 
 
-def emit_plugin_session_event(plugin_id: str, session_id: str, event: str,
+def emit_plugin_session_event(plugin_id: str, session_id: str | None, event: str,
                               payload: Optional[dict[str, Any]] = None) -> bool:
     """Emit ``plugin.<plugin_id>.<event>`` to the viewers of ``session_id`` only, on that session's
     event stream (so a viewer that reconnects replays it). True when a live viewer took it; False when

@@ -6,6 +6,7 @@ from the command line / environment, never hard-coded. Usage: see the argument p
 """
 import os, sys, tempfile, pathlib, json, time, threading, socket, subprocess
 from types import SimpleNamespace as NS
+from typing import Any
 root = pathlib.Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root)); os.chdir(root)
 for k in list(os.environ):
@@ -19,7 +20,8 @@ pathlib.Path(home.name, 'config.yaml').write_text('timeouts:\n  tools:\n    sequ
 def no_connect(*args, **kwargs):
     raise RuntimeError('OFFLINE PROBE: network forbidden')
 socket.socket.connect = no_connect
-socket.create_connection = no_connect
+sock_patch: Any = socket
+sock_patch.create_connection = no_connect
 import agent.tool_executor as te
 import agent.turn_usage as tu
 import agent.subagents.results as dr
@@ -27,9 +29,9 @@ import agent.usage_pricing as up
 import agent.codex_runtime as cr
 from run_agent import AIAgent
 for mod in (te, tu, dr, up, cr):
-    assert pathlib.Path(mod.__file__).is_relative_to(root), mod.__file__
+    assert mod.__file__ is not None and pathlib.Path(mod.__file__).is_relative_to(root), mod.__file__
 print(json.dumps({'sha': subprocess.check_output(['git','rev-parse','HEAD'],text=True, encoding='utf-8', errors='replace').strip(), 'modules': {m.__name__:m.__file__ for m in (te,tu,dr,up,cr)}, 'home':home.name}), flush=True)
-a = AIAgent(api_key='offline-fixture', base_url='http://127.0.0.1:9/v1', provider='openai-compat', model='offline-test', enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
+a: Any = AIAgent(api_key='offline-fixture', base_url='http://127.0.0.1:9/v1', provider='openai-compat', model='offline-test', enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
 a._delegate_depth = 1; a._delegate_role = 'orchestrator'
 assert te._resolve_sequential_tool_timeout() == 0.3
 rows=[]
@@ -65,8 +67,10 @@ release.set();t.join()
 print(json.dumps({'interrupt':{'elapsed':round(elapsed,4),'result_type':type(r.result).__name__,'result':str(r.result)}}),flush=True)
 # Feed provider-shaped data to the production writer, not fabricated _last_turn_usage.
 # Price lookup is unrelated and potentially networked; only pricing is stubbed.
-tu.estimate_usage_cost=lambda *args,**kwargs: NS(amount_usd=None,status='unknown',source='offline')
-up.estimate_usage_cost=tu.estimate_usage_cost
+tu_patch: Any = tu
+up_patch: Any = up
+tu_patch.estimate_usage_cost=lambda *args,**kwargs: NS(amount_usd=None,status='unknown',source='offline')
+up_patch.estimate_usage_cost=tu.estimate_usage_cost
 class Compressor:
     context_length=200000
     max_tokens=8000
@@ -124,7 +128,7 @@ print(json.dumps({'near_full_budget':dr._parent_summary_char_budget(b,1),'near_f
 # A successful provider response without usage keeps no current usage after turn reset.
 b._last_turn_usage=None
 record_outcome=tu.record_response_usage(b,NS(usage=None),messages=[],api_call_count=1,api_duration=0,compression_attempts=0,max_compression_attempts=3)
-missing=[{'task_index':0,'summary':'X'*20000}]
+missing: list[dict[str, Any]]=[{'task_index':0,'summary':'X'*20000}]
 dr._apply_summary_budget(missing,b)
 print(json.dumps({'missing_usage_next_turn':{'session_prompt':b.session_prompt_tokens,'compressor_prompt':b.context_compressor.last_prompt_tokens,'last_turn_usage':b._last_turn_usage,'budget':dr._parent_summary_char_budget(b,1),'summary_length':len(missing[0]['summary']),'truncated':missing[0].get('summary_truncated',False)}}),flush=True)
 # Full sequential executor -> resolver -> real middleware -> result commit.

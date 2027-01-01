@@ -6,6 +6,7 @@ import mimetypes
 import os
 import re
 import stat
+import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from dataclasses import dataclass

@@ -63,6 +63,7 @@ class Gateway:
         self.ready()
 
     def _read(self):
+        assert self.proc.stdout is not None  # spawned with stdout=PIPE
         line = self.proc.stdout.readline()
         if not line:
             raise RuntimeError(f"[{self.name}] gateway closed its pipe")
@@ -86,6 +87,7 @@ class Gateway:
     def call(self, method: str, params: dict, timeout: float = 180.0) -> dict:
         rid = str(self._next)
         self._next += 1
+        assert self.proc.stdin is not None  # spawned with stdin=PIPE
         self.proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}) + "\n")
         self.proc.stdin.flush()
         deadline = time.time() + timeout
@@ -97,6 +99,7 @@ class Gateway:
 
     def close(self):
         try:
+            assert self.proc.stdin is not None
             self.proc.stdin.close()
         except Exception:
             pass

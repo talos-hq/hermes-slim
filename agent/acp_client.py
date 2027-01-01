@@ -453,6 +453,7 @@ class ACPClient:
                      reasoning_parts: list[str] | None = None) -> Any:
             request_id = next(request_ids)
             try:
+                assert proc.stdin is not None  # None raised AttributeError here; OSError does not catch that either
                 proc.stdin.write(json.dumps({"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}) + "\n")
                 proc.stdin.flush()
             except OSError as exc:  # the CLI stopped reading: EPIPE, or EINVAL on a Windows pipe

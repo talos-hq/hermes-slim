@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """TUI session_registry seam; functions bind to the server namespace at registration."""
 
 from __future__ import annotations
@@ -5,6 +6,96 @@ from __future__ import annotations
 import re
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from agent.replay_cleanup import canonicalize_replay_history
+    from hermes_cli.config_backend import ConfigBackendUnavailable
+    from pathlib import Path
+    from session_rules.session_ids import new_session_id
+    from tui_gateway import git_probe
+    from tui_gateway.transport import Transport
+    from tui_gateway.transport import current_transport
+    from tui_gateway.user_messages import AGENT_BUILD_ABANDONED
+    from tui_gateway.user_messages import AGENT_STILL_STARTING
+    from tui_gateway.user_messages import agent_init_failed_message
+    from tui_gateway.user_messages import resume_failed_message
+    import contextlib
+    import threading
+    import time
+    from .agent_callbacks import _child_run_active, _wire_callbacks
+    from .agent_factory import (
+        _config_model_target,
+        _load_memory_notifications,
+        _load_show_reasoning,
+        _load_tool_progress_mode,
+        _make_agent,
+        _overrides_have_routable_provider,
+        _resolve_model,
+        _resolve_session_source,
+    )
+    from .model_switch import (
+        _lazy_info_route,
+        _profile_runtime_scope_tokens,
+        _release_profile_runtime_scope_tokens,
+        _session_default_route,
+        _session_profile_runtime_scope,
+    )
+    from .server import (
+        DESKTOP_BACKEND_CONTRACT,
+        _clear_session_context,
+        _current_rpc_method,
+        _detached_ws_transport,
+        _emit,
+        _emit_approval_request,
+        _err,
+        _hydrate_session_cwd,
+        _load_cfg,
+        _open_profile_session_db,
+        _open_requests,
+        _pending_approval_request_payload,
+        _pending_connection_request_payload,
+        _probe_config_health,
+        _profile_home,
+        _project_info_for_cwd,
+        _response_profile_name,
+        _schedule_mcp_late_refresh,
+        _session_info,
+        _session_resume_lock,
+        _sessions,
+        _sessions_lock,
+        _set_session_context,
+        _stdio_transport,
+        _transfer_db_to_agent,
+        _turn_started_at,
+    )
+    from .session_auto_continue import (
+        _inflight_snapshot,
+        _maybe_schedule_auto_continue,
+        _queued_prompt_snapshot,
+    )
+    from .session_history import _coerce_message_text, _content_display_text, _history_to_messages
+    from .session_lifecycle import (
+        _cancel_ws_orphan_reap,
+        _notify_session_boundary,
+        _pop_session_by_id,
+        _rebind_live_transport,
+        _teardown_popped_session,
+    )
+    from .session_notifications import _start_notification_poller
+    from .session_transports import _transport_auth_user_id
+    from .session_workdir import (
+        _completion_cwd,
+        _context_cwd_is_launch_artifact,
+        _register_session_cwd,
+        _session_cwd,
+        _session_db,
+        _session_source,
+    )
+    from .store_handles import _persistence_beside, _persistence_for, _release_persistence
+    from .tool_progress import _attach_todo_state, _session_todo_state, _todo_state_from_history
+    from logging import Logger
+    logger: Logger
 
 def _wait_agent(session: dict, rid: str, timeout: float = 30.0) -> dict | None:
     ready = session.get("agent_ready")
@@ -319,7 +410,7 @@ def _start_agent_build(sid: str, session: dict) -> None:
     build_thread.start()
 
 
-def _sess_nowait(params, rid):
+def _sess_nowait(params, rid) -> tuple[Any, dict | None]:  # (session, None) or (None, error reply)
     sid = params.get("session_id") or ""
     s = _sessions.get(sid)
     if s:
@@ -338,9 +429,12 @@ def _sess_nowait(params, rid):
     return (None, _err(rid, 4001, "session not found"))
 
 
-def _sess(params, rid):
+def _sess(params, rid) -> tuple[Any, dict | None]:
     s, err = _sess_building(params, rid)
-    return (None, err) if err else (s, _wait_agent(s, rid))
+    if err:
+        return None, err
+    session: Any = s  # err is None, so the build produced s
+    return s, _wait_agent(session, rid)
 
 
 def _sess_building(params, rid):
@@ -349,12 +443,13 @@ def _sess_building(params, rid):
     reader thread, where waiting on a cold build stalled every RPC behind it ("text is instant, images hang")."""
     s, err = _sess_nowait(params, rid)
     if not err:
-        _start_agent_build(params.get("session_id") or "", s)
+        session: Any = s  # err is None, so s is set
+        _start_agent_build(params.get("session_id") or "", session)
     return (None, err) if err else (s, None)
 
 def _init_session(
     sid: str, key: str, agent, history: list, cols: int = 80, cwd: str | None = None,
-    session_db=None, source: str | None = None, profile_home: str | None = None,
+    session_db=None, source: str | None = None, profile_home: str | Path | None = None,
     explicit_cwd: bool = False):
     now = time.time()
     with _sessions_lock:
@@ -632,9 +727,10 @@ def _schedule_resume_hydration(sid: str, stored_id: str, db, *, close_db: bool =
             if _sessions.get(sid) is not session:
                 return
             message = resume_failed_message(exc)
-            session.update(resume_hydrating=False, resume_history_error=message, agent_error=message, agent_error_surface=None)
-            session["resume_history_ready"].set()
-            session["agent_ready"].set()
+            live: Any = session  # a missing session returned above
+            live.update(resume_hydrating=False, resume_history_error=message, agent_error=message, agent_error_surface=None)
+            live["resume_history_ready"].set()
+            live["agent_ready"].set()
             _emit("session.resume_progress", sid, {"message": message, "phase": "history", "status": "failed"})
             _emit("error", sid, {"message": message})
             with _sessions_lock:

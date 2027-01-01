@@ -273,7 +273,7 @@ def recovery_closure_dir(root: Path, pre: str) -> Path:
     return _git_dir(root) / RECOVERY_CLOSURE_DIR / pre
 
 
-def is_object_id(value: str) -> bool:
+def is_object_id(value: str | None) -> bool:
     return bool(re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value or ""))
 
 
@@ -403,7 +403,7 @@ def _modes_git_wrote(git, root: Path, entries: dict, links: set[str]) -> set[str
     written = set()
     for path, modes in wanted.items():
         if path in links:
-            shown = {"120000"}
+            shown: set[str] = {"120000"}
         elif not (root / path).is_file():
             shown = set()  # missing: the caller judges it by absence
         else:
@@ -743,8 +743,9 @@ def _held_open_proc(path: Path, root: Path | None, any_git: bool) -> _Holder | b
             continue
         try:
             cwd = os.readlink(pid_dir / "cwd").removesuffix(" (deleted)")
-            env = dict(entry.decode("utf-8", "replace").partition("=")[::2]
-                       for entry in (pid_dir / "environ").read_bytes().split(b"\0") if entry)
+            env = {key: value for key, _sep, value in (
+                entry.decode("utf-8", "replace").partition("=")
+                for entry in (pid_dir / "environ").read_bytes().split(b"\0") if entry)}
         except OSError:
             if _exited(pid_dir):
                 continue  # exited since its argv was read: no cwd/environ left, and it holds nothing
@@ -1166,7 +1167,9 @@ def _retire_unattributable(git, git_dir: Path, root: Path, marker: Path, pre: st
 
 def _restore_holding_claim(root: Path, marker: Path, *, after_failure: bool = False) -> bool:
     git_dir = marker.parent
-    fields = dict(line.partition("=")[::2] for line in marker.read_text(encoding="utf-8-sig").splitlines())
+    fields: dict[str, str] = {
+        key: value for key, _sep, value in
+        (line.partition("=") for line in marker.read_text(encoding="utf-8-sig").splitlines())}
     if _claim_owner_alive(fields, marker):
         return False
     pre, target = fields.get("pre", "").strip(), fields.get("target", "").strip()

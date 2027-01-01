@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Tuple
 
 from plugins import plugin_loader as _loader
+
+if TYPE_CHECKING:
+    from agent.context_engine import ContextEngine
 
 logger = logging.getLogger(__name__)
 
@@ -92,6 +95,7 @@ def _load_engine_from_dir(engine_dir: Path) -> Optional[ContextEngine]:
     if host is not None:
         return host.load_instance(engine_dir, module_name=module_name, capture="register_context_engine",
                                   base_ref="agent.context_engine:ContextEngine")
+    assert __package__ is not None
     mod = _loader.load_plugin_module(
         module_name, engine_dir, parents=(__package__.rpartition(".")[0], __package__), logger=logger,
         synthetic_namespace=None if is_bundled else _USER_NAMESPACE)

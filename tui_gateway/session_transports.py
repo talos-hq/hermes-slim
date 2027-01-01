@@ -1,8 +1,24 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Additive transport membership for shared live sessions."""
 from __future__ import annotations
 
 import threading
 from tui_gateway.method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import FanoutTransport
+    from tui_gateway.transport import StdioTransport
+    from .server import (
+        _DropTransport,
+        _detached_ws_transport,
+        _sessions,
+        _sessions_lock,
+        _stdio_transport,
+    )
+    from .session_reaper import _transport_is_dead
+    from logging import Logger
+    logger: Logger
 
 # Leaf lock: callers may hold sessions/history locks, never acquire them here.
 _session_transport_lock = threading.RLock()
@@ -117,7 +133,7 @@ def _attach_session_transport(session: dict | None, transport) -> bool:
             existing.attach(transport)
             return existing.contains(transport)
         _warn_foreign_login(session, transport)
-        if _transport_is_live_peer(existing):
+        if existing is not None and _transport_is_live_peer(existing):
             session["transport"] = FanoutTransport(existing, transport)
         else:
             session["transport"] = transport

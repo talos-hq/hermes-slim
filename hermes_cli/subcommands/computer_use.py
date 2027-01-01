@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
+from typing import Any
 
 from hermes_cli.subcommands._shared import add_json_flag
 
@@ -190,7 +192,7 @@ def build_computer_use_parser(subparsers) -> None:
     add_json_flag(computer_use_perms_status, "Emit the normalized permission payload as JSON.")
     computer_use_perms_sub.add_parser(
         "grant", help="Request the grants (opens the dialog attributed to ComputerUse)")
-    _perms_actions = {"grant": _cu_perms_grant, "status": _cu_perms_status}
+    _perms_actions: dict[str | None, Callable[[Any], Any]] = {"grant": _cu_perms_grant, "status": _cu_perms_status}
 
     from hermes_cli.subcommands.computer_use_screen import build_screen_parser
     build_screen_parser(computer_use_sub, add_json_flag)
@@ -204,7 +206,8 @@ def build_computer_use_parser(subparsers) -> None:
             return handler(args)
         computer_use_perms.print_help()
 
-    _actions = {"install": _cu_install, "status": _cu_status, "doctor": _cu_doctor,
+    _actions: dict[str | None, Callable[[Any], Any]] = {
+        "install": _cu_install, "status": _cu_status, "doctor": _cu_doctor,
                 "permissions": _cu_permissions, "screen": _cu_screen}
 
     def cmd_computer_use(args):

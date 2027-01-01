@@ -20,7 +20,7 @@ import sys
 import time as _time_mod
 
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 from hermes_cli.desktop_console import desktop_console_output, desktop_launch_notice
 from hermes_platform.host import facts
 
@@ -361,7 +361,8 @@ _MACHINE_ATTRIBUTE_USER_ENABLED = 0x00000001
 
 def _kernel32():
     import ctypes
-    return ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes  # WinDLL exists only on Windows; only reached on the win32 path
+    return win_ctypes.WinDLL("kernel32", use_last_error=True)
 
 
 def _windows_user_runnable_pe_machines() -> Optional[set]:
@@ -872,7 +873,7 @@ def _desktop_macos_relaunchable_fixup(
             replaces = desktop_dir / "release" / exe.relative_to(release_dir)
         except ValueError:
             replaces = None
-        if not str(replaces).endswith(".app") or not replaces.is_dir():
+        if replaces is None or not str(replaces).endswith(".app") or not replaces.is_dir():
             replaces = None
     try:
         if _desktop_macos_local_codesign(app, desktop_dir=desktop_dir, identity=identity):
@@ -1467,9 +1468,11 @@ def _diagnose_esbuild_ignore_scripts(output: Optional[str]) -> None:
     print("    root so the next build reinstalls every workspace.")
 
 
-def build_prepared_desktop(desktop_dir: Path, *, source_mode: bool, pnpm: str, env: dict,
+def build_prepared_desktop(desktop_dir: Path, *, source_mode: bool, pnpm: str | None, env: dict,
                            icons: Path | None = None) -> Optional[Path]:
     """Build prepared desktop sources, then publish the verified staged app."""
+    if pnpm is None:
+        raise RuntimeError("pnpm was not found in the build environment's PATH; the desktop app cannot be built")
     from hermes_cli.source_build import run_in_custody  # pnpm writes the checkout: update custody
 
     if not source_mode and sys.platform == "win32" and (ancestor := _desktop_ancestor_in(desktop_dir)):
@@ -1782,6 +1785,7 @@ def cmd_gui(args: argparse.Namespace):
         force_build or _desktop_build_needed(desktop_dir, PROJECT_ROOT, source_mode=source_mode)
     )
     pnpm = None
+    build_env: Any = None  # bound below under the same needs_build flag that guards its use
     try:
         if needs_build:
             build_env = source_build_env(env, explicit=force_build or getattr(args, "build_only", False))

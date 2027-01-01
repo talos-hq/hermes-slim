@@ -522,8 +522,8 @@ def _install_plugin_core(
     # directory was manually removed. Moving a pin requires an explicit --ref.
     if requested_revision is None:
         pins = [e for e in old_metadata.values() if e.get("source") == source and e.get("pinned") is True]
-        if len(pins) == 1 and isinstance(pins[0].get("revision"), str):
-            requested_revision = _pc()._normalize_exact_revision(pins[0]["revision"])
+        if len(pins) == 1 and isinstance(pin_revision := pins[0].get("revision"), str):
+            requested_revision = _pc()._normalize_exact_revision(pin_revision)
 
     with tempfile.TemporaryDirectory(prefix=".install-", dir=plugins_dir) as tmp, ExitStack() as owner:
         tmp_clone = Path(tmp) / "plugin"
@@ -632,6 +632,7 @@ def _install_plugin_core(
         from hermes_cli.plugins_transaction import publish_plugin
 
         if tracked_edits:
+            assert isinstance(prior, dict)  # tracked_edits is only filled when prior is a dict
             from hermes_cli.plugins_cmd_catalog import _stash_local_files
             # Outside the plugins dir: the discovery scanners recurse into every subdirectory there.
             backup = plugins_dir.parent / "plugins-backup" / f"{target.name}-{str(prior.get('revision') or 'old')[:8]}"
@@ -872,7 +873,7 @@ def cmd_install(
     console.print()
 
 
-def _select_memory_provider(name: str, console, *, select: bool) -> None:
+def _select_memory_provider(name: str, console, *, select: bool | None) -> None:
     """Make *name* the live memory provider (deps prepared through PM first, as ``hermes memory setup``
     does), or say how to; ``plugins enable`` cannot activate one (#119909)."""
     if not select:
@@ -1010,6 +1011,7 @@ def _enable_placed(installed_name: str, deps, step: Callable[[InstallPhase], Non
 
     if deps:
         step(InstallPhase.python_packages)
+    enabled = False  # always replaced by the loop below: every attempt that does not raise sets it, then breaks
     try:
         # _set_plugin_enabled serializes per home itself (parallel install-card rows). It re-reads the
         # selection each attempt, so an enable another writer's selection change beat (a second

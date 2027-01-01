@@ -769,7 +769,7 @@ def attach_self_to_kill_on_close_job() -> bool:
     that must die with this process is owned through :func:`spawn_owned`.
     """
     global _JOB_HANDLE
-    if not _IS_WINDOWS or _JOB_HANDLE is not None:
+    if sys.platform != "win32" or _JOB_HANDLE is not None:  # _IS_WINDOWS, in a form the type checker narrows
         return _JOB_HANDLE is not None
     try:
         import ctypes
@@ -997,6 +997,7 @@ def _start_supervisor_locked():
     if proc is None:
         return None
     try:
+        assert proc.stdin is not None  # the supervisor is spawned with a stdin pipe
         proc.stdin.write("".join(f"register {pgid}\n" for pgid in _supervised_pgids))
         proc.stdin.flush()
     except (BrokenPipeError, ValueError, OSError):
@@ -1148,6 +1149,7 @@ def _update_supervised_pgids(verb: str, pgids) -> None:
         payload += "".join(f"unregister {pgid}\n" for pgid in stale)
 
         try:
+            assert proc.stdin is not None  # the supervisor is spawned with a stdin pipe
             proc.stdin.write(payload)
             proc.stdin.flush()
         except (BrokenPipeError, ValueError, OSError):

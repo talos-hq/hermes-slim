@@ -38,6 +38,7 @@ from contextlib import contextmanager
 import logging
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Optional
 from pm.paths import install_root
@@ -376,7 +377,7 @@ def _channel_write_lock(config_path: Path):
 
     config_path.parent.mkdir(parents=True, exist_ok=True)
     with _CONFIG_LOCK, config_path.with_suffix(".channels.lock").open("a+b") as lock:
-        if os.name == "nt":
+        if sys.platform == "win32":
             import msvcrt
             lock.write(b"\0")
             lock.flush()
@@ -388,10 +389,12 @@ def _channel_write_lock(config_path: Path):
         try:
             yield
         finally:
-            if os.name == "nt":
+            if sys.platform == "win32":
+                import msvcrt  # re-bound per branch for the checker; already imported above
                 lock.seek(0)
                 msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
             else:
+                import fcntl  # re-bound per branch for the checker; already imported above
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
 

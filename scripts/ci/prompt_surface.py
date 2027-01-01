@@ -36,6 +36,7 @@ import tempfile
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAPSHOT = ROOT / "tests" / "fixtures" / "prompt_surface"
@@ -168,7 +169,7 @@ def _render_surface(home: Path, platform: str, model: str, code: bool) -> tuple[
         session_id=SESSION_ID, enabled_toolsets=_enabled_toolsets(platform),
     )
     tiers = {tier: _scrub(text, home) for tier, text in build_system_prompt_parts(agent).items()}
-    tools = _scrub_obj(json.loads(json.dumps(agent.tools)), home)
+    tools: Any = _scrub_obj(json.loads(json.dumps(agent.tools)), home)
     return tiers, {t["function"]["name"]: t["function"] for t in tools}
 
 
@@ -357,7 +358,7 @@ def summarize(base_dir: Path, head_dir: Path, line_limit: int = 80, char_limit: 
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("render", help="regenerate the committed snapshot (default) or --out DIR")
     r.add_argument("--out", type=Path, default=SNAPSHOT)

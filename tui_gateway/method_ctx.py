@@ -7,6 +7,7 @@ modules never import server at module level — server passes itself in."""
 
 import contextlib
 import types
+from typing import Any
 
 # contextlib.contextmanager wraps the generator; rebind the generator (found via
 # __wrapped__) and re-wrap, otherwise only the wrapper would see server globals.
@@ -126,7 +127,8 @@ def bind_module(module_globals: dict, server, *, skip=()) -> None:
                 raise RuntimeError(
                     f"split-module name collision: {mod_name}.{name} would overwrite {owner}.{name}"
                 )
-            obj._hermes_split_module = mod_name
+            marked: Any = obj
+            marked._hermes_split_module = mod_name
         setattr(server, name, obj)
     registry = module_globals.get("_registry")
     if isinstance(registry, HandlerRegistry):

@@ -114,7 +114,7 @@ def _fire_post_api_request_hook(
         pass
 
 
-def _reasoning_preview(agent: Any, content: str, assistant_message: Any = None) -> str:
+def _reasoning_preview(agent: Any, content: Optional[str], assistant_message: Any = None) -> str:
     """Reasoning text for the ``reasoning.available`` progress event, or ``""`` when the turn
     carries no reasoning at all.
 
@@ -137,7 +137,7 @@ def _reasoning_preview(agent: Any, content: str, assistant_message: Any = None) 
     )
 
 
-def _relay_thinking(agent: Any, content: str, assistant_message: Any = None) -> None:
+def _relay_thinking(agent: Any, content: Optional[str], assistant_message: Any = None) -> None:
     """Relay the model's output to the progress callback: a subagent sends its first line to the
     parent display; a top-level agent with a structured callback gets ``reasoning.available``
     carrying extracted reasoning only — never the visible reply (#132477)."""

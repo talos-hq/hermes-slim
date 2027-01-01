@@ -263,6 +263,7 @@ def _multiline_refusal() -> Optional[str]:
     override assignment to remove. With none to remove, the file is left alone, as on main."""
     from hermes_cli.config import get_env_path
     from hermes_cli.env_loader import _quoted_name, dotenv_assigned, dotenv_multiline
+    raw = b""  # read only by the UnicodeDecodeError handler, which runs after the assignment below
     try:
         raw = get_env_path().read_bytes()
         raw.decode("utf-8")

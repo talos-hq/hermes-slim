@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+from typing import Any
 import time
 from datetime import datetime
 
@@ -143,7 +144,8 @@ def completed_tool_line(cli, function_name: str, args: dict | None, duration: fl
     if is_modern(cli):
         return _take_gap() + tool_row(function_name, args, duration, result, is_error)
     from agent.display import get_cute_tool_message
-    return f"  {get_cute_tool_message(function_name, args, duration, result=result)}"
+    tool_args: Any = args
+    return f"  {get_cute_tool_message(function_name, tool_args, duration, result=result)}"
 
 
 def tool_row(function_name: str, args: dict | None, duration: float, result=None, is_error: bool = False) -> str:

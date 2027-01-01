@@ -80,7 +80,8 @@ def unit_job_state(scope_cmd: list, svc_name: str) -> dict[str, str]:
         return {}
     if show.returncode != 0:
         return {}
-    return dict(line.partition("=")[::2] for line in (show.stdout or "").splitlines() if "=" in line)
+    return {key: value for key, _, value in
+            (line.partition("=") for line in (show.stdout or "").splitlines() if "=" in line)}
 
 
 def _settled(state: dict[str, str]) -> bool:

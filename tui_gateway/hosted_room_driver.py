@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass
-from typing import TYPE_CHECKING, Any, ContextManager, Protocol, cast
+from typing import TYPE_CHECKING, Any, ContextManager, Literal, Protocol, cast, overload
 
 from gateway import hosted_room_driver as state
 from gateway.hosted_room_discussion import turn_tool_records
@@ -26,6 +26,7 @@ from persistence.gateway.hosted_rooms import (
     LeaseHeldError, RoomUnavailableError, StaleLeaseError, StaleTaskError, TaskAttempt, TerminalStatus)
 
 if TYPE_CHECKING:
+    from persistence.gateway.hosted_rooms import TaskStatus
     from persistence_assembly import Persistence
 
 logger = logging.getLogger(__name__)
@@ -111,6 +112,15 @@ def _fences(task: Mapping[str, Any]) -> dict[str, int]:
 
 class HostedRoomRuntime:
     """Run queued hosted-room tasks independently of Desktop connections."""
+
+    # Set by __init__ through a loop and a tuple assignment, which the checker cannot follow.
+    placement: HostedPlacement
+    lease_ttl_seconds: float
+    poll_interval_seconds: float
+    active_poll_interval_seconds: float
+    turn_timeout_seconds: float
+    indeterminate_defer_seconds: float
+    idle_poll_backoff_max_seconds: float
 
     def __init__(
         self, *, store: Persistence, placement: HostedPlacement,
@@ -478,7 +488,7 @@ class HostedRoomRuntime:
 
     def _open_session(
         self, binding: HostedRoomBinding, task: Mapping[str, Any], *, peer_only: bool = False
-    ) -> tuple[InternalSessionRPC | None, str | None, str | None]:
+    ) -> tuple[InternalSessionRPC, Any, str | None]:  # the profile is set whenever the session id is
         """Return ``(transport, profile, resumed session id)``; no id when the transport is
         missing (or local under ``peer_only``) or the session is absent."""
         transport = self._transport_for(binding, task)
@@ -1107,12 +1117,13 @@ class HostedRoomRuntime:
         """
         profile = task["payload"]["target_profile"]
         with self.turn_lock(profile):
-            session = self.rpc.resolve_exact(
+            rpc: Any = self.rpc
+            session = rpc.resolve_exact(
                 profile=profile, title=room_session_title(task["identity"].room_id),
                 source=ROOM_SESSION_SOURCE)
             if session is None:
                 return _NO_INSPECTION
-            return self._inspect_session(self.rpc, task, _session_id(session), read_history=False)
+            return self._inspect_session(rpc, task, _session_id(session), read_history=False)
 
     def _reconcile_indeterminate(
         self, binding: HostedRoomBinding, lease: DriverLease) -> bool:
@@ -1222,7 +1233,7 @@ class HostedRoomRuntime:
             state.settle_task(
                 self.store, previous_attempt, placement=self.placement, **asdict(receipt), clock=self.clock)
 
-    def _tasks(self, binding: HostedRoomBinding, status: str) -> list[dict[str, Any]]:
+    def _tasks(self, binding: HostedRoomBinding, status: TaskStatus | None) -> list[dict[str, Any]]:
         return state.list_tasks(self.store, placement=self.placement, room_id=binding.room_id, status=status)
 
     def _binding_for_room(self, room_id: str) -> HostedRoomBinding | None:
@@ -1236,6 +1247,14 @@ class HostedRoomRuntime:
             raise RuntimeError("hosted room transport is unavailable")
         return self.rpc
 
+    @overload
+    def _resolve_or_create(
+        self, transport: InternalSessionRPC, profile: str, room_id: str, *, create: Literal[True] = True
+    ) -> Mapping[str, Any]: ...
+    @overload
+    def _resolve_or_create(
+        self, transport: InternalSessionRPC, profile: str, room_id: str, *, create: Literal[False]
+    ) -> Mapping[str, Any] | None: ...
     def _resolve_or_create(
         self, transport: InternalSessionRPC, profile: str, room_id: str, *, create: bool = True
     ) -> Mapping[str, Any] | None:
@@ -1294,7 +1313,7 @@ def _truncate_utf8(value: Any, *, max_bytes: int) -> tuple[str, bool]:
 
 
 def _receipt_from(
-    receipt: Mapping[str, Any], identity: state.TaskIdentity, execution_generation: int) -> _TerminalReceipt:
+    receipt: Mapping[str, Any], identity: HostedTaskIdentity, execution_generation: int) -> _TerminalReceipt:
     return _TerminalReceipt(
         status="settled" if receipt.get("status") == "settled" else "failed",
         settlement_id=receipt.get("settlement_id") or f"reply:{identity.task_id}:{execution_generation}",

@@ -65,7 +65,7 @@ _COUNTERS = (
 )
 
 
-def _named(metric_name: str, dimensions: dict | None) -> tuple[str, dict] | None:
+def _named(metric_name: str, dimensions: dict[str, str] | None) -> tuple[str, dict[str, str]] | None:
     return None if dimensions is None else (metric_name, dimensions)
 
 

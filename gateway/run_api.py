@@ -21,6 +21,7 @@ import os
 import socket
 import sys
 import types
+from socket import socket as _SocketType
 from typing import Any
 
 from gateway.windows_proactor_accept import install_proactor_accept_guard
@@ -44,9 +45,9 @@ class GatewayAPIHandle:
     server: Any
     task: asyncio.Task
     app: Any
-    socket: socket.socket
+    socket: _SocketType
     #: A specific-address Webapp bind's loopback socket on the same port (``loopback_companion``).
-    companion: socket.socket | None = None
+    companion: _SocketType | None = None
 
 
 class ListenerAddressError(OSError):
@@ -139,7 +140,8 @@ class GatewayDashboardMount:
                 for name in ("ui_surface", "web_dist", "webapp_home"):
                     if hasattr(self.web.app.state, name):
                         delattr(self.web.app.state, name)
-                self.web._SESSION_TOKEN, self._replaced_session_token = self._replaced_session_token, None
+                web_mod: Any = self.web
+                web_mod._SESSION_TOKEN, self._replaced_session_token = self._replaced_session_token, None
 
     async def ensure(self):
         """Import (off the loop), bind and start the dashboard app once; returns ``web_server``."""

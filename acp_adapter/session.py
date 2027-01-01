@@ -423,6 +423,7 @@ class SessionManager:
         """Create/update the session record, then sync the live message set."""
         from persistence.conversation.messages import ReplaceMode
         from persistence.conversation.sessions import NewSession, ReplaceSessionConfig
+        from persistence.core.identity import SessionId
         db = self._get_db()
         persistence = self._persistence if db is not None else None
         if persistence is None:
@@ -446,7 +447,7 @@ class SessionManager:
                 if not state.history:
                     # Empty editor probes stay ephemeral; copied fork history persists.
                     return
-                persistence.sessions.create(NewSession(session_id=state.session_id, source="acp", model=model_str,
+                persistence.sessions.create(NewSession(session_id=SessionId(state.session_id), source="acp", model=model_str,
                                                        model_config=session_meta, cwd=state.cwd or None))
             else:
                 try:
@@ -614,7 +615,8 @@ class SessionManager:
             resolved = _get_platform_tools(config, "acp")
             mcp_servers = resolved & enabled_mcp_server_names(config)
             enabled_toolsets = _expand_acp_enabled_toolsets(sorted(resolved - mcp_servers), sorted(mcp_servers))
-        kwargs = {
+        # Splatted into AIAgent(**kwargs); mixed value types need Any here.
+        kwargs: dict[str, Any] = {
             "platform": "acp", "quiet_mode": True, "session_id": session_id, "session_db": self._get_db(),
             "persistence": self._get_persistence(),
             "enabled_toolsets": list(enabled_toolsets),

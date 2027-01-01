@@ -13,6 +13,7 @@ import os
 import platform
 import re
 import sys
+from typing import Any
 
 from hermes_platform.host import facts as host
 from hermes_platform.host import products, runtime
@@ -40,14 +41,15 @@ def _windows_account() -> tuple[str, str]:
     import ctypes
     from ctypes import wintypes
 
+    win_ctypes: Any = ctypes
     login_buf = ctypes.create_unicode_buffer(257)
     login_len = wintypes.DWORD(len(login_buf))
-    login = login_buf.value if ctypes.windll.advapi32.GetUserNameW(login_buf, ctypes.byref(login_len)) else ""
+    login = login_buf.value if win_ctypes.windll.advapi32.GetUserNameW(login_buf, ctypes.byref(login_len)) else ""
 
     # EXTENDED_NAME_FORMAT NameDisplay = 3. Local accounts without a display name fail here.
     name_buf = ctypes.create_unicode_buffer(257)
     name_len = wintypes.ULONG(len(name_buf))
-    full = name_buf.value if ctypes.windll.secur32.GetUserNameExW(3, name_buf, ctypes.byref(name_len)) else ""
+    full = name_buf.value if win_ctypes.windll.secur32.GetUserNameExW(3, name_buf, ctypes.byref(name_len)) else ""
     return login, full
 
 
@@ -102,8 +104,9 @@ def _darwin_locale() -> str:
 def _windows_locale() -> str:
     import ctypes
 
+    win_ctypes: Any = ctypes
     buffer = ctypes.create_unicode_buffer(85)
-    return buffer.value if ctypes.windll.kernel32.GetUserDefaultLocaleName(buffer, 85) else ""
+    return buffer.value if win_ctypes.windll.kernel32.GetUserDefaultLocaleName(buffer, 85) else ""
 
 
 def _linux_locale() -> str:

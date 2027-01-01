@@ -151,6 +151,8 @@ async def steer_queued(connection, ref, params):
     authority, admission_id = connection.authority, params['admission_id']
     authority.authorize(connection.actor, ref, 'session:control')
     receipt, row = await _queued(connection, ref, admission_id)
+    # A missing admission row already raised TypeError in steer_replayed on the next line.
+    assert row is not None
     if steer_replayed(row):
         if row['outcome'] == STEERING:
             # A transfer committed under an uncertain failure is still fenced to its claim: deliver it.
@@ -241,6 +243,8 @@ async def replace_queued(connection, ref, params):
     if replacement is None:
         if receipt.status != 'queued':
             raise AuthorityRefusal('admission_started')
+        # A missing row already raised AttributeError in queued_controls.
+        assert row is not None
         if 'replace' not in queued_controls(authority, row):
             raise AuthorityRefusal('unsupported_control')
         authority.cancel_obligations.add(old_id)  # owed from before the write, like prompt.cancel

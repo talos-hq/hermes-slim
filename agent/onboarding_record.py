@@ -98,7 +98,8 @@ def _close_install_flag() -> None:
 
     section = config_mod.read_user_config_raw(get_default_hermes_root() / "config.yaml").get("onboarding")
     section = section if isinstance(section, dict) else {}
-    seen = section.get("seen") if isinstance(section.get("seen"), dict) else {}
+    raw_seen = section.get("seen")
+    seen = raw_seen if isinstance(raw_seen, dict) else {}
     if section.get("run") is not False or not seen.get(PROFILE_BUILD_FLAG):
         set_run(False, mark_profile_offered=True)
 
@@ -182,7 +183,7 @@ def delete_chat(db, session_id: str, delete: Callable[[], bool], *, persistence=
         for sid in scan(KEY) if run_id else ():
             if ((older := load(db, sid, persistence=persistence)) or {}).get("run_id") == run_id:
                 patch(sid, {KEY: _end_deleted(older)})
-        _announce(record.get("run_id"), session_id, "deleted")
+        _announce((record or {}).get("run_id"), session_id, "deleted")
     return True
 
 

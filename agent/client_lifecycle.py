@@ -14,6 +14,10 @@ from agent.lazy_forward import forward as _forward, forward_static as _forward_s
 from hermes_cli.auth_constants import _decode_jwt_claims
 from hermes_cli.timeouts import get_provider_request_timeout
 from utils import base_url_host_matches, env_float
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.rate_limit_credits import RateLimitCreditsMixin
 
 logger = logging.getLogger("run_agent")  # origin module's logger name: log records / caplog filters unchanged
 _QWEN_CODE_VERSION = "0.14.1"  # Qwen Portal mimics the QwenCode CLI
@@ -175,6 +179,13 @@ def _swap_fallback_clients(agent, fb_client, fb_provider: str, fb_model: str, fb
 
 
 class ClientLifecycleMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _capture_anthropic_response_headers = RateLimitCreditsMixin._capture_anthropic_response_headers
+        _transport_cache: dict[str | None, Any]
+        _client_kwargs: dict[str, Any]
+        model: str
+        provider: str | None
+
     def _close_task_resources(self, task_id: str) -> None:
         """Release task resources without treating a shared environment as process ownership."""
         from run_agent import _quietly, cleanup_browser, cleanup_vm
@@ -694,6 +705,9 @@ class ClientLifecycleMixin:
             logger.debug("%s credential refresh failed: %s", self.provider, exc)
             return False
         api_key, base_url = creds.get("api_key"), creds.get("base_url")
+        # The isinstance checks only narrow for the type checker: a non-str pair already fails the helper.
+        if not (isinstance(api_key, str) and isinstance(base_url, str)):
+            return False
         if not _valid_credential_pair(api_key, base_url):
             return False
         # No NEW token minted (the resolver returns the same stale token when refresh fails) → False.
@@ -719,6 +733,8 @@ class ClientLifecycleMixin:
             logger.debug("Nous credential refresh failed: %s", exc)
             return False
         api_key, base_url = creds.get("api_key"), creds.get("base_url")
+        if not (isinstance(api_key, str) and isinstance(base_url, str)):
+            return False
         if not _valid_credential_pair(api_key, base_url):
             return False
         if (str(api_key).strip() == str(self.api_key or "").strip()
@@ -804,7 +820,7 @@ class ClientLifecycleMixin:
             from hermes_cli.auth import PROVIDER_REGISTRY
         except ImportError:
             return None
-        pconfig = PROVIDER_REGISTRY.get(self.provider)
+        pconfig = PROVIDER_REGISTRY.get(self.provider or "")
         if pconfig and getattr(pconfig, "auth_type", "") == "api_key" and getattr(pconfig, "api_key_env_vars", ()):
             # First non-empty env var wins (lazy: later vars are not read).
             api_key = next((k for k in (get_env_prefer_dotenv(v).strip() for v in pconfig.api_key_env_vars) if k), "")
@@ -918,9 +934,10 @@ class ClientLifecycleMixin:
         except Exception as exc:
             logger.debug("Vertex credential refresh failed: %s", exc)
             return False
-        ok = _valid_credential_pair(token, base_url) and self._adopt_openai_credentials(
+        ok = (isinstance(token, str) and isinstance(base_url, str) and _valid_credential_pair(token, base_url)
+              and self._adopt_openai_credentials(
             token, base_url, reason="vertex_credential_refresh",
-        )
+        ))
         if ok:
             logger.info("Vertex AI OAuth token refreshed")
         return ok
@@ -1149,7 +1166,8 @@ class ClientLifecycleMixin:
                 self._client_kwargs["default_headers"] = dict(route_headers)
             with suppress(Exception):
                 from providers import get_provider_profile
-                profile = get_provider_profile(self.provider)
+                provider_name: Any = self.provider
+                profile = get_provider_profile(provider_name)
                 if (not route_headers and profile and profile.default_headers
                         and (profile_headers := dict(profile.default_headers))):
                     self._client_kwargs["default_headers"] = profile_headers

@@ -796,6 +796,7 @@ class DockerEnvironment(BaseEnvironment):
         if not reused:
             self._container_id = self._docker_run(cwd)
         else:  # it never stopped, so no teardown stripped what it left
+            assert self._container_id is not None  # _attach_existing_container sets it when it returns True
             strip_sandbox_privileges(self._docker_exe, self._container_id)
         reclaim_sandbox_files(self._docker_exe, self._container_id, self._sandbox_mounts)
 
@@ -1151,7 +1152,7 @@ class DockerEnvironment(BaseEnvironment):
 
         client_env = self._docker_client_env(env_values)
         proc = _popen_bash(cmd, stdin_data, env=client_env) if client_env is not None else _popen_bash(cmd, stdin_data)
-        proc._hermes_exec_pidfile = pidfile  # ty: ignore[missing-attribute]  # kill metadata, not a pipe
+        proc._hermes_exec_pidfile = pidfile  # pyright: ignore[reportAttributeAccessIssue]  # kill metadata, not a pipe
         return proc
 
     def _kill_process(self, proc):
@@ -1203,7 +1204,7 @@ class DockerEnvironment(BaseEnvironment):
                     self._run_command(new_name, self.cwd), timeout=120, check=True,
                     env=self._docker_client_env(self._run_env_values))
                 self._container_id = result.stdout.strip()
-                logger.info("Recovery: created fresh container %s (%s)", new_name, self._container_id[:12])
+                logger.info("Recovery: created fresh container %s (%s)", new_name, (self._container_id or "")[:12])
             except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as e:
                 logger.error("Recovery: failed to create new container: %s", e)
                 return False

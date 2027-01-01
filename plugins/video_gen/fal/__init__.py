@@ -175,7 +175,8 @@ def _resolve_family(explicit: Optional[str]) -> tuple[str, dict[str, Any]]:
         cfg = None
     cfg = cfg.get("video_gen") if isinstance(cfg, dict) else None
     cfg = cfg if isinstance(cfg, dict) else {}
-    fal_cfg = cfg.get("fal") if isinstance(cfg.get("fal"), dict) else {}
+    fal_section = cfg.get("fal")
+    fal_cfg = fal_section if isinstance(fal_section, dict) else {}
     for c in (explicit, os.environ.get("FAL_VIDEO_MODEL"), fal_cfg.get("model"), cfg.get("model")):
         fid = _normalize_family_key(c) if isinstance(c, str) else None
         if fid:
@@ -345,8 +346,13 @@ def _fal_error(error: str, error_type: str, prompt: str, model: str = "", aspect
 class FALVideoGenProvider(VideoGenProvider):
     """FAL.ai multi-family backend; routes t2v/i2v on ``image_url`` presence."""
 
-    name = "fal"
-    display_name = "FAL"
+    @property
+    def name(self) -> str:
+        return "fal"
+
+    @property
+    def display_name(self) -> str:
+        return "FAL"
 
     def is_available(self) -> bool:
         # A stored-but-broken selection raises the selection-naming ValueError; report unavailable, never break the picker.

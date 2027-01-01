@@ -5,6 +5,7 @@ may import a dependency or another PM module.
 """
 from __future__ import annotations
 
+from typing import Any
 from contextlib import contextmanager, suppress
 import errno
 import hashlib
@@ -275,7 +276,7 @@ def inherit_parent_acl(path: Path, *, staging: bool = False) -> bool:
         return False
     user = api.token_user_sid()
     mask = api.access_owed(Path(path), staging=staging) if user is not None else None
-    return api.set_dacl(path, [_allow_ace(user, mask)]) if mask else True
+    return api.set_dacl(path, [_allow_ace(user, mask)]) if user is not None and mask else True
 
 
 _ACCESS_ALLOWED = 0
@@ -294,8 +295,9 @@ class _AclApi:
         from ctypes import wintypes
 
         self.ctypes, handle, dword = ctypes, wintypes.HANDLE, wintypes.DWORD
-        self.advapi = advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-        self.kernel32 = kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        win_ctypes: Any = ctypes  # WinDLL is Windows-only; the checker cannot see the platform guard
+        self.advapi = advapi = win_ctypes.WinDLL("advapi32", use_last_error=True)
+        self.kernel32 = kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
         advapi.SetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, dword, ctypes.c_void_p,
                                                  ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p]
         advapi.SetNamedSecurityInfoW.restype = dword
@@ -364,7 +366,8 @@ class _AclApi:
         try:
             if not self.advapi.ConvertStringSidToSidW("S-1-5-32-544", ctypes.byref(admins)):
                 return None
-            disable = (SidAndAttributes * 1)(SidAndAttributes(admins, 0))
+            sid_array: Any = SidAndAttributes
+            disable = (sid_array * 1)(SidAndAttributes(admins, 0))
             if not self.advapi.CreateRestrictedToken(token, 0x1, 1, disable, 0, None, 0, None,  # DISABLE_MAX_PRIVILEGE
                                                      ctypes.byref(restricted)):
                 return None
@@ -516,5 +519,5 @@ def remove_tree(path: Path) -> None:
         os.chmod(failed, stat.S_IWRITE, **({"follow_symlinks": False} if os.chmod in os.supports_follow_symlinks else {}))
         func(failed)
 
-    handler = {"onexc": _retry_writable} if sys.version_info >= (3, 12) else {"onerror": _retry_writable}
+    handler: dict[str, Any] = {"onexc": _retry_writable} if sys.version_info >= (3, 12) else {"onerror": _retry_writable}
     shutil.rmtree(long_root(path), **handler)

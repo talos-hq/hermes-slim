@@ -24,7 +24,9 @@ from pathlib import Path
 def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(encoding="utf-8")
         except Exception:
             pass
     parser = argparse.ArgumentParser(description="Set/clear PDF metadata; manage attachments.")

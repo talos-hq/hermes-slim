@@ -15,7 +15,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, Optional, cast
 
 from agent.i18n import t
 from agent.retry_utils import jittered_backoff
@@ -28,6 +28,9 @@ from gateway.run_shutdown import _delivery_target_key, _log_suppressed, _notice_
 from gateway.run_notifications_update import GatewayUpdateNotificationsMixin
 from gateway.run_notifications_ownership import GatewayNotificationOwnershipMixin, _local_completion_card
 from gateway.run_notifications_restart import GatewayRestartNoticeMixin
+
+if TYPE_CHECKING:
+    from gateway._mixin_hosts import GatewayNotificationsMixinHost  # noqa: TC004 -- the base is `object` at runtime
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -179,7 +182,7 @@ def _watch_notification_metadata(evt: dict, source) -> dict[str, Any]:
     return metadata
 
 
-class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotificationOwnershipMixin, GatewayRestartNoticeMixin):
+class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotificationOwnershipMixin, GatewayRestartNoticeMixin, GatewayNotificationsMixinHost if TYPE_CHECKING else object):
     """Process/completion/update notifications, media delivery and async-delegation delivery for GatewayRunner."""
 
     # Coalescing keys: process completions (short-window fan-in) and async delegations (+ parent session).
@@ -271,8 +274,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             # extraction left a streamed reply that showed the tag as text and never sent the image
             # (#141806).
             url_images, _ = adapter.extract_images(cleaned)
-            _thread_meta = (
-                dict(thread_metadata)
+            _thread_meta = (dict(thread_metadata)
                 if thread_metadata is not None
                 else self._thread_metadata_for_source(event.source, self._reply_anchor_for_event(event))
             )
@@ -753,8 +755,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                 if (text := format_process_notification(evt)) is not None
             ]
             results = await asyncio.gather(*(self._enqueue_process_completion_notification(
-                text, {**evt, "type": "completion"}) for evt, text in rendered),
-                return_exceptions=True)
+                text, {**evt, "type": "completion"}) for evt, text in rendered), return_exceptions=True)
             for (evt, _), delivered in zip(rendered, results):
                 if isinstance(delivered, BaseException):
                     logger.debug("Sealed-session notification admission failed", exc_info=delivered)
@@ -779,8 +780,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                 logger.warning(
                     "Watch notification for %s chat=%s (type=%s session_id=%s) was refused "
                     "%d times; dropping the queued event (output remains available via "
-                    "process(action='log'))",
-                    evt.get("platform") or "?", evt.get("chat_id") or "?",
+                    "process(action='log'))", evt.get("platform") or "?", evt.get("chat_id") or "?",
                     evt.get("type") or "?", evt.get("session_id", "unknown"), refusals,
                 )
                 return
@@ -877,9 +877,9 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
         from gateway.session_identity import identity_of
         identity = identity_of(source)
         pinned = (identity is not None and identity.multiplexed and not identity.transport_inferred
-                  and self._restored_transport_trusted(source, identity))
+                  and source is not None and self._restored_transport_trusted(source, identity))
         adapters = self._adapters_for_profile(
-            identity.transport_profile if pinned else getattr(source, "profile", None))
+            identity.transport_profile if pinned and identity is not None else getattr(source, "profile", None))
         try:
             _transport = resolve_delivery_transport(Platform(platform_name), self.config, adapters)
         except Exception:
@@ -1068,8 +1068,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
         With ``claim`` an unseen identity is atomically marked inflight (same lock hold).
         """
         with self._completion_delivery_lock:
-            seen = (
-                identity in self._completion_deliveries_inflight
+            seen = (identity in self._completion_deliveries_inflight
                 or identity in self._completion_deliveries_delivered
             )
             if claim and not seen:
@@ -1143,6 +1142,7 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
                 # Definitively closed targets still need the normal terminal disposition.
                 return verdict == "terminal"
         source = await asyncio.to_thread(self._build_process_event_source, evt)
+        platform: Any = None  # only read below when a source was built (key is None otherwise)
         if source is not None:
             platform = source.platform.value if hasattr(source.platform, "value") else str(source.platform)
             adapter = self._resolve_injection_adapter(platform, source)
@@ -1425,6 +1425,8 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
             for _text, candidate_evt, _future in entries_to_deliver:
                 candidate_evt = dict(candidate_evt, _display_text=display_text)
                 if getattr(self, 'session_authority', None) is not None:
+                    # Bound here too: the import above ran only if session_authority was set at that check.
+                    from gateway.session_automation import producer_identity
                     candidate_evt = dict(candidate_evt, _automation_identities=[
                         producer_identity(self, evt) for _text, evt, _future in entries_to_deliver])
                 delivered = await self._deliver_completion_notification(synth_text, candidate_evt)
@@ -1806,15 +1808,13 @@ class GatewayNotificationsMixin(GatewayUpdateNotificationsMixin, GatewayNotifica
         else:
             _out = _raw
         return {
-            "type": "completion",
-            "session_id": session_id,
+            "type": "completion", "session_id": session_id,
             **{k: watcher.get(k, "") for k in _WATCHER_ROUTE_FIELDS},
             "owner_task_id": getattr(session, "owner_task_id", "") or "",
             "task_id": getattr(session, "task_id", "") or "",
             "message_id": str(watcher.get("message_id") or "").strip() or None,
             "started_at": getattr(session, "started_at", None),
-            "command": _redact_gateway_user_facing_secrets(_command),
-            "exit_code": session.exit_code,
+            "command": _redact_gateway_user_facing_secrets(_command), "exit_code": session.exit_code,
             "completion_reason": getattr(session, "completion_reason", "exited"),
             "termination_source": getattr(session, "termination_source", ""),
             "output": _redact_gateway_user_facing_secrets(_out),

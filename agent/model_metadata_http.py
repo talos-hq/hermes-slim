@@ -9,7 +9,10 @@ from __future__ import annotations
 import contextvars
 import functools
 from contextlib import contextmanager
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    import httpx
 
 # None outside offline(); inside it, the config dict the resolution reads (None = the ambient profile's).
 _OFFLINE: contextvars.ContextVar[Optional[tuple]] = contextvars.ContextVar("model_metadata_offline", default=None)
@@ -71,7 +74,8 @@ def resolve_verify(base_url: str = ""):
 
 
 @contextmanager
-def stream(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
+def stream(url: str, *, headers=None, params=None,
+           timeout: float | tuple[float, float] | httpx.Timeout = 10.0, verify=None):
     import httpx
     from agent.deadline import DeadlineExpired, run_bounded_sync
     from hermes_cli.urllib_security import url_origin
@@ -112,6 +116,7 @@ def stream(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
         finally:
             bounded.value.close()
 
-def get(url: str, *, headers=None, params=None, timeout=10.0, verify=None):
+def get(url: str, *, headers=None, params=None,
+        timeout: float | tuple[float, float] | httpx.Timeout = 10.0, verify=None):
     with stream(url, headers=headers, params=params, timeout=timeout, verify=verify) as response:
         return response

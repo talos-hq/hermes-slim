@@ -120,7 +120,7 @@ def validated_main_model_selection(
     from hermes_cli.config import get_compatible_custom_providers
     from hermes_cli.model_switch import switch_model
 
-    model_cfg = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    model_cfg = m if isinstance(m := cfg.get("model"), dict) else {}
     is_bare_custom = provider.strip().lower() in BARE_CUSTOM_SELECTORS
     # An explicit endpoint must not resolve through the configured providers: the legacy
     # bare-``custom`` recovery in ``resolve_custom_provider`` would bind the FIRST named entry, and
@@ -129,7 +129,7 @@ def validated_main_model_selection(
     # passes whether the URL was SUBMITTED; a URL it filled from that block is a selection, not a route.
     if explicit_endpoint is None:
         explicit_endpoint = is_explicit_custom_endpoint(provider, base_url)
-    user_providers = cfg.get("providers") if isinstance(cfg.get("providers"), dict) else {}
+    user_providers = p if isinstance(p := cfg.get("providers"), dict) else {}
     if explicit_endpoint:
         user_providers = {k: v for k, v in user_providers.items()
                           if not (str(k).strip().lower() in BARE_CUSTOM_SELECTORS

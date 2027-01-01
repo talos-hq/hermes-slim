@@ -13,7 +13,7 @@ import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Sequence
 
 from hermes_constants import (
     get_hermes_home, get_scratch_dir, get_skills_dir, is_wsl, reset_hermes_home_override, set_hermes_home_override,
@@ -1307,7 +1307,7 @@ def _label_visible_entries(visible_entries: list[dict], skills_by_category: dict
 
 def _render_skills_index(
     skills_by_category: dict[str, list[tuple[str, str]]],
-    compact_categories: frozenset[str] | None, available_tools: set[str] | None, unloadable: list[str] = (),
+    compact_categories: frozenset[str] | None, available_tools: set[str] | None, unloadable: Sequence[str] = (),
 ) -> str:
     """Render the ## Skills block; "" when there is nothing to list. *unloadable* names (different skills
     sharing a name AND relative path within one tier — one root or several) get a rename note instead of a row skill_view would refuse."""
@@ -1695,7 +1695,7 @@ def discover_context_files(cwd_path: Path) -> list[tuple[str, str, Path, Optiona
             for kind, finder in _CONTEXT_FILE_CANDIDATES.items() for label, path, content in finder(cwd_path)]
 
 
-def _context_cwd_path(cwd: Optional[str]) -> Optional[Path]:
+def _context_cwd_path(cwd: str | Path | None) -> Optional[Path]:
     """Resolved discovery root, or None when the launch dir is gone: a Kanban worker's workspace is
     removed on ``kanban_complete`` while the process still sits in it, and a prompt rebuild then must
     not raise from ``os.getcwd()`` — project context is skipped, as ``runtime_cwd`` skips a missing
@@ -1708,7 +1708,7 @@ def _context_cwd_path(cwd: Optional[str]) -> Optional[Path]:
         return None
 
 
-def _project_context_suppressed(cwd: Optional[str], cwd_path: Path, allow_install_tree_fallback: bool) -> bool:
+def _project_context_suppressed(cwd: str | Path | None, cwd_path: Path, allow_install_tree_fallback: bool) -> bool:
     """A FALLBACK-picked cwd inside the Hermes install tree must not gain system-prompt authority (the desktop
     default would load this repo's contributor AGENTS.md). An explicitly configured cwd is honored verbatim —
     the Hermes tree is a legitimate workspace when the user deliberately points a session at it — and
@@ -1771,7 +1771,7 @@ def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> s
 
 
 def build_context_files_prompt(
-    cwd: Optional[str] = None, skip_soul: bool = False, context_length: Optional[int] = None,
+    cwd: str | Path | None = None, skip_soul: bool = False, context_length: Optional[int] = None,
     allow_install_tree_fallback: bool = False, home_override: Path | None = None,
 ) -> str:
     """Discover and load context files for the system prompt (each capped, see ``_get_context_file_max_chars``).
@@ -1798,7 +1798,9 @@ def build_context_files_prompt(
         sections = [_load_hermes_md(cwd_path, context_length) or _load_agents_md(cwd_path, context_length)
                     or _load_claude_md(cwd_path, context_length) or _load_cursorrules(cwd_path, context_length)]
     if not skip_soul:
-        sections.append(load_soul_md(context_length, home_override=home_override))
+        soul = load_soul_md(context_length, home_override=home_override)
+        if soul:  # the filter below drops an empty section anyway
+            sections.append(soul)
     sections = [s for s in sections if s]
     if not sections:
         return ""

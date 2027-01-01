@@ -656,7 +656,8 @@ def _is_auth_error(exc: BaseException) -> bool:
     auth_types, http_types = _get_auth_error_types()
     if not isinstance(exc, auth_types):
         return False
-    return getattr(exc.response, "status_code", None) == 401 if isinstance(exc, http_types) else True
+    http_exc: Any = exc  # the HTTPStatusError arm: httpx is not resolved by the checker here
+    return getattr(http_exc.response, "status_code", None) == 401 if isinstance(exc, http_types) else True
 
 
 _SESSION_EXPIRED_MARKERS: tuple = (

@@ -420,7 +420,7 @@ def is_host_excluded_by_no_proxy(hostname: str, no_proxy_value: str | None = Non
 import dataclasses
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable, Awaitable, Tuple, Union
+from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable, Awaitable, Tuple, Union, cast
 
 if (_checkout_root := str(Path(__file__).resolve().parents[2])) not in sys.path:
     sys.path.append(_checkout_root)  # append, never prepend: never shadow same-named installed packages
@@ -637,7 +637,7 @@ async def cache_image_from_bytes_async(data: bytes, ext: str = ".jpg") -> str:
 
 
 async def _cache_media_from_url(url: str, ext: str, retries: int, *, media_type: str, accept: str,
-                                cache_fn, log_label: str) -> str:
+                                cache_fn, log_label: str) -> Any:
     """Shared downloader behind ``cache_*_from_url``: SSRF-checked (pre-flight + per-redirect;
     raises ValueError), size-capped, linear-backoff retries on timeouts / 429 / 5xx."""
     from utils.url_safety import create_ssrf_safe_async_client, is_safe_url
@@ -1713,7 +1713,7 @@ _RETRYABLE_ERROR_PATTERNS = (
 MessageHandler = Callable[[MessageEvent], Awaitable[Optional[Union[str, "EphemeralReply"]]]]
 
 
-def resolve_channel_prompt(config_extra: dict, channel_id: str, parent_id: str | None = None) -> str | None:
+def resolve_channel_prompt(config_extra: dict, channel_id: str | None, parent_id: str | None = None) -> str | None:
     """Per-channel ephemeral prompt from ``config.extra["channel_prompts"]``: exact *channel_id*
     first, then *parent_id* (threads inherit the parent prompt). Blank prompts count as absent."""
     prompts = config_extra.get("channel_prompts") or {}
@@ -1816,7 +1816,9 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     serves_profile_prefix: bool = False
     # Back-reference to the running ``GatewayRunner`` (set by gateway/run.py); ``build_source``
     # resolves the inbound profile via ``runner._profile_name_for_source``.
-    gateway_runner = None  # type: ignore[assignment]
+    gateway_runner: Any = None
+    _runtime_status_platform_key: str  # this and the next: set by gateway/run_adapters.py on secondary-profile adapters
+    _hermes_profile_name: str
 
     def __init__(self, config: PlatformConfig, platform: Platform):
         self.config = config
@@ -2389,7 +2391,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
 
     def _coerce_float_extra(self, key: str, default: float, *, min_value: float = 0.0, max_value: Optional[float] = None) -> float:
         """Float from ``config.extra``; NaN/Inf/negative/unparseable → ``default``; clamped to ``[min_value, max_value]``."""
-        extra = getattr(self.config, "extra", None) or {}
+        extra: Any = getattr(self.config, "extra", None) or {}
         try:  # float(None) → TypeError → default
             parsed = float(extra.get(key))
         except (TypeError, ValueError):
@@ -2621,8 +2623,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     def _get_ephemeral_system_ttl_default(self) -> int:
         """Default :class:`EphemeralReply` TTL from ``display.ephemeral_system_ttl``
         (``0`` = no auto-delete); non-fatal if config is unreadable."""
-        return _or_default(
-            lambda: int(_config_section("display").get("ephemeral_system_ttl", 0)), 0)
+        return _or_default(lambda: int(_config_section("display").get("ephemeral_system_ttl", 0)), 0)
 
     def _schedule_ephemeral_delete(self, chat_id: str, message_id: str, ttl_seconds: int) -> None:
         """Spawn a detached task that deletes ``message_id`` after ``ttl_seconds``; best-effort
@@ -2834,7 +2835,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         keeps legacy ``stop_typing(chat_id)`` adapters working)."""
         if metadata and self._accepts_kwarg(
                 self.stop_typing, "metadata", var_kw=True, unknown=False):
-            await self.stop_typing(chat_id, metadata=metadata)
+            await cast(Any, self.stop_typing)(chat_id, metadata=metadata)
             return
         await self.stop_typing(chat_id)
 
@@ -2869,9 +2870,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
                 logger.error("[%s] Error sending image: %s", self.name, img_err, exc_info=True)
         if not images:
             return SendResult(success=False, error="no images to send")
-        return SendResult(
-            success=delivered,
-            error=None if delivered else "all images failed to send")
+        return SendResult(success=delivered, error=None if delivered else "all images failed to send")
 
     async def send_image(
         self, chat_id: str, image_url: str, caption: Optional[str] = None,
@@ -2969,7 +2968,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
             await self.send(chat_id, caption, reply_to=reply_to, metadata=metadata)
         return SendResult(success=False, error=notice)
 
-    def warning_text(self, visible: str, hidden: Optional[str] = "", *, logical_platform=None, chat_id=None, metadata=None) -> Optional[str]:
+    def warning_text(self, visible: str, hidden: Optional[str] = "", *, logical_platform=None, chat_id=None, metadata=None) -> Any:
         """Project mixed content: the diagnostic variant when visible, else the requested remainder.
 
         For payloads that combine a requested result (caption, answer) with an automatic
@@ -3372,8 +3371,8 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         platform replaces or stacks a sender's reactions. CANCELLED leaves it unreacted."""
         if self._OK_EMOJI is None and self._FAIL_EMOJI is None:
             return
-        add: Any = getattr(self, "_add_reaction", None)
-        remove: Any = getattr(self, "_remove_reaction", None)
+        add: Callable[..., Any] | None = getattr(self, "_add_reaction", None)
+        remove: Callable[..., Any] | None = getattr(self, "_remove_reaction", None)
         enabled = getattr(self, "_reactions_enabled", None)
         chat_id = getattr(event.source, "chat_id", None)
         message_id = getattr(event, "message_id", None)
@@ -3388,7 +3387,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
 
     async def _run_processing_hook(self, hook_name: str, *args: Any, **kwargs: Any) -> None:
         """Run a lifecycle hook without letting failures break message flow."""
-        hook = getattr(self, hook_name, None)
+        hook: Callable[..., Any] | None = getattr(self, hook_name, None)
         if not callable(hook) or (args and not sender_may_see_activity(self, args[0])):
             return
         try:
@@ -3453,7 +3452,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
     def _media_delivery_scope(self, source: Optional[SessionSource]):
         """Routed home + terminal policy for post-handler text, media and error delivery;
         a no-op without a runner or outside multiplexing."""
-        resolve = getattr(self.gateway_runner, "_media_delivery_scope_for_source", None)
+        resolve: Callable[..., Any] | None = getattr(self.gateway_runner, "_media_delivery_scope_for_source", None)
         if not callable(resolve) or source is None:
             return contextlib.nullcontext()
         try:
@@ -4585,7 +4584,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         from gateway.bot_loop_guard import configured_bot_user
         def _opt(value) -> Optional[str]:
             return str(value) if value else None
-        fields = dict(
+        fields: dict[str, Any] = dict(
             platform=self.platform, chat_id=str(chat_id), chat_name=chat_name, chat_type=chat_type,
             user_id=None if user_id is None or user_id == "" else str(user_id),
             user_name=user_name, thread_id=_opt(thread_id),

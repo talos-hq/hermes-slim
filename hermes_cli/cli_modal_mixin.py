@@ -16,9 +16,9 @@ import webbrowser
 
 from agent.i18n import t
 from hermes_cli.callbacks import prompt_for_secret
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
 
-_TIMED_OUT = object()  # sentinel returned by _poll_modal_queue when the deadline passes
+_TIMED_OUT: Any = object()  # sentinel returned by _poll_modal_queue when the deadline passes
 
 
 def _raise_if_unanswered(result) -> None:
@@ -146,7 +146,36 @@ class CLIModalMixin:
     """Modal overlays for the interactive CLI: clarify, approval, sudo/secret capture, command
     palette, slash-confirm, external editor."""
 
-    _connection_state = None
+    _connection_state: dict[str, Any] | None = None
+
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin methods this mixin calls (HermesCLI and its other mixins
+        # define them); declared here for the checker only. Overlay states are dicts while active, else None.
+        _agent_running: bool
+        _command_running: bool
+        _app: Any  # prompt_toolkit Application; the checker env has no prompt_toolkit, so it is Unknown anyway
+        _approval_lock: threading.Lock
+        _clarify_line: ClarifyLine
+        _interrupt_queue: queue.Queue
+        _pending_input: queue.Queue
+        busy_input_mode: str
+        _DESTRUCTIVE_SKIP_TOKENS: frozenset[str]
+        _clarify_state: dict[str, Any] | None
+        _sudo_state: dict[str, Any] | None
+        _secret_state: dict[str, Any] | None
+        _approval_state: dict[str, Any] | None
+        _slash_confirm_state: dict[str, Any] | None
+        _model_picker_state: dict[str, Any] | None
+        _command_palette_state: dict[str, Any] | None
+
+        def _command_available(self, slash_command: str) -> bool: ...
+        def _expand_paste_references(self, text: str | None) -> str: ...
+        def _invalidate(self, min_interval: float = 0.25) -> None: ...
+        def _paint_now(self) -> None: ...
+        def _persist_prompt_summary(self, icon: str, label: str, detail: str, outcome: str) -> None: ...
+        def _sync_program_status(self) -> None: ...
+        def handle_bang_shell(self, text: str) -> bool: ...
+        def process_command(self, command: str, *, redispatch: bool = False) -> bool: ...
 
     def _open_external_editor(self, buffer=None) -> bool:
         """Open the active input buffer in an external editor."""
@@ -294,7 +323,7 @@ class CLIModalMixin:
         ``run_in_terminal`` from there orphans the coroutine — ``_ask`` never runs, and user keystrokes leak
         into the composer instead. Fall back to a direct ``input()`` when we're off the main thread.
         """
-        result = [None]
+        result: list[str | None] = [None]
 
         def _ask():
             try:
@@ -478,7 +507,8 @@ class CLIModalMixin:
 
         entries: list[tuple[str, str, str]] = []
         for category, commands in COMMANDS_BY_CATEGORY.items():
-            for cmd, desc in commands.items():
+            commands_view: Any = commands
+            for cmd, desc in commands_view.items():
                 if self._command_available(cmd):
                     entries.append((cmd, category, desc))
         try:
@@ -800,7 +830,7 @@ class CLIModalMixin:
             return
         target = state["target"]
         name = str(target.get("name") or "")
-        answer = {"name": name, "status": "approved" if approve else "skipped"}
+        answer: dict[str, Any] = {"name": name, "status": "approved" if approve else "skipped"}
         if approve:
             answer["env"] = dict(state.get("drafts", {}).get(name, {}))
         state["phase"] = "waiting"
@@ -1069,7 +1099,7 @@ class CLIModalMixin:
 
         timeout = resolve_clarify_timeout(CLI_CONFIG)
         response_queue = queue.Queue()
-        state = {
+        state: dict[str, Any] = {
             "questions": list(questions),
             "answers": {},
             "answer_meta": {},

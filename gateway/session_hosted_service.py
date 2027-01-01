@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 from contextlib import nullcontext, suppress
 from pathlib import Path
+from typing import Any
 
 from gateway.session_contract import SessionActor
 from gateway.session_authorities import active_authority, all_authorities, async_owner_scope, serving_authorities
@@ -50,14 +51,15 @@ def probe_native_room_owner(store, *, room_id) -> bool:
     return store.hosted_rooms.probe_room_owner(str(room_id))
 
 
-class CanonicalHostedRoomService(HostedControls, HostedRoomService):
+# HostedControls.retry_room_task needs the member and generation that the shared service leaves optional.
+class CanonicalHostedRoomService(HostedControls, HostedRoomService):  # pyright: ignore[reportIncompatibleMethodOverride]
     def __init__(self, authority, loop):
         self.authority, self.loop = authority, loop
         self.member_rpcs = {}
         self._transport_installed = False
         super().__init__(None, store=authority_persistence(authority), placement='profile')
 
-    def _make_rpc(self, server):
+    def _make_rpc(self, server) -> Any:
         # Member-specific canonical transports retain exact durable history. They
         # intentionally use the runtime's receipt-capable (non-legacy) recovery path.
         return self
@@ -73,8 +75,8 @@ class CanonicalHostedRoomService(HostedControls, HostedRoomService):
         """A saved room keeps every local member it seated: unserving one bot must not stop the
         others. That member's own turns still fail (``_resolve_member_transport`` and ``attest``
         need a live home), and a new group cannot seat it (``local_profiles``)."""
-        seated = {m.get('profile') for m in room.get('members') or ()
-                  if isinstance(m, dict) and isinstance(m.get('profile'), str)
+        seated = {profile for m in room.get('members') or ()
+                  if isinstance(m, dict) and isinstance(profile := m.get('profile'), str)
                   and (m.get('target') or {}).get('kind', 'local') == 'local'}
         return tuple(sorted(set(self.local_profiles()) | seated))
 
@@ -153,7 +155,7 @@ class CanonicalHostedRoomService(HostedControls, HostedRoomService):
             return ()  # no owned room: skip the shared room-store read on this idle tick
         return tuple(b for b in super().bindings() if b.room_id in owned)
 
-    def _turn_lock(self, profile):
+    def _turn_lock(self, profile) -> Any:
         return nullcontext()
 
     def authorize_room(self, actor_subject, room_id):
@@ -348,12 +350,13 @@ def start_ready_hosted_services(runner):
         return
     for service in services:
         # start() only releases its thread; preparation and disk access happened above.
+        assert service is not None  # the None check above returned already
         service.start()
     from gateway.hosted_rooms_gateway_import import import_after_ready
     import_after_ready(serving_authorities(runner))
 
 
-async def stop_hosted_service(runner, timeout=5):
+async def stop_hosted_service(runner, timeout: float = 5):
     loop = asyncio.get_running_loop()
     deadline, stopped = loop.time() + max(0, timeout), True
     for authority in all_authorities(runner):

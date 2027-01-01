@@ -94,7 +94,7 @@ def _made_here(made: ProfileCreateReceipt, local: Optional[Path], was_profile: b
     """Whether this create made the profile ``-p <name>`` selects on this machine, given the gateway is this
     home's owner: not a profile before the request, one now, at the path the gateway reports."""
     from hermes_cli.profiles import profile_matches_home
-    return (not was_profile and _is_profile(local)
+    return (not was_profile and local is not None and _is_profile(local)
             and profile_matches_home(local.name, Path(made.path)))
 
 

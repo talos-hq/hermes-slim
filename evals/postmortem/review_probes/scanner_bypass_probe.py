@@ -25,7 +25,7 @@ from approval.detection import patterns as d
 from approval import gate as a
 b=None
 if len(sys.argv)>2:  # optional: path to a baseline approval_detection.py (e.g. from main) to compare verdicts
-    spec=importlib.util.spec_from_file_location('baseline',sys.argv[2]); b=importlib.util.module_from_spec(spec); spec.loader.exec_module(b)
+    spec=importlib.util.spec_from_file_location('baseline',sys.argv[2]); assert spec is not None and spec.loader is not None; b=importlib.util.module_from_spec(spec); spec.loader.exec_module(b)
 r='re'+'boot'
 cmd='echo "$(grep -P \'safe\' /dev/null\n'+r+')"'
 print(json.dumps({'module':d.__file__,'approval_module':a.__file__,'case':'newline command','command':cmd,'baseline':(b.detect_hardline_command(cmd) if b else None),'head':d.detect_hardline_command(cmd),'variants':list(d._command_detection_variants(cmd))}))

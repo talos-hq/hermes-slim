@@ -13,13 +13,14 @@ import contextvars
 import logging
 import os
 import shutil
+import sys
 import threading
 import time
 import importlib.util as _ilu
 from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Optional, Dict, Any
+from typing import TYPE_CHECKING, Optional, Dict, Any
 
 from utils import is_truthy_value
 from speech.transcription.settings import (
@@ -58,14 +59,17 @@ def _safe_find_spec(module_name: str) -> bool:
     try:
         return _ilu.find_spec(module_name) is not None
     except (ImportError, ValueError):
-        return module_name in globals() or module_name in os.sys.modules
+        return module_name in globals() or module_name in sys.modules
 
 
 _HAS_FASTER_WHISPER, _HAS_OPENAI, _HAS_MISTRAL, _HAS_PILK = map(
     _safe_find_spec, ("faster_whisper", "openai", "mistralai", "pilk"))
 
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
+
 # Local model singleton; the lock guards check-then-load against concurrent voice messages.
-_local_model: Optional[object] = None
+_local_model: Optional["WhisperModel"] = None
 _local_model_name: Optional[str] = None
 # See #24767.
 _local_model_lock = threading.Lock()

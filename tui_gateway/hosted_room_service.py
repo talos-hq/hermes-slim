@@ -137,7 +137,7 @@ def _grant_revoke_is_terminal(exc: PeerRunsHTTPError) -> bool:
 
 def disband_fence(service: Any, room_id: str):
     """The service's Disband fence on new peer routes; a duck-typed service without one has none."""
-    fence = getattr(service, "disbanding", None)
+    fence: Callable[[str], contextlib.AbstractContextManager[Any]] | None = getattr(service, "disbanding", None)
     return fence(room_id) if callable(fence) else contextlib.nullcontext()
 
 
@@ -152,7 +152,7 @@ def _member_of(task: Mapping[str, Any]) -> str:
     return str(payload.get("target_member_id") or payload.get("target_profile") or "")
 
 
-def _hook(obj: Any, name: str):
+def _hook(obj: Any, name: str) -> Callable[..., Any] | None:
     """Optional callable attribute of a duck-typed peer client, or None."""
     value = getattr(obj, name, None)
     return value if callable(value) else None
@@ -181,8 +181,11 @@ def live_room_services() -> list:
 class HostedRoomService:
     """Own the hosted Discussion policy and its transport-free worker."""
 
+    # Set in __init__ by a tuple assignment, which the checker widens to str.
+    placement: HostedPlacement
+
     def __init__(
-        self, server: ModuleType, *, store: Persistence, placement: HostedPlacement = "shared",
+        self, server: ModuleType | None, *, store: Persistence, placement: HostedPlacement = "shared",
         peer_routes: Mapping[tuple[str, str], PeerMemberRoute] | None = None,
         peer_clients: Mapping[Any, HostedRoomPeerClient] | None = None) -> None:
         self.server, self.store, self.placement = server, store, placement
@@ -504,7 +507,7 @@ class HostedRoomService:
         settled = 0
         for owed in hosted_rooms.due_room_grant_revokes(
                 self.store, placement=self.placement, limit=_OWED_REVOKES_PER_CYCLE, now=self.runtime.clock()):
-            key = {k: str(owed[k]) for k in ("room_id", "member_id", "grant_digest")}
+            key: dict[str, Any] = {k: str(owed[k]) for k in ("room_id", "member_id", "grant_digest")}
             try:
                 client = self._revoke_clients.get(key["grant_digest"]) or PeerRunsHTTPClient(
                     base_url=str(owed["target_url"]), api_key="", timeout_seconds=_OWED_REVOKE_TIMEOUT_SECONDS,
@@ -548,7 +551,7 @@ class HostedRoomService:
 
         def set_status(status: str):
             return lambda: self._set_route_status(*key, status)
-        tracked_client = _RouteStatusPeerClient(
+        tracked_client: Any = _RouteStatusPeerClient(
             client, live=lambda: key in self.peer_routes, on_ready=set_status("ready"),
             on_reauthorization=set_status("needs_reauthorization"),
             on_unavailable=set_status("unavailable"),
@@ -804,8 +807,9 @@ class HostedRoomService:
             if next(iter(self._list_tasks(binding.room_id, _LIVE_STATUSES)), None) is not None:
                 return
             # The snapshot holds one active discussion; its latest user message opened it.
+            snapshot_events: Any = snapshot.events
             source_seq = max(
-                (int(event["seq"]) for event in snapshot.events if event.get("kind") == "message.user"), default=None)
+                (int(event["seq"]) for event in snapshot_events if event.get("kind") == "message.user"), default=None)
             decision = discussion.plan_next_task(
                 room, list(snapshot.events), local_profiles=self.room_profiles(room),
                 initial_watermarks=snapshot.watermarks, freeze_input_context=True, limits=self.discussion_limits,
@@ -850,7 +854,7 @@ class HostedRoomService:
     def _start_router(self, binding: HostedRoomBinding, room: Mapping[str, Any], snapshot: PolicySnapshot,
                       decision: discussion.DiscussionDecision) -> None:
         """Ask the router on its own thread; the Send RPC and the policy lock never wait on a model."""
-        source = next(event for event in snapshot.events if event.get("event_id") == decision.discussion_event_id)
+        source: Any = next(event for event in snapshot.events if event.get("event_id") == decision.discussion_event_id)
         context = room_context(self.store, placement=self.placement, room_id=binding.room_id, before_seq=int(source["seq"]))
         key = (binding.room_id, str(decision.discussion_event_id))
         self._router_calls.start(
@@ -1022,7 +1026,8 @@ class HostedRoomService:
             # Refused before the user event committed: nothing of this request is in the room.
             # Both groups.send dispatchers say so (``admitted: false``), so a client may hand the
             # words back; any later failure leaves the message posted and stays unmarked.
-            exc.admitted = False
+            marked: Any = exc
+            marked.admitted = False
             raise
         # The committed event is the Send's result: a failure from here on is the room driver's,
         # which runs the same preparation on its next passes and, if it keeps failing, says so in
@@ -1209,7 +1214,7 @@ class HostedRoomService:
             live = _approvable_attempts(driver.list_tasks(self.store, placement=self.placement, room_id=room_id))
             with self._policy_lock, self._state_lock:
                 action = self._pending_actions.get(key)
-                if not requested_approval_id or not matches(action):
+                if not requested_approval_id or action is None or not matches(action):
                     raise RuntimeError("room approval is no longer pending")
                 if (member_id, task_id, execution_generation) not in live:
                     self._pending_actions.pop(key, None)

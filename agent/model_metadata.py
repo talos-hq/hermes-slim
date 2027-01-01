@@ -130,7 +130,7 @@ def _endpoint_blackholed(base_url: str) -> bool:
         return False
     key = _endpoint_host_key(base_url)
     seen = _endpoint_blackhole_cache.get(key) if key is not None else None
-    if seen is None:
+    if key is None or seen is None:
         return False
     if (time.monotonic() - seen) >= _ENDPOINT_BLACKHOLE_TTL_SECONDS:
         del _endpoint_blackhole_cache[key]
@@ -520,8 +520,7 @@ def _strip_openrouter_routing_variant(
     if base is None:
         return model
     logger.debug(
-        "Resolving context length for OpenRouter routing variant %r via base id %r",
-        model, base,
+        "Resolving context length for OpenRouter routing variant %r via base id %r", model, base,
     )
     return base
 
@@ -762,11 +761,12 @@ def detect_local_server_type(base_url: str, api_key: object = "") -> Optional[st
         with httpx.Client(timeout=2.0, headers=_auth_headers(api_key, base_url), verify=model_metadata_http.resolve_verify(base_url)) as client:
             for name, urls, check in waterfall:
                 try:
+                    r = None  # every waterfall entry lists at least one URL, so a response is always set below
                     for url in urls:
                         r = client.get(url)
                         if r.status_code == 200:
                             break
-                    if r.status_code == 200 and check(r):
+                    if r is not None and r.status_code == 200 and check(r):
                         result = name
                         break
                 except Exception as exc:
@@ -1621,7 +1621,7 @@ def _query_local_context_length_uncached(model: str, base_url: str, api_key: str
         "ollama": _ollama_ctx,
         "lm-studio": lambda client: _lmstudio_context(client, lmstudio_url, model),
         "llamacpp": lambda client: llamacpp_context(client, server_url, model),
-    }.get(server_type)
+    }.get(server_type) if server_type is not None else None
     probes = ([typed] if typed else []) + [_model_detail_ctx, lambda client: _openai_models_list_context(client, server_url, model)]
     try:
         with httpx.Client(timeout=3.0, headers=_auth_headers(api_key, base_url), verify=model_metadata_http.resolve_verify(base_url)) as client:
@@ -1892,7 +1892,8 @@ def _codex_catalog_key(keys, slug: str) -> Optional[str]:
 def _cached_codex_catalog_max(access_token: str, base_url: str, slug: str) -> Optional[int]:
     """``max_context_window`` the catalog behind ``(access_token, base_url)`` last published for ``slug``."""
     published = _codex_oauth_max_context_cache.get(_codex_oauth_token_fingerprint(access_token, base_url), {})
-    return published.get(_codex_catalog_key(published, slug))
+    key = _codex_catalog_key(published, slug)
+    return None if key is None else published.get(key)
 
 
 def _resolve_codex_oauth_context_length_with_source(model: str, access_token: str = "", base_url: str = "") -> tuple[Optional[int], str]:
@@ -2432,8 +2433,7 @@ def _estimate_message_tokens_cached(msg: Any, image_cost: int) -> int:
         pins = MemoPins()
         # Persistence-only fields (identity, timestamps, display metadata) never reach the estimate: keep them
         # out of the key so stamping them neither costs a walk nor misses the memo.
-        key = _msg_fingerprint(
-            without_persistence_fields(msg) if type(msg) is dict else msg, pins)
+        key = _msg_fingerprint(without_persistence_fields(msg) if type(msg) is dict else msg, pins)
         cached = lookup_message_tokens(key)
     except Exception:
         text, images = _compute()

@@ -14,13 +14,14 @@ import os
 import site
 import sys
 import time
+from typing import Any
 
 
 def perform(context, mode, wait, completed_state) -> dict:
     """Use the same update objects for the query and the requested operation."""
     updates = wait(context.get_app_and_optional_store_package_updates_async())
     packages = [update.package.id.full_name for update in updates]
-    result = {"available": bool(updates), "packages": packages, "ok": True}
+    result: dict[str, Any] = {"available": bool(updates), "packages": packages, "ok": True}
     if mode == "check" or not updates:
         return result
     request = {

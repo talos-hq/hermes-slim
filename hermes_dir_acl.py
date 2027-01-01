@@ -33,8 +33,9 @@ import os
 import stat
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Container, Iterator
 from pathlib import Path
+from typing import Any
 
 log = logging.getLogger(__name__)
 
@@ -95,8 +96,9 @@ def _token_dword(pid: int | None, info_class: int) -> int | None:
     import ctypes
     from ctypes import wintypes
 
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    advapi = win_ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = win_ctypes.WinDLL("kernel32", use_last_error=True)
     kernel.GetCurrentProcess.restype = wintypes.HANDLE
     kernel.OpenProcess.restype = wintypes.HANDLE
     kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -151,8 +153,9 @@ def _grant_with_pywin32(path: Path, is_dir: bool, expected: str | None = None) -
     user_sid = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
     # Act on the handle, never the name: GetFileSecurity/SetFileSecurity resolve a junction or symlink
     # to its target, so a swap after the lstat check would still redirect the grant.
-    handle = win32file.CreateFile(str(path), _READ_CONTROL | _WRITE_DAC, _FILE_SHARE_ALL, None, _OPEN_EXISTING,
-                                  _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT, None)
+    # pywin32's stubs type the handle arguments as int; CreateFile returns a PyHANDLE object.
+    handle: Any = win32file.CreateFile(str(path), _READ_CONTROL | _WRITE_DAC, _FILE_SHARE_ALL, None, _OPEN_EXISTING,
+                                       _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT, None)
     try:
         if expected is not None:
             # A parent swapped for a junction after the lstat checks resolves the name elsewhere.
@@ -460,7 +463,7 @@ def repair_user_dir(path: str | Path) -> None:
         _grant_dirs(target, [target])
 
 
-def _grant_dirs(target: Path, to_grant: list[Path], fresh: set[Path] = frozenset()) -> None:
+def _grant_dirs(target: Path, to_grant: list[Path], fresh: Container[Path] = frozenset()) -> None:
     """Grant *to_grant*; a dir in *fresh* (this call created it) is always granted, an existing
     one once per verified object identity."""
     # A junction/symlink planted at (or swapped in for) the leaf, a created component, or any

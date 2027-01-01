@@ -151,7 +151,7 @@ def _maintain_pack_health(repo_root: str) -> None:
         # A linked worktree's or submodule's ``.git`` is a file; its objects live in the common dir.
         git_dir = common_git_dir(repo_root)
         pack_dir = git_dir / "objects" / "pack" if git_dir else None
-        if pack_dir is None or not pack_dir.is_dir():
+        if git_dir is None or pack_dir is None or not pack_dir.is_dir():
             return
         packs = len(list(pack_dir.glob("*.pack")))
         if packs >= _PACK_SPRAWL_THRESHOLD and _claim_repack_slot(git_dir):
@@ -859,7 +859,7 @@ def _tree_still_served(db_path: str, worktree_path: str) -> Optional[str]:
     return "cron" if _cron_bound_to_tree(worktree_path, chats) else None
 
 
-def _cron_bound_to_tree(worktree_path: str, chats: set) -> bool:
+def _cron_bound_to_tree(worktree_path: str, chats: frozenset) -> bool:
     """An enabled, non-terminal cron job whose ``workdir`` is inside the tree, or whose origin is
     the local chat of a session there. Reads ``jobs.json`` directly (``load_jobs`` may repair-write);
     an unreadable store fails SAFE."""
@@ -877,7 +877,8 @@ def _cron_bound_to_tree(worktree_path: str, chats: set) -> bool:
     for job in jobs if isinstance(jobs, list) else ():
         if not isinstance(job, dict) or not is_job_runnable(job) or is_terminal_job(job):
             continue
-        origin = job.get("origin") if isinstance(job.get("origin"), dict) else {}
+        raw_origin = job.get("origin")
+        origin = raw_origin if isinstance(raw_origin, dict) else {}
         if inside(job.get("workdir")) or (
                 str(origin.get("platform") or "").lower() == "local" and str(origin.get("chat_id") or "") in chats):
             return True

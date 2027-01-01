@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """``config.set`` — one JSON-RPC method, dispatched on ``key`` through ``_CONFIG_SETTERS``. Bodies
 are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare. Each
 ``_set_*`` takes ``(rid, params, key, value, session)`` and returns the JSON-RPC envelope.
@@ -10,6 +11,60 @@ from hermes_cli.config_backend import ConfigWriteError
 from hermes_constants import INDICATOR_STYLES
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import get_hermes_home
+    from pathlib import Path
+    from tui_gateway import git_probe
+    from tui_gateway.user_messages import AGENT_STILL_STARTING
+    from utils import is_truthy_value
+    import contextlib
+    from .agent_callbacks import _apply_personality_to_session, _validate_personality
+    from .agent_factory import (
+        _MOUSE_TRACKING_ALIASES,
+        _coerce_statusbar,
+        _config_model_target,
+        _display_mouse_tracking,
+        _load_service_tier,
+        _load_tool_progress_mode,
+        _persist_live_session_runtime,
+        _resolve_model,
+    )
+    from .change_watcher import _note_skin_broadcast, resolve_skin
+    from .model_switch import (
+        _apply_model_switch,
+        _pending_switch_selection_warning,
+        _restart_completed_failed_agent_build,
+        _session_profile_runtime_scope,
+    )
+    from .server import (
+        _APPROVAL_MODES,
+        _BOOL_WORDS,
+        _DETAIL_MODES,
+        _DETAIL_SECTION_NAMES,
+        _DISPLAY_TOGGLE_KEYS,
+        _STATUSBAR_MODES,
+        _broadcast_global_event,
+        _display_cfg,
+        _emit,
+        _err,
+        _hermes_home,
+        _load_busy_input_mode,
+        _load_cfg,
+        _load_cfg_raw,
+        _ok,
+        _save_cfg,
+        _session_info,
+        _sessions,
+        _write_config_changes,
+        _write_config_key,
+        _write_config_keys,
+    )
+    from .session_lifecycle import SessionNotOwned
+    from .session_registry import _sess_nowait, _start_agent_build, _wait_agent
+    from .session_workdir import _session_db
+    from .store_handles import _persistence_for
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -67,8 +122,10 @@ def _write_display_sections(*, sections=None, drop_sections=(), **display_fields
         _write_config_changes(sets, tuple(f"display.sections.{name}" for name in drop_sections))
         return
     cfg = _load_cfg_raw()
-    display = cfg.get("display") if isinstance(cfg.get("display"), dict) else {}
-    cur = display.get("sections") if isinstance(display.get("sections"), dict) else {}
+    display = cfg.get("display")
+    display = display if isinstance(display, dict) else {}
+    cur = display.get("sections")
+    cur = cur if isinstance(cur, dict) else {}
     display.update(display_fields)
     cur.update(sections or {})
     for name in drop_sections:
@@ -200,7 +257,7 @@ def _set_model(rid, params, key, value, session):
                 return _err(rid, 5032, AGENT_STILL_STARTING)
         failed_agent_init = (
             failed_agent_init and session.get("agent") is None and session.get("agent_error") is not None
-            and session.get("agent_ready") is failed_ready and failed_ready.is_set())
+            and session.get("agent_ready") is failed_ready and failed_ready is not None and failed_ready.is_set())
         if session.get("agent") is None and not explicit_provider.strip() and not failed_agent_init:
             _start_agent_build(sid, session)
             if init_err := _cfgset_await_agent(session, rid):
@@ -278,7 +335,7 @@ def _set_fast(rid, params, key, value, session):
         session["create_service_tier_override"] = {"fast": "priority", "normal": ""}.get(nv, nv)
     else:
         _write_config_key("agent.service_tier", nv)
-    if agent is not None:
+    if agent is not None and session is not None:
         agent.service_tier = {"fast": "priority", "normal": None}.get(nv, nv)
         current_overrides = {k: v for k, v in (getattr(agent, "request_overrides", {}) or {}).items()
                              if k not in ("service_tier", "speed")}
@@ -593,7 +650,9 @@ def _(rid, params: dict) -> dict:
     session = _sessions.get(params.get("session_id", ""))
     if session is None and params.get("session_id") and key in _SESSION_SCOPED_KEYS \
             and _word(params.get("scope")) != "global":
-        return _sess_nowait(params, rid)[1]
+        _, stale = _sess_nowait(params, rid)
+        assert stale is not None  # _sess_nowait returns an error whenever it returns no session
+        return stale
     handler = _CONFIG_SETTERS.get(key)
     if handler is None and key.startswith("details_mode."):
         handler = _set_details_section

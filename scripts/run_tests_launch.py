@@ -74,6 +74,7 @@ def _start_fork_server(repo_root: Path) -> _ForkServer:
     ).stdout)
     import pytest
 
+    assert pytest.__file__ is not None  # pytest is a regular package, so __file__ is always set
     return _ForkServer(ctx, [str(repo_root), *base], str(Path(pytest.__file__).with_name("__main__.py")))
 
 

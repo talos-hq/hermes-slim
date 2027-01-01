@@ -7,6 +7,7 @@ from typing import Any, Optional, Tuple, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from agent.credential_pool import PooledCredential
+    from agent.credential_pool import CredentialPool
 
 
 def _cleared_status_copy(entry: PooledCredential) -> PooledCredential:
@@ -24,6 +25,13 @@ class CredentialNotSavedError(RuntimeError):
 
 
 class CredentialPoolAdminMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _find = CredentialPool._find
+        _lock = CredentialPool._lock
+        _persist = CredentialPool._persist
+        _replace_entry = CredentialPool._replace_entry
+        provider = CredentialPool.provider
+
     def reset_status(self, credential_id: str) -> Optional[PooledCredential]:
         """Clear only the target's local error state, preserving sibling cooldowns."""
         with self._lock:

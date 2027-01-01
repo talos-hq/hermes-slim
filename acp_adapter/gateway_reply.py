@@ -4,8 +4,13 @@ permission bubbles closed as the in-process agent closed them. Mixed into ``Gate
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 import acp
+
+if TYPE_CHECKING:
+    from acp_adapter.events import AssistantMessageIdAllocator
+    from acp_adapter.tools import Args
 
 logger = logging.getLogger(__name__)
 
@@ -17,6 +22,14 @@ def _text(payload):
 
 
 class GatewayReplyMixin:
+    # State created by GatewayACPAgent.__init__ (acp_adapter/gateway_server.py); declared for the type checker only.
+    _conn: acp.Client | None
+    _streamed: dict[str, str]
+    _segments: dict[str, list[str]]
+    _cut: dict[str, str]
+    _tool_args: dict[tuple[str, str], tuple[str, Args, str]]
+    _message_ids: dict[str, AssistantMessageIdAllocator]
+
     async def _project_tool(self, kind, sid, editor_id, aid, payload):
         """``tool.start`` / ``tool.complete`` as the in-process callbacks projected them (#134889 ACP-15)."""
         from acp_adapter.tools import build_tool_complete, build_tool_start, coerce_tool_args
@@ -137,6 +150,7 @@ class GatewayReplyMixin:
             option.option_id == getattr(outcome, "option_id", None) and option.kind.startswith("allow")
             for option in options)
         try:
+            assert self._conn is not None  # None already raised AttributeError here, caught by the same except
             await self._conn.session_update(session_id=editor_id, update=acp.update_tool_call(
                 tool_call.tool_call_id, status="completed" if allowed else "failed"))
         except Exception:

@@ -402,7 +402,7 @@ def worker_claim_origin(holder, params):
     return json.loads(row[0])['worker_assignment']['parent'] if row else params['session_id']
 
 
-def worker_retry_target(holder, params):
+def worker_retry_target(holder, params) -> str:
     """Transport verification accepts old targets only for exact publication replay."""
     if params.get('operation') != 'compression.publish':
         return params['session_id']

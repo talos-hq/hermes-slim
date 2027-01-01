@@ -43,7 +43,8 @@ def moves_from_source(source: str | None) -> dict[str, str]:
     """The ``MOVES`` table in the text of a ``moves.py``, read without importing it (any tree's copy)."""
     for node in ast.parse(source or "").body:
         targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
-        if any(isinstance(t, ast.Name) and t.id == "MOVES" for t in targets) and node.value is not None:
+        if (any(isinstance(t, ast.Name) and t.id == "MOVES" for t in targets)
+                and isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None):
             return dict(ast.literal_eval(node.value))
     return {}
 

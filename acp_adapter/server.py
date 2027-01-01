@@ -110,7 +110,8 @@ _HISTORY_CHUNK_TYPES = {
 
 def _history_tool_call_name_args(tool_call: dict[str, Any]) -> tuple[str, dict[str, Any]]:
     """Extract function name/arguments from an OpenAI-style tool_call."""
-    function = tool_call.get("function") if isinstance(tool_call.get("function"), dict) else {}
+    function = tool_call.get("function")
+    function = function if isinstance(function, dict) else {}
     name = str(function.get("name") or tool_call.get("name") or "unknown_tool")
     raw_args = function.get("arguments") or tool_call.get("arguments") or tool_call.get("args") or {}
     return name, coerce_tool_args(raw_args)
@@ -303,6 +304,7 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
     async def _send(self, session_id: str, update: Any, *, fail_msg: str, level: int = logging.WARNING) -> bool:
         """``session_update`` that logs instead of raising; False on failure."""
         try:
+            assert self._conn is not None  # None raised AttributeError here, caught by the same except
             await self._conn.session_update(session_id=session_id, update=update)
             return True
         except Exception:
@@ -447,7 +449,9 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
         if not self._conn:
             return
         try:
-            row = self.session_manager._get_persistence().sessions.get(session_id)
+            persistence = self.session_manager._get_persistence()
+            assert persistence is not None  # None raised AttributeError here, caught by the same except
+            row = persistence.sessions.get(session_id)
         except Exception:
             logger.debug("Could not read ACP session info for %s", session_id, exc_info=True)
             return
@@ -1139,7 +1143,8 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
         normalized_mode = str(mode_id or "").strip()
         if normalized_mode not in self._MODES:
             normalized_mode = self._MODE_DEFAULT
-        state.mode = normalized_mode
+        session_attrs: Any = state  # mode is a runtime attribute, not a SessionState field
+        session_attrs.mode = normalized_mode
         self.session_manager.save_session(session_id)
         logger.info("Session %s: mode switched to %s", session_id, normalized_mode)
         return SetSessionModeResponse()
@@ -1153,14 +1158,15 @@ class HermesACPAgent(SlashCommandsMixin, acp.Agent):
             logger.warning("Session %s: config update requested for missing session", session_id)
             return None
 
+        session_attrs: Any = state  # mode/config_options are runtime attributes, not SessionState fields
         if str(config_id) == self._EDIT_APPROVAL_POLICY_CONFIG_ID:
-            state.mode = self._EDIT_APPROVAL_POLICY_TO_MODE.get(str(value), self._MODE_DEFAULT)
+            session_attrs.mode = self._EDIT_APPROVAL_POLICY_TO_MODE.get(str(value), self._MODE_DEFAULT)
         else:
             options = getattr(state, "config_options", None)
             if not isinstance(options, dict):
                 options = {}
             options[str(config_id)] = value
-            state.config_options = options
+            session_attrs.config_options = options
         self.session_manager.save_session(session_id)
         logger.info("Session %s: config option %s updated", session_id, config_id)
         return SetSessionConfigOptionResponse(config_options=[])

@@ -103,7 +103,8 @@ def _worker_usage(holder, conn, session_id, payload, *, auxiliary=False):
             from ._context import stamp_cache_generation
             payload = dict(payload, prompt_cache_clock=stamp_cache_generation(conn, session_id,
                                                                               payload['prompt_cache_clock']))
-        _update_token_counts_in_transaction(holder, conn, session_id, **payload)
+        token_kwargs: dict[str, Any] = payload
+        _update_token_counts_in_transaction(holder, conn, session_id, **token_kwargs)
         # The managed worker's platform is the policy label (gui), not the in-process
         # agent surface (desktop). Stamp the same created_surface the insert uses.
         from session_rules.surfaces import created_surface

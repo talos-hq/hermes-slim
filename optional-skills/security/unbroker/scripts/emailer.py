@@ -27,6 +27,7 @@ import re
 import smtplib
 import ssl
 import time
+from collections.abc import Mapping
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -51,7 +52,7 @@ def _domain(address: str) -> str:
     return address.rsplit("@", 1)[-1].lower() if "@" in address else ""
 
 
-def smtp_settings(env: dict | None = None) -> dict | None:
+def smtp_settings(env: Mapping[str, str] | None = None) -> dict | None:
     """SMTP connection settings, or None when sending is not configured."""
     env = os.environ if env is None else env
     address, password = env.get("EMAIL_ADDRESS"), env.get("EMAIL_PASSWORD")
@@ -65,7 +66,7 @@ def smtp_settings(env: dict | None = None) -> dict | None:
     return {"host": host, "port": port, "address": address, "password": password}
 
 
-def imap_settings(env: dict | None = None) -> dict | None:
+def imap_settings(env: Mapping[str, str] | None = None) -> dict | None:
     """IMAP connection settings, or None when inbox reading is not configured."""
     env = os.environ if env is None else env
     address, password = env.get("EMAIL_ADDRESS"), env.get("EMAIL_PASSWORD")
@@ -79,7 +80,7 @@ def imap_settings(env: dict | None = None) -> dict | None:
     return {"host": host, "port": port, "address": address, "password": password}
 
 
-def available(env: dict | None = None) -> dict:
+def available(env: Mapping[str, str] | None = None) -> dict:
     return {"smtp": smtp_settings(env) is not None, "imap": imap_settings(env) is not None}
 
 
@@ -183,7 +184,7 @@ def _connection_is_tls(smtp) -> bool:
 
 
 def send(broker: dict, body_text: str, to: str | None = None,
-         env: dict | None = None, _smtp_factory=None,
+         env: Mapping[str, str] | None = None, _smtp_factory=None,
          min_interval: float = 0.0, max_retries: int = 3,
          _sleep=time.sleep, _now=time.time, _rate_state=None) -> dict:
     """Send an opt-out/legal request to the broker's own opt-out address.
@@ -315,7 +316,7 @@ def _broker_domains(broker: dict) -> list[str]:
     return sorted(tails)
 
 
-def fetch_recent(env: dict | None = None, since_days: int = 3, limit: int = 30,
+def fetch_recent(env: Mapping[str, str] | None = None, since_days: int = 3, limit: int = 30,
                  _imap_factory=None) -> list[dict]:
     """Fetch recent inbox messages: [{from, subject, date, text}], newest first."""
     settings = imap_settings(env)
@@ -378,7 +379,7 @@ def link_from_messages(messages: list[dict], broker: dict) -> dict | None:
     return None
 
 
-def find_verification_link(broker: dict, env: dict | None = None, since_days: int = 3,
+def find_verification_link(broker: dict, env: Mapping[str, str] | None = None, since_days: int = 3,
                            _imap_factory=None) -> dict | None:
     """Poll the inbox and return the broker's verification link (or None yet)."""
     messages = fetch_recent(env, since_days=since_days, _imap_factory=_imap_factory)

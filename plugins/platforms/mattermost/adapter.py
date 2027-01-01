@@ -313,12 +313,13 @@ class MattermostAdapter(BasePlatformAdapter):
         return await self._send_url_as_file(chat_id, image_url, caption, reply_to, "image", metadata)
 
     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
-                              reply_to: Optional[str] = None, metadata: _Metadata = None) -> SendResult:
+                              reply_to: Optional[str] = None, metadata: _Metadata = None,
+                              **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, image_path, caption, reply_to, metadata=metadata)
 
     async def send_document(
         self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: _Metadata = None) -> SendResult:
+        reply_to: Optional[str] = None, metadata: _Metadata = None, **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, file_path, caption, reply_to, file_name, metadata)
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None,
@@ -326,7 +327,7 @@ class MattermostAdapter(BasePlatformAdapter):
         return await self._send_local_file(chat_id, audio_path, caption, reply_to, metadata=metadata)
 
     async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, metadata: _Metadata = None) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: _Metadata = None, **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, video_path, caption, reply_to, metadata=metadata)
 
     def format_message(self, content: str) -> str:
@@ -351,6 +352,8 @@ class MattermostAdapter(BasePlatformAdapter):
             logger.warning("Mattermost: blocked unsafe URL (SSRF protection)")
             return await fallback()
         import aiohttp
+        file_data = None  # every path that reaches the check below assigns it; pyright cannot see that
+        ct = "application/octet-stream"
         for attempt in range(3):  # retry 5xx/429 and network errors twice with linear backoff
             try:
                 async with ssrf_checked_aiohttp_get(self._session, url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
@@ -483,8 +486,9 @@ class MattermostAdapter(BasePlatformAdapter):
                     return
                 # Permanent auth failure: escalate via the fatal-error hook (a bare return leaves is_connected()
                 # healthy with a dead listener). Type-based: substring "401" matching misclassified transient errors.
-                if isinstance(exc, aiohttp.WSServerHandshakeError) and exc.status in {401, 403}:
-                    logger.error("Mattermost WS auth failed (HTTP %d) — stopping reconnect", exc.status)
+                handshake: Any = exc  # aiohttp is not resolvable in the checker env; WSServerHandshakeError has .status
+                if isinstance(exc, aiohttp.WSServerHandshakeError) and handshake.status in {401, 403}:
+                    logger.error("Mattermost WS auth failed (HTTP %d) — stopping reconnect", handshake.status)
                     # Escalate through the fatal-error hook instead of a bare return: the old silent exit
                     # left _running True, so is_connected() kept reporting healthy while the listener was
                     # dead and the gateway was never told (OOF-156 class). Type-based only — the substring
@@ -492,7 +496,7 @@ class MattermostAdapter(BasePlatformAdapter):
                     # message merely contained "401" (#80489).
                     self._set_fatal_error(
                         "mattermost_auth_error",
-                        f"Mattermost WebSocket authentication rejected (HTTP {exc.status}). The bot token is "
+                        f"Mattermost WebSocket authentication rejected (HTTP {handshake.status}). The bot token is "
                         "invalid, revoked, or lacks permission — check MATTERMOST_TOKEN and the bot account in "
                         "the System Console.", retryable=False)
                     await self._notify_fatal_error()

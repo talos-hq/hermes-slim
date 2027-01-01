@@ -328,4 +328,4 @@ def _prompt_auth_credentials_choice(title: str) -> str:
     _print_numbered(title, choices, 0)
     print()
     choice = _ask("  Choice [1/2/3]: ", raw=True, cancel_msg=None, on_cancel="1")
-    return {"2": "reauth", "3": "cancel"}.get(choice, "use")
+    return {"2": "reauth", "3": "cancel"}.get(choice or "", "use")

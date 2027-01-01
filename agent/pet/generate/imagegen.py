@@ -12,6 +12,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agent.image_gen_provider import ImageGenProvider
 from tools.tool_backend_helpers import NOUS_MANAGED_PROVIDER
@@ -188,8 +189,8 @@ def generate(
     # Providers disagree on the ref kwarg name: our OpenRouter/Nous backends read
     # ``reference_images``, OpenAI's gpt-image-2 reads ``reference_image_urls``.
     # Send both; each ignores the other.
-    ref_kwargs = {"reference_images": refs, "reference_image_urls": refs} if refs else {}
-    model_kwargs = {"model": sprite.model} if sprite.model else {}
+    ref_kwargs: dict[str, list[str]] = {"reference_images": refs, "reference_image_urls": refs} if refs else {}
+    model_kwargs: dict[str, Any] = {"model": sprite.model} if sprite.model else {}
 
     def _run(extra: dict) -> tuple[Path | None, str]:
         try:

@@ -93,7 +93,7 @@ def _task_payload(value: Any) -> tuple[dict[str, Any], str, str]:
     prompt = text(value["prompt"], error=DriverValidationError, label="prompt", max_bytes=MAX_PROMPT_BYTES, strip=False)
     source_event_seq = _bounded_int(
         value["source_event_seq"], message="source_event_seq must be a positive integer", low=1)
-    normalized = {"target_profile": target_profile, "prompt": prompt, "source_event_seq": source_event_seq}
+    normalized: dict[str, Any] = {"target_profile": target_profile, "prompt": prompt, "source_event_seq": source_event_seq}
     if "input_context" in value:
         from gateway.hosted_room_task_input import validate_task_input
 

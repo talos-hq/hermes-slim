@@ -56,7 +56,7 @@ async def handle_setup_files_command(
         except Exception:
             logger.debug("[GoogleChat] /setup-files reply send failed", exc_info=True)
 
-    async def _run_helper(step: str, exit_key: Optional[str], fn: Callable[..., Any], *args: Any):
+    async def _run_helper(step: str, exit_key: Optional[str], fn: Callable[..., Any], *args: Any) -> Any:  # str, _EXITED or None
         """Captured helper output; ``None`` after replying on failure. ``exit_key``
         is the catalog key of the reply on ``SystemExit`` (the helpers' failure signal);
         ``None`` tolerates the exit and returns ``_EXITED``."""

@@ -4,6 +4,7 @@ import json
 import logging
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -190,7 +191,8 @@ def _plugin_engine(authority, policy, config, model, runtime, resident, target, 
     from agent.model_metadata import get_model_context_length
     thresholds = (config.get('compression') or {}).get('model_thresholds')
     if isinstance(thresholds, dict) and thresholds:  # before update_model, like agent init
-        engine.model_thresholds = {str(k): float(v) for k, v in thresholds.items()}
+        marked: Any = engine  # the runtime-only attribute is not declared on ContextEngine
+        marked.model_thresholds = {str(k): float(v) for k, v in thresholds.items()}
     from hermes_cli.config import get_compatible_custom_providers
     base_url, api_key = runtime.get('base_url') or '', runtime.get('api_key') or ''
     provider = runtime.get('provider') or ''

@@ -572,13 +572,14 @@ class _CatalogAliases(dict):
     def __contains__(self, key: object) -> bool:
         return dict.__contains__(self, key) or key in self._plugin_aliases()
 
-    def items(self) -> list[tuple[str, str]]:
+    # Snapshot lists, not dict views, so the overrides are typed Any.
+    def items(self) -> Any:
         return [*dict.items(self), *self._plugin_aliases().items()]
 
-    def keys(self) -> list[str]:
+    def keys(self) -> Any:
         return [key for key, _ in self.items()]
 
-    def values(self) -> list[str]:
+    def values(self) -> Any:
         return [value for _, value in self.items()]
 
     def __iter__(self):

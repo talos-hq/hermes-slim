@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Awaitable, Callable, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 logger = logging.getLogger(__name__)
 
@@ -64,14 +64,15 @@ class ApprovalRequest:
         if allow_permanent:
             choices.append("always")
         choices.append("deny")
-        fields = dict(
+        fields: dict[str, Any] = dict(
             schema_version=1, request_id=uuid.uuid4().hex, command=command,
             description=description, pattern_key=pattern_key, pattern_keys=list(pattern_keys),
             surface=surface, timeout_seconds=timeout_seconds, allowed_choices=choices,
         )
         canonical = json.dumps({**fields, "session_key": session_key}, sort_keys=True, separators=(",", ":"))
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        return cls(**{**fields, "pattern_keys": pattern_keys, "allowed_choices": tuple(choices)}, digest=digest)
+        kwargs: dict[str, Any] = {**fields, "pattern_keys": pattern_keys, "allowed_choices": tuple(choices)}
+        return cls(**kwargs, digest=digest)
 
     def respond(self, choice: ApprovalChoice | str) -> ApprovalDecision:
         """Build the correlated response a transport should return."""
@@ -161,7 +162,11 @@ def invoke_approval_transport(
                     logger.debug("Approval transport poll callback failed", exc_info=True)
 
     failure = _validate_decision(kind, value, completed_at, deadline, request)
-    return _deny(failure) if failure is not None else ApprovalTransportResult(value.choice)
+    if failure is not None:
+        return _deny(failure)
+    assert isinstance(value, ApprovalDecision)  # _validate_decision rejects anything else
+    choice: Any = value.choice  # _validate_decision has checked it against request.allowed_choices
+    return ApprovalTransportResult(choice)
 
 
 def _validate_decision(kind, value, completed_at, deadline, request) -> str | None:

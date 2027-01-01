@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, NamedTuple, Optional
+from typing import TYPE_CHECKING, AbstractSet, Any, Callable, NamedTuple, Optional
 
 # Several of these look unused here but are resolved BARE by split-module bodies rebound onto this
 # namespace (method_ctx.bind_module) — deleting one breaks a handler at call time, not import time.
@@ -91,7 +91,7 @@ def _panic_hook(exc_type, exc_value, exc_tb):
 
 sys.excepthook = _panic_hook
 threading.excepthook = lambda args: _record_crash(
-    "thread exception", args.exc_type, args.exc_value, args.exc_traceback, thread_name=args.thread.name)
+    "thread exception", args.exc_type, args.exc_value, args.exc_traceback, thread_name=getattr(args.thread, "name", "unknown"))
 
 with contextlib.suppress(Exception):
     from hermes_cli.banner import prefetch_update_check
@@ -101,7 +101,7 @@ with contextlib.suppress(Exception):
 from tui_gateway.render import make_stream_renderer, render_diff, render_message
 
 _sessions: dict[str, dict] = {}
-_methods: dict[str, callable] = {}
+_methods: dict[str, Callable[..., Any]] = {}
 _db = None
 _db_error: str | None = None
 _stdout_lock = threading.Lock()
@@ -429,8 +429,7 @@ def _db_unavailable_error(rid, *, code: int):
     from storage_user_copy import describe_storage_failure, storage_failure_details
     failure = describe_storage_failure(_db_error)
     return _err(
-        rid, code,
-        f"Session storage is unavailable: {failure.gloss}. {failure.action}",
+        rid, code, f"Session storage is unavailable: {failure.gloss}. {failure.action}",
         data={"code": failure.code, "cause": failure.cause, "details": storage_failure_details(_db_error)})
 
 
@@ -619,7 +618,7 @@ def unregister_live_transport(transport: Transport | None) -> None:
     _server_requests.forget(transport)
 
 
-def _broadcast_global_event(event: str, payload: dict | None = None, *, skip=frozenset()) -> None:
+def _broadcast_global_event(event: str, payload: dict | None = None, *, skip: AbstractSet[Any] = frozenset()) -> None:
     """Fan a session-less, surface-global event (``skin.changed``) to every connected client — background
     emitters bottom out at stdio in ``write_json``'s ladder. No registered transports → ``_emit`` when stdout is the
     stdio TUI's JSON-RPC channel, else dropped (nobody is listening; stdout is a log sink)."""
@@ -736,7 +735,7 @@ def _status_update(sid: str, kind: str, text: str | None = None):
 
 
 def _image_meta(path: Path) -> dict:
-    meta = {"name": path.name}
+    meta: dict[str, object] = {"name": path.name}
     with contextlib.suppress(Exception):
         from PIL import Image
         with Image.open(path) as img:
@@ -1109,7 +1108,7 @@ def _live_session_agent_db(session: dict | None):
     return None if db is None else (agent, session_key, db)
 
 
-def _persist_live_session_system_prompt(session: dict | None) -> None:
+def _persist_live_session_system_prompt(session: Any) -> None:
     """Refresh the stored system prompt after a live runtime identity change."""
     live = _live_session_agent_db(session)
     if live is None or not hasattr(live[0], "_build_system_prompt"):
@@ -1276,8 +1275,7 @@ def _restart_slash_worker(sid: str, session: dict):
 def _get_usage(agent) -> dict:
     g = lambda k, fb=None: getattr(agent, k, 0) or (getattr(agent, fb, 0) if fb else 0)
     usage = {
-        "model": getattr(agent, "model", "") or "",
-        "input": g("session_input_tokens", "session_prompt_tokens"),
+        "model": getattr(agent, "model", "") or "", "input": g("session_input_tokens", "session_prompt_tokens"),
         "output": g("session_output_tokens", "session_completion_tokens"),
         "reasoning": g("session_reasoning_tokens"), "prompt": g("session_prompt_tokens"),
         "completion": g("session_completion_tokens"), "total": g("session_total_tokens"),
@@ -1476,8 +1474,7 @@ def _session_info(agent, session: dict | None = None) -> dict:
     reasoning_effort_wire = session_effort_wire(
         reasoning_effort, pending_provider or provider, model, getattr(agent, "api_mode", None), getattr(agent, "base_url", None))
     info: dict = {
-        "model": model,
-        "provider": pending_provider or provider,
+        "model": model, "provider": pending_provider or provider,
         "reasoning_effort": reasoning_effort, "reasoning_effort_wire": reasoning_effort_wire,
         "service_tier": service_tier,
         "fast": service_tier in STATIC_TIERS and _fast_tier_applies(agent, model, pending_provider or provider,
@@ -1596,7 +1593,7 @@ class _RuntimeFallbackResolution(NamedTuple):
 
 
 
-def _hydrate_session_cwd(sid: str, key: str, session_db, profile_home: str | None) -> None:
+def _hydrate_session_cwd(sid: str, key: str, session_db, profile_home: str | Path | None) -> None:
     """Adopt the stored row's cwd and fill missing Git metadata, or persist a fresh cwd."""
     owns_db, db = False, session_db
     if db is None and not profile_home:
@@ -1924,7 +1921,7 @@ _WORKER_BLOCKED_COMMANDS: frozenset[str] = frozenset({"backup"})
 
 
 # argv shapes that must not run headless in the gateway process → user hint.
-_CLI_EXEC_BLOCKED = {
+_CLI_EXEC_BLOCKED: dict[tuple[str, ...], str] = {
     ("setup",): "`hermes setup` needs a full terminal — run it outside the TUI",
     ("gateway",): "`hermes gateway` is long-running — run it in another terminal",
     ("sessions", "browse"): "`hermes sessions browse` is interactive — use /resume here, or run browse in another terminal",
@@ -1984,6 +1981,9 @@ from . import (
     methods_display as _methods_display, methods_display_watch as _methods_display_watch,
     methods_onboarding as _methods_onboarding, methods_i18n as _methods_i18n, methods_machine as _methods_machine,
     methods_shared_metrics as _methods_shared_metrics, methods_plugin_catalog as _methods_plugin_catalog, methods_workflows as _methods_workflows)
+
+if TYPE_CHECKING:
+    from ._server_globals import *
 
 for _m in (
     _session_registry, _agent_factory, _slash_worker_client, _store_handles,

@@ -10,7 +10,7 @@ import time
 import urllib.request
 from dataclasses import dataclass, field, fields
 from datetime import datetime, timezone, UTC
-from typing import Any, Literal, Optional
+from typing import Any, Literal, Optional, TypeGuard
 
 from hermes_cli.nous_billing import BillingLookupFailure, classify_billing_lookup_failure
 
@@ -219,6 +219,7 @@ def format_usage_window_block_guidance(account_info: Optional[NousPortalAccountI
         fix = "Update your card to restore included usage" if paused_for_payment(paused) else "Included usage is paused"
         return f"{fix}, or add credits to keep going now: {nous_portal_billing_url(account_info)}"
     from agent.plan_limits import ADD_CREDITS_AND_KEEP_GOING, USE_CREDITS, credits_action
+    assert account_info is not None  # a usage window exists only on a non-None account
     purchased = getattr(account_info.paid_service_access_info, "purchased_credits_remaining", None)
     action = credits_action(getattr(window, "keep_going_on_credits", None),
                             int(purchased * 1_000_000) if isinstance(purchased, (int, float)) else None)
@@ -699,7 +700,7 @@ def _tool_access_from_value(value: Any) -> Optional[NousToolAccessInfo]:
 
 def _coerced_dataclass(cls, value: Any):
     """Build ``cls`` from a payload dict (field names = payload keys), coercing by declared type."""
-    return cls(**{f.name: _COERCERS[f.type](value.get(f.name)) for f in fields(cls)}) if isinstance(value, dict) else None
+    return cls(**{f.name: _COERCERS[str(f.type)](value.get(f.name)) for f in fields(cls)}) if isinstance(value, dict) else None
 
 
 def _subscription_from_payload(value: Any) -> Optional[NousPortalSubscriptionInfo]:
@@ -719,7 +720,7 @@ def _error_info(
     )
 
 
-def _nonblank(value: Any) -> bool:
+def _nonblank(value: Any) -> TypeGuard[str]:
     return isinstance(value, str) and bool(value.strip())
 
 

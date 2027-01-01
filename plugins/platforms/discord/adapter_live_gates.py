@@ -8,9 +8,15 @@ resolution of username entries to IDs (a username added later matches only after
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any
 
 from gateway.platforms._shared import bridge_owns_env, mark_live_gate_baseline, refresh_live_gate_extra
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.config import PlatformConfig
+    from plugins.platforms.discord.adapter import DiscordAdapter
+    from typing import Optional
 
 # The ``extra`` keys the gate reads (``DiscordAdapter._gate_raw``): refreshed together so env and
 # extra never disagree about which config they came from.
@@ -21,9 +27,14 @@ _LIVE_GATE_EXTRA_KEYS = (
 
 
 class DiscordLiveGatesMixin:
-    _gate_raw: Callable[..., Any]
-    _gate_csv_set: Callable[[Any], set]
-    _snapshot_gate_env: Callable[[], None]
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _gate_env_snapshot: Optional[dict[str, str]]
+        config: PlatformConfig
+
+    if TYPE_CHECKING:  # host methods: the aliases keep DiscordAdapter's real signatures
+        _gate_raw = DiscordAdapter._gate_raw
+        _gate_csv_set = DiscordAdapter._gate_csv_set
+        _snapshot_gate_env = DiscordAdapter._snapshot_gate_env
 
     def _mark_live_gate_baseline(self) -> None:
         mark_live_gate_baseline(self)
@@ -38,6 +49,7 @@ class DiscordLiveGatesMixin:
         # configured names (YAML ``allow_from``) again instead, or a later save drops their mapping.
         configured = (getattr(self.config, "extra", None) or {}).get("allow_from")
         if configured and not _multiplex_active() and bridge_owns_env("DISCORD_ALLOWED_USERS"):
+            assert self._gate_env_snapshot is not None  # set by _snapshot_gate_env() just above
             self._gate_env_snapshot["DISCORD_ALLOWED_USERS"] = configured
         self._username_to_id = {}
         self._allowed_user_ids = self._get_allowed_users()

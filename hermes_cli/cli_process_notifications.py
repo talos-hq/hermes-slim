@@ -1,7 +1,16 @@
 """CLI notification ownership, structured queueing and last-moment consumption."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import queue
+
 
 class CLIProcessNotificationsMixin:
+    if TYPE_CHECKING:
+        # Created by the host HermesCLI (cli_init_mixin / cli_tui_mixin); declared here for the checker.
+        _pending_input: "queue.Queue"
+
     def _owns_process_notification(self, event: dict) -> bool:
         """Whether this session owns a delegation event (pre-compression keys resolve to their continuation; fail closed)."""
         event_key = str(event.get("session_key") or "")

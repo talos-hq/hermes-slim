@@ -367,7 +367,7 @@ class LSPService:
             return self._wait_timeout
         srv = self._server_for(file_path)
         key = self._broken_key(srv, file_path) if srv is not None else None
-        if key is None:
+        if srv is None or key is None:
             return self._wait_timeout
         with self._state_lock:
             client = self._clients.get(self._live_key(srv, key[1]))
@@ -428,7 +428,8 @@ class LSPService:
         if not self.enabled_for(file_path):
             return []
         srv = self._server_for(file_path)
-        server_id = srv.server_id  # enabled_for guarantees a match
+        assert srv is not None  # enabled_for() above guarantees a match
+        server_id = srv.server_id
         try:
             budget = self._wait_budget(file_path)
             t = timeout if timeout is not None else budget + 2.0
@@ -488,7 +489,7 @@ class LSPService:
         already answers the next candidate, which must not be marked broken for this failure."""
         srv = srv or self._server_for(file_path)
         key = self._broken_key(srv, file_path) if srv is not None else None
-        if key is None:
+        if srv is None or key is None:
             return None
         already_broken = self._is_broken(key)
         self._mark_broken(key)
@@ -634,6 +635,7 @@ class LSPService:
             return None
         if self._is_broken((srv.server_id, root)):
             return None
+        owner, spawning = False, None  # both are set under the lock unless a live client returns first
         with self._state_lock:
             key = self._live_key(srv, root)
             # Derived with the key: trust only grows, so one read before the lock could store an
@@ -651,6 +653,7 @@ class LSPService:
         if client is not None:
             eventlog.log_active(srv.server_id, root)
             return await self._attach_root(srv, client, root)
+        assert spawning is not None  # no client here means the lock block set it: a waiter's or the owner's future
         if not owner:
             try:
                 # Shielded: cancelling this waiter (its caller timed out) must not cancel the spawn

@@ -3,9 +3,20 @@
 The owner reserves identity before construction. Closing the local store remains
 separate from ending its session and settling execution (including deferred work).
 """
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.runtime_session_compression import RuntimeSessionCompressionMixin
+    from agent.runtime_session_store import RuntimeSessionStore
 
 
 class RuntimeSessionLifecycleMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _apply = RuntimeSessionStore._apply
+        _session = RuntimeSessionStore._session
+        get_session = RuntimeSessionCompressionMixin.get_session
+        scope = RuntimeSessionStore.scope
+
     def create_session(self, session_id, source, *, model=None, model_config=None,
                        system_prompt=None, user_id=None, session_key=None, chat_id=None,
                        chat_type=None, thread_id=None, parent_session_id=None, cwd=None,

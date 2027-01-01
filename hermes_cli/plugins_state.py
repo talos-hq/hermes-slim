@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -111,7 +112,10 @@ def _locked_plugin_state(path: Path):
     with thread_lock:
         lock_path.parent.mkdir(parents=True, exist_ok=True)
         with open(lock_path, "a+b") as handle:
-            if os.name == "nt":  # pragma: no cover - exercised on Windows CI
+            # Each module is bound by the branch that imports it, and read under the same sys.platform test.
+            msvcrt: Any = None
+            fcntl: Any = None
+            if sys.platform == "win32":  # pragma: no cover - exercised on Windows CI
                 import msvcrt
                 if handle.seek(0, os.SEEK_END) == 0:
                     handle.write(b"\0")
@@ -124,7 +128,7 @@ def _locked_plugin_state(path: Path):
             try:
                 yield
             finally:
-                if os.name == "nt":  # pragma: no cover - exercised on Windows CI
+                if sys.platform == "win32":  # pragma: no cover - exercised on Windows CI
                     handle.seek(0)
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
                 else:

@@ -218,12 +218,12 @@ def adopt_env_provenance(provenance: dict[str, list[str]]) -> None:
     _MANAGED_DOTENV_KEYS.update(provenance.get("managed", ()))
 
 
-def get_secret_source_values(hermes_home: str | os.PathLike) -> dict[str, str]:
+def get_secret_source_values(hermes_home: str | Path) -> dict[str, str]:
     """Return the external-secret value snapshot for ``hermes_home``."""
     return dict(_SECRET_SOURCE_VALUES_BY_HOME.get(hermes_home_key(hermes_home), {}))
 
 
-def hydrate_profile_secret_sources(hermes_home: str | os.PathLike) -> dict[str, str]:
+def hydrate_profile_secret_sources(hermes_home: str | Path) -> dict[str, str]:
     """Resolve one profile's configured sources without mutating ``os.environ``: multiplex gateways route
     turns to profiles that never ran the process-global dotenv path, so resolve against a private mapping
     seeded from that ``.env`` and record the per-home snapshot for ``build_profile_secret_scope()``.
@@ -318,7 +318,7 @@ def _hydrate_profile_secret_sources(home: Path) -> dict[str, str]:
     return dict(values)
 
 
-def reset_secret_source_cache(hermes_home: str | os.PathLike | None = None) -> None:
+def reset_secret_source_cache(hermes_home: str | Path | None = None) -> None:
     """Forget applied homes so the next load re-pulls (tests, long-running processes after config edits).
 
     ``hermes_home`` limits the reset to ONE home: a multiplex gateway keeps every profile's snapshot in
@@ -643,7 +643,7 @@ def _load_dotenv_with_fallback(
             if name in _SPAWN_CREDENTIAL_KEYS and current and not ours:
                 continue  # parent-minted per-process credential: .env must not split it from the parent
             # Ours and untouched since → keep the original baseline; anything else is a newer outside value.
-            baseline = record[0] if ours else current
+            baseline = record[0] if record is not None and ours else current
             if name == "PATH":
                 remember_inherited_path()  # a new terminal never reads this file; doctor judges that PATH
             os.environ[name] = value
@@ -1496,8 +1496,9 @@ def _record_secret_source_writes(home_key: str, report, supplied: set[str], envi
     # Tracked only once the record is published: an activation landing before this point adopts the
     # writes (adopt=), one landing after it finds them in the record at capture.
     policy = _launch_policy()
-    for name in held if policy is not None else ():
-        policy._track_launch_env_write(home_key, name, *writes[name], adopt=not launch_env_captured)
+    if policy is not None:
+        for name in held:
+            policy._track_launch_env_write(home_key, name, *writes[name], adopt=not launch_env_captured)
 
 
 def _remediation_hint(source_name: str, error_kind, secrets_cfg: dict, *, scope: str | None = None) -> str:

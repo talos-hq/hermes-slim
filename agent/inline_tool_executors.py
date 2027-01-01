@@ -13,7 +13,7 @@ import json
 import logging
 from dataclasses import dataclass
 from importlib import import_module
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, TypedDict
 
 from agent.prompt_cache_scope import conversation_id
 from tools.arg_coercion import coerce_tool_args
@@ -23,7 +23,16 @@ from tools.registry import registry
 logger = logging.getLogger(__name__)
 
 
-def tool_hook_ids(agent, effective_task_id: str, tool_call_id: Optional[str]) -> dict[str, str]:
+class ToolHookIds(TypedDict):
+    task_id: str
+    session_id: str
+    tool_call_id: str
+    turn_id: str
+    api_request_id: str
+    conversation_id: str
+
+
+def tool_hook_ids(agent, effective_task_id: str, tool_call_id: Optional[str]) -> ToolHookIds:
     """Identity kwargs every tool hook/middleware call carries (all coerced to ``""``)."""
     return {
         "task_id": effective_task_id or "",

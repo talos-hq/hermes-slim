@@ -866,7 +866,7 @@ class RewindPlan:
 class UserTurnRewind:
     """Outcome of ``rewind_user_turn``: the history to install (warm when ``warm_history`` was given, else durable), the rewound turn's live view and its text, the rows deactivated and the user turns undone."""
 
-    prefix: tuple[dict[str, Any], ...]
+    prefix: Sequence[dict[str, Any]]
     live_view: dict[str, Any]
     live_text: str
     rewound_count: int

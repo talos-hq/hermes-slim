@@ -106,6 +106,7 @@ class DaytonaEnvironment(BaseEnvironment):
         # remote_path is a POSIX path on the sandbox; never run it through the
         # host's Path (Windows would mangle the separators into backslashes).
         parent = str(PurePosixPath(remote_path).parent)
+        assert self._sandbox is not None
         self._sandbox.process.exec(quoted_mkdir_command([parent]))
         self._sandbox.fs.upload_file(host_path, remote_path)
 
@@ -115,6 +116,7 @@ class DaytonaEnvironment(BaseEnvironment):
 
         if not files:
             return
+        assert self._sandbox is not None
         parents = unique_parent_dirs(files)
         if parents:
             self._sandbox.process.exec(quoted_mkdir_command(parents))
@@ -127,6 +129,7 @@ class DaytonaEnvironment(BaseEnvironment):
         # PID-suffixed remote temp path avoids collisions if sync_back runs concurrently.
         remote_tar = f"/tmp/.hermes_sync.{os.getpid()}.tar"  # no-tmp: ok — remote sandbox path
         # --exclude: live sockets cannot be archived ("socket ignored") and must not fail the download.
+        assert self._sandbox is not None
         self._sandbox.process.exec(
             f"tar cf {shlex.quote(remote_tar)} --exclude='*.sock' -C / {shlex.quote(rel_base)}")
         self._sandbox.fs.download_file(remote_tar, str(dest))
@@ -134,10 +137,12 @@ class DaytonaEnvironment(BaseEnvironment):
             self._sandbox.process.exec(f"rm -f {shlex.quote(remote_tar)}")
 
     def _daytona_delete(self, remote_paths: list[str]) -> None:
+        assert self._sandbox is not None
         self._sandbox.process.exec(quoted_rm_command(remote_paths))
 
     def _ensure_sandbox_ready(self) -> None:
         """Restart sandbox if it was stopped (e.g., by a previous interrupt)."""
+        assert self._sandbox is not None
         self._sandbox.refresh_data()
         if self._sandbox.state in {self._SandboxState.STOPPED, self._SandboxState.ARCHIVED}:
             self._sandbox.start()
@@ -160,6 +165,7 @@ class DaytonaEnvironment(BaseEnvironment):
                 # Uploaded but never dispatched: nothing else will unlink it.
                 # Once dispatched the user shell rm's it before running cmd.
                 with contextlib.suppress(Exception):
+                    assert sandbox is not None
                     sandbox.fs.delete_file(state["staged"])
                 state["staged"] = None
 
@@ -168,6 +174,7 @@ class DaytonaEnvironment(BaseEnvironment):
                 state["cancelled"] = True
                 scrub_staged()
                 with contextlib.suppress(Exception):
+                    assert sandbox is not None
                     sandbox.stop()
 
         def exec_fn() -> tuple[str, int]:
@@ -177,6 +184,7 @@ class DaytonaEnvironment(BaseEnvironment):
                     if state["cancelled"]:
                         return ("", 130)
                 remote_stdin = self._staged_stdin_path()
+                assert sandbox is not None
                 sandbox.fs.upload_file(stdin_data.encode("utf-8", "surrogateescape"), remote_stdin)
                 with lock:
                     state["staged"] = remote_stdin
@@ -189,6 +197,7 @@ class DaytonaEnvironment(BaseEnvironment):
                     scrub_staged()
                     return ("", 130)
                 state["dispatched"] = True
+            assert sandbox is not None
             response = sandbox.process.exec(shell_cmd, timeout=timeout)
             return (response.result or "", response.exit_code)
 

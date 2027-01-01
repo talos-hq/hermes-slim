@@ -141,8 +141,8 @@ class _CacheLogParser:
         entry = phase["entry"]
         saved = re.fullmatch(r"Cache saved with key: (.+)", line)
         skipped = re.fullmatch(r"Cache hit occurred on the primary key (.+), not saving cache\.", line)
-        if saved or skipped:
-            entry["saved_key"] = (saved or skipped)[1]
+        if written := saved or skipped:
+            entry["saved_key"] = written[1]
             entry["save_status"] = "saved" if saved else "skipped-exact-hit"
 
     def _restore_event(self, phase: dict, line: str):
@@ -151,8 +151,8 @@ class _CacheLogParser:
         restored = re.fullmatch(r"Cache restored from key: (.+)", line)
         miss = re.fullmatch(r"Cache not found for input keys: (.+)", line)
         lookup = re.fullmatch(r"Cache found and can be restored from key: (.+)", line)
-        if hit or restored or lookup:
-            entry["matched_key"] = (hit or restored or lookup)[1]
+        if found := hit or restored or lookup:
+            entry["matched_key"] = found[1]
             if entry["requested_key"] is None and hit and "restore-key" not in line:
                 entry["requested_key"] = hit[1]
         if restored or line == "Cache restored successfully":

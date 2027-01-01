@@ -64,7 +64,8 @@ def plan_gauge(agent) -> dict | None:
     from the reply headers the agent already tracks — no extra round trip, None for everyone else."""
     with contextlib.suppress(Exception):
         state = getattr(agent, "_credits_state", None)
-        if getattr(state, "is_usage_window", False) is True:  # `is True`: a Mock agent's attribute is not a plan
+        # `is True`: a Mock agent's attribute is not a plan
+        if state is not None and getattr(state, "is_usage_window", False) is True:
             binding = state.binding_gauge
             day = next((g for g in state.gauges if g.id == "day" and g.scope == "all"), None)
             # A full allowance is what blocks, so it wins over today's; a passed reset is no longer current.

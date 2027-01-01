@@ -23,15 +23,19 @@ import uuid
 from collections import deque
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterator, Optional
 from urllib.parse import urlparse
 
-try:
+if TYPE_CHECKING:  # the checker sees the real modules; at runtime the else branch is the import
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
-except ImportError:
-    AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+else:
+    try:
+        from aiohttp import web
+        AIOHTTP_AVAILABLE = True
+    except ImportError:
+        AIOHTTP_AVAILABLE = False
+        web = None
 
 
 def _probe_teams_sdk_available() -> bool:
@@ -48,23 +52,35 @@ def _probe_teams_sdk_available() -> bool:
 
 TEAMS_SDK_AVAILABLE = _probe_teams_sdk_available()
 # SDK symbols stay None until check_teams_requirements() binds them (via _SDK_IMPORTS below).
-ClientOptions: Any = None
-App: Any = None
-ActivityContext: Any = None
-MessageActivity: Any = None
-ConversationReference: Any = None
-TypingActivityInput: Any = None
-AdaptiveCardInvokeActivity: Any = None
-AdaptiveCardActionCardResponse: Any = None
-AdaptiveCardActionMessageResponse: Any = None
-AdaptiveCardInvokeResponse: Any = None
-InvokeResponse: Any = None
-HttpRequest: Any = None
-HttpResponse: Any = None
-HttpRouteHandler: Any = None
-AdaptiveCard: Any = None
-ExecuteAction: Any = None
-TextBlock: Any = None
+if TYPE_CHECKING:
+    from microsoft_teams.apps import App, ActivityContext
+    from microsoft_teams.common.http.client import ClientOptions
+    from microsoft_teams.api import MessageActivity, ConversationReference
+    from microsoft_teams.api.activities.typing import TypingActivityInput
+    from microsoft_teams.api.activities.invoke.adaptive_card import AdaptiveCardInvokeActivity
+    from microsoft_teams.api.models.adaptive_card import (
+        AdaptiveCardActionCardResponse, AdaptiveCardActionMessageResponse)
+    from microsoft_teams.api.models.invoke_response import InvokeResponse, AdaptiveCardInvokeResponse
+    from microsoft_teams.apps.http.adapter import HttpRequest, HttpResponse, HttpRouteHandler
+    from microsoft_teams.cards import AdaptiveCard, ExecuteAction, TextBlock
+else:
+    ClientOptions: Any = None
+    App: Any = None
+    ActivityContext: Any = None
+    MessageActivity: Any = None
+    ConversationReference: Any = None
+    TypingActivityInput: Any = None
+    AdaptiveCardInvokeActivity: Any = None
+    AdaptiveCardActionCardResponse: Any = None
+    AdaptiveCardActionMessageResponse: Any = None
+    AdaptiveCardInvokeResponse: Any = None
+    InvokeResponse: Any = None
+    HttpRequest: Any = None
+    HttpResponse: Any = None
+    HttpRouteHandler: Any = None
+    AdaptiveCard: Any = None
+    ExecuteAction: Any = None
+    TextBlock: Any = None
 HttpMethod = str  # type: ignore[assignment,misc]
 
 from gateway.config import Platform, PlatformConfig
@@ -425,24 +441,25 @@ class TeamsAdapter(BasePlatformAdapter):
             # webhook.py / raft, #58536/#58902).
             aiohttp_app = web.Application(client_max_size=_MAX_BODY_BYTES)
             aiohttp_app.router.add_get("/health", lambda _: web.Response(text="ok"))
-            self._app = App(
+            assert App is not None and ClientOptions is not None  # the MISSING_SDK guard above returned otherwise
+            self._app = app = App(
                 client_id=self._client_id, client_secret=self._client_secret, tenant_id=self._tenant_id,
                 http_server_adapter=_AiohttpBridgeAdapter(aiohttp_app),
                 client=ClientOptions(headers={"User-Agent": "Hermes"}))
             # Handlers (ours, then plugin on_* decorators) must be wired before initialize(),
             # which registers POST /api/messages on aiohttp_app via the bridge's register_route().
-            @self._app.on_message
+            @app.on_message
             async def _handle_message(ctx: ActivityContext[MessageActivity]):
                 await self._on_message(ctx)
 
-            @self._app.on_card_action
+            @app.on_card_action
             async def _handle_card_action(
                 ctx: ActivityContext[AdaptiveCardInvokeActivity],
             ) -> InvokeResponse[AdaptiveCardActionMessageResponse]:
                 return await self._on_card_action(ctx)
 
             self._wire_plugin_handlers(self._app)
-            await self._app.initialize()
+            await app.initialize()
             # Shared-listener mode (multiplex secondary): no bind; served at /p/<profile>/api/messages.
             from gateway.platforms.shared_ingress import bind_listener
             self._runner = await bind_listener(self, aiohttp_app, self._host, self._port, _WEBHOOK_PATH)
@@ -815,7 +832,8 @@ class TeamsAdapter(BasePlatformAdapter):
         return await self._send_media_attachment(chat_id, image_url, "image/png", caption=caption, media_label="image")
 
     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
-                              reply_to: Optional[str] = None, **kwargs) -> SendResult:
+                              reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                              **kwargs) -> SendResult:
         return await self.send_image(chat_id=chat_id, image_url=image_path, caption=caption, reply_to=reply_to)
 
     async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,

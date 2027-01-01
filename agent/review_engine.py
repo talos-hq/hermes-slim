@@ -224,7 +224,7 @@ def _extract_review_text(result: dict[str, Any], cap: int = _REVIEW_TEXT_CAP) ->
                 continue
             summary = entry.get("summary")
             has_text = bool(isinstance(summary, str) and summary.strip())
-            if has_text:
+            if isinstance(summary, str) and has_text:
                 texts.append(summary.strip())
             if note := _stop_note(entry, has_text):
                 notes.append(note)

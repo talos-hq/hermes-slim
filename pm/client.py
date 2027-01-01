@@ -141,6 +141,7 @@ class _SharedWorker:
             if terminate:
                 process.terminate()
             else:
+                assert process.stdin is not None  # spawned with stdin=PIPE
                 process.stdin.close()  # end of requests: the worker exits on EOF
             process.wait(timeout=5)
         except (OSError, ValueError, subprocess.TimeoutExpired):
@@ -277,6 +278,7 @@ def _request(operation, arguments, *, callbacks=None, pause_event=None, project_
                 try:
                     response, callback_error = _exchange(process, message, callbacks=callbacks,
                                                          pause_event=pause_event)
+                    assert process.stdin is not None  # spawned with stdin=PIPE
                     process.stdin.close()
                     if process.wait(timeout=5):
                         raise InstallError("pm", "worker exited unsuccessfully")
@@ -471,7 +473,7 @@ def ensure_project_environment(
     explicit: bool = False, timeout: int = 1800,
 ) -> Path:
     """Select an isolated environment of the project's locked dependencies."""
-    arguments = {
+    arguments: dict[str, object] = {
         "name": name, "project": Path(project), "extras": list(extras), "groups": list(groups),
         "root": root, "explicit": explicit, "timeout": timeout,
     }

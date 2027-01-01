@@ -117,6 +117,19 @@ def test_auth_add_api_key_persists_manual_entry(tmp_path, monkeypatch):
     assert entry["access_token"] == "sk-or-manual"
 
 
+def test_auth_add_priority_without_a_pool_entry_says_the_login_was_saved(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from hermes_cli import auth_commands
+
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hermes"))
+    _write_auth_store(tmp_path, {"version": 1, "providers": {}})
+    monkeypatch.setattr(auth_commands, "_add_credential", lambda *a: None)
+
+    with pytest.raises(SystemExit, match="Saved the openrouter login"):
+        auth_commands.auth_add_command(SimpleNamespace(
+            provider="openrouter", auth_type="api-key", api_key="sk-or-x", label=None, priority=0))
+
+
 def test_auth_add_with_a_closed_stdin_exits_cleanly_and_saves_nothing(tmp_path, monkeypatch):
     """No answer at the key prompt (``< /dev/null``, Ctrl-D) is the designed exit, not a traceback (#136736)."""
     import io

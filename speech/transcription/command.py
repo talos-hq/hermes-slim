@@ -116,6 +116,7 @@ def _transcribe_command_stt(
             input_path, normalize_error = _normalize_command_stt_input(audio, tmpdir, provider_name, config)
             if normalize_error:
                 return fail(normalize_error)
+            assert input_path is not None  # _normalize_command_stt_input returns a path whenever it returns no error
             output_path = Path(tmpdir) / f"transcript.{output_format}"
             command = _render_command_stt_template(command_template, {
                 "input_path": input_path, "output_path": str(output_path),

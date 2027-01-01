@@ -1044,7 +1044,7 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
         # the conversation (created_at fractionally before this subscription) is silently dropped (#78429).
         # `limit` bounds the replay to the same window the poll transport fetches; the seed path gives real
         # channels a non-zero last_ts, so they never take this branch.
-        request_filter = {"kinds": sorted(_DISPATCH_KINDS), "#h": [channel_id]}
+        request_filter: dict[str, Any] = {"kinds": sorted(_DISPATCH_KINDS), "#h": [channel_id]}
         if last_ts:
             # Resume from the high-water mark (same-second overlap de-duped by id).
             request_filter["since"] = max(last_ts - 1, 0)
@@ -1643,7 +1643,7 @@ class BuzzAdapter(BuzzCursorMixin, BasePlatformAdapter):
             snippet = content[:_EVENT_META_CONTENT_CAP] if isinstance(content, str) else ""
             self._store_event_meta(state, event_id, str(event.get("pubkey") or "").lower(), snippet)
 
-    def _remember_event_meta(self, channel_id: str, event_id: str, pubkey: str, content: str) -> None:
+    def _remember_event_meta(self, channel_id: str, event_id: str | None, pubkey: str, content: str) -> None:
         state = self._channel_state.get(channel_id)
         if state is not None:
             self._remember_event(state, {"id": event_id, "pubkey": pubkey, "content": content or ""})

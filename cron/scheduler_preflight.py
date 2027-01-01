@@ -15,7 +15,7 @@ import json
 import logging
 import os
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 from cron import inbox as _inbox
 from cron.env_settings import cron_env_setting
@@ -329,7 +329,8 @@ class SharedRouteAdapters:
         self._routes = list(routes or [])
         if dispatch_routes is _READ_DISPATCH_ROUTES:
             dispatch_routes = _primary_route_tables_for_current_home()[1]
-        self._dispatch_routes = None if dispatch_routes is None else list(dispatch_routes)
+        routes_view: Any = dispatch_routes  # a sentinel object or a route table; the sentinel is replaced above
+        self._dispatch_routes = None if routes_view is None else list(routes_view)
 
     def __bool__(self) -> bool:
         return bool(self._primary) and bool(self._routes)
@@ -383,6 +384,7 @@ class SharedRouteAdapters:
         takes that thread (#147602). Same predicate and most-specific-first order as
         ``match_profile_route``; each guild is matched against itself, as above. ``route`` is itself
         a candidate, so a winner always exists."""
+        assert self._dispatch_routes is not None  # only reached from serves(), after its None check
         candidates = sorted([*self._dispatch_routes, *self._routes], key=lambda r: r.specificity, reverse=True)
         if platform_key == "telegram":  # a DM's chat id is its sender's user id (#104933)
             matched = {**matched, "user_id": matched["chat_id"]}

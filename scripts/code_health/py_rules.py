@@ -217,12 +217,12 @@ def canonical_tree(tree: ast.Module) -> ast.Module:
                 return node
             # The root records what it resolved from, for rules that must tell an imported module
             # from a local that shares its name, or a relative import from an absolute one.
-            node.imported, node.relative = True, target in binder.relative  # ty: ignore[missing-attribute]
+            node.imported, node.relative = True, target in binder.relative  # pyright: ignore[reportAttributeAccessIssue]
             if target == node.id:
                 return node
             parts = target.split(".")
             root = expr = ast.Name(parts[0], ast.Load())
-            root.imported, root.relative = True, node.relative  # ty: ignore[missing-attribute]
+            root.imported, root.relative = True, node.relative  # pyright: ignore[reportAttributeAccessIssue]
             for part in parts[1:]:
                 expr = ast.Attribute(expr, part, ast.Load())
             return ast.copy_location(expr, node)
@@ -378,7 +378,8 @@ def _main_guard(stmt: ast.stmt) -> str | None:
     sides = {ast.unparse(test.left), ast.unparse(test.comparators[0])}
     if sides != {"__name__", "'__main__'"}:
         return None
-    return {ast.Eq: "==", ast.NotEq: "!="}.get(type(test.ops[0]))
+    ops: dict[type[ast.cmpop], str] = {ast.Eq: "==", ast.NotEq: "!="}
+    return ops.get(type(test.ops[0]))
 
 
 # Statement blocks that execute when the enclosing block does (``match`` cases via ``cases``).

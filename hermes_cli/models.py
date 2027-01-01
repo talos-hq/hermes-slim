@@ -89,7 +89,7 @@ def _get_json(
 
 
 
-def _read_json_cache(path: Path, *, errors=Exception) -> Optional[dict]:
+def _read_json_cache(path: Path, *, errors: type[Exception] | tuple[type[Exception], ...] = Exception) -> Optional[dict]:
     """Load a JSON-object cache file; None when missing, unreadable, or not a dict."""
     try:
         with open(path, encoding="utf-8-sig") as fh:
@@ -365,7 +365,7 @@ def _read_nous_recommended_disk(base: str) -> tuple[dict[str, Any], float] | Non
     blob = _read_json_cache(_nous_recommended_disk_path(), errors=(OSError, json.JSONDecodeError, UnicodeDecodeError))
     entry = (blob or {}).get(base)
     data = entry.get("data") if isinstance(entry, dict) else None
-    if not isinstance(data, dict) or not data:
+    if not isinstance(data, dict) or not data or not isinstance(entry, dict):
         return None
     try:
         age = time.time() - float(entry.get("ts", 0))
@@ -1411,7 +1411,7 @@ def _stepfun_catalog(normalized: str, force_refresh: bool) -> Optional[list[str]
 def _anthropic_catalog(normalized: str, force_refresh: bool) -> list[str]:
     from hermes_cli.runtime_provider import anthropic_catalog_route
     route = anthropic_catalog_route(_get_model_config_dict())
-    live = _fetch_anthropic_models(**route)
+    live = _fetch_anthropic_models(base_url=route["base_url"], api_key=route["api_key"])
     curated = list(_PROVIDER_MODELS.get("anthropic", []))
     if not live:
         # A placeholder for the outage, not this account/proxy's catalog: the disk cache must
@@ -1714,7 +1714,7 @@ def _static_catalog(normalized: str, fetcher: Any) -> list[str]:
     if normalized not in _MODELS_DEV_PREFERRED:
         return _chat_catalog_rows(_drop_delisted_opencode_models(normalized, curated_static))
     # models.dev keeps listing retired Zen ids too: filter after the merge, not before.
-    merged = _drop_delisted_opencode_models(normalized, _merge_with_models_dev(normalized, curated_static))
+    merged: Any = _drop_delisted_opencode_models(normalized, _merge_with_models_dev(normalized, curated_static))
     return _chat_catalog_rows(_xai_finalize_catalog(merged) if normalized in {"xai", "xai-oauth"} else merged)
 
 
@@ -2038,7 +2038,7 @@ def cached_provider_model_ids(
         # A failed/non-native probe is not authoritative: keep a stale catalog rather than blanking
         # the picker during a transient outage.
         same_creds = isinstance(entry, dict) and entry.get("fp") == fp
-        if same_creds and isinstance(entry.get("models"), list) and entry["models"]:
+        if isinstance(entry, dict) and same_creds and isinstance(entry.get("models"), list) and entry["models"]:
             return _chat_catalog_rows(list(entry["models"]))
         return []
     # Live returned nothing: a stale same-fingerprint entry beats an empty result — minus account-gated
@@ -2121,7 +2121,7 @@ def _fetch_anthropic_models(
         return None
 
     headers: dict[str, str] = {"anthropic-version": "2023-06-01"}
-    is_oauth = _is_oauth_token(token)
+    is_oauth, _CONTEXT_1M_BETA = _is_oauth_token(token), None  # the beta name is read only for OAuth
     if is_oauth:
         headers["Authorization"] = f"Bearer {token}"
         from agent.anthropic_adapter import _COMMON_BETAS, _OAUTH_ONLY_BETAS, _CONTEXT_1M_BETA
@@ -2148,7 +2148,7 @@ def _fetch_anthropic_models(
                 body_text = ""
             if not ("long context beta" in body_text and "not yet available" in body_text):
                 raise
-            kept = (beta.strip() for beta in headers.get("anthropic-beta", "").split(","))
+            kept =(beta.strip() for beta in headers.get("anthropic-beta", "").split(","))
             headers["anthropic-beta"] = ",".join(beta for beta in kept if beta and beta != _CONTEXT_1M_BETA)
             data = _get_json(url, timeout=timeout, headers=headers)
         models = [m["id"] for m in data.get("data", []) if m.get("id")]
@@ -2610,7 +2610,7 @@ def cached_fetch_api_models(
     native_row = isinstance(entry, dict) and entry.get("native_catalog") is True
     valid = not force_refresh and _cache_entry_valid(entry, fp, allow_empty=native_row)
 
-    if valid:
+    if valid and isinstance(entry, dict):
         age = now - entry["at"]
         if age < ttl_seconds:
             return _catalog(entry)

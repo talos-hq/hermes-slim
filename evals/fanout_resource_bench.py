@@ -27,6 +27,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 
 # --------------------------------------------------------------------------
 # Fake OpenAI chat-completions server: each child does
@@ -53,7 +54,7 @@ class _Fake(http.server.BaseHTTPRequestHandler):
         n_tool = sum(1 for m in msgs if m.get("role") == "tool")
         if n_tool == 0 and plan.get("file"):
             tc = {"id": "c1", "type": "function", "function": {"name": "write_file", "arguments": json.dumps({"path": plan["file"], "content": "import os\nx: int = 'bad'\n"})}}
-            msg = {"role": "assistant", "content": None, "tool_calls": [tc]}
+            msg: dict[str, Any] = {"role": "assistant", "content": None, "tool_calls": [tc]}
             finish = "tool_calls"
         elif n_tool == 1 and plan.get("file"):
             tc = {"id": "c2", "type": "function", "function": {"name": "execute_code", "arguments": json.dumps({"code": "print(1)"})}}
@@ -66,7 +67,7 @@ class _Fake(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.end_headers()
-            delta = {"role": "assistant", "content": msg.get("content") or ""}
+            delta: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or ""}
             if msg.get("tool_calls"):
                 tc = msg["tool_calls"][0]
                 delta["tool_calls"] = [{"index": 0, "id": tc["id"], "type": "function", "function": tc["function"]}]
@@ -200,6 +201,7 @@ def main() -> None:
     res = delegate_tool.delegate_task(tasks=tasks, parent_agent=parent, background=False)
     wall = round(time.monotonic() - t0, 1)
     if os.environ.get("BENCH_DEBUG"):
+        assert sys.__stderr__ is not None  # the write below already fails on a missing stderr
         sys.__stderr__.write(str(res)[:3000] + "\n")
     time.sleep(2.0)
     stop.set()
@@ -214,6 +216,7 @@ def main() -> None:
         ok = None
     out = {"label": a.label, "children": a.children, "worktrees": a.worktrees, "ok": ok, "wall_s": wall,
            "before": before, "peak": peak, "after": after}
+    assert sys.__stderr__ is not None  # the write below already fails on a missing stderr
     sys.__stderr__.write("BENCH " + json.dumps(out) + "\n"); sys.__stderr__.flush()
     if a.out:
         open(a.out, "w", encoding="utf-8").write(json.dumps(out, indent=1))

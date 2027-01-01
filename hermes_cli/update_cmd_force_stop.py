@@ -79,7 +79,7 @@ def _sweep_one(record: dict) -> tuple[bool, str | None]:
     from terminal_backends.process_registry import ProcessRegistry
     pid, born = record.get("pid"), record.get("host_start_time")
     ours = isinstance(pid, int) and born is not None and ProcessRegistry._host_pid_is_ours(pid, born)
-    if ours:
+    if ours and isinstance(pid, int):
         ProcessRegistry._terminate_host_pid(pid, born)
     leftover = None
     if (unit := record.get("systemd_unit")) and not _stop_systemd_unit(unit):  # reaps double-forked descendants

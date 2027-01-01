@@ -26,13 +26,15 @@ import threading
 import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional
 
 from hermes_constants import get_hermes_home, hermes_home_key, secure_parent_dir
 
 try:
     import fcntl
 except ImportError:  # Windows/macOS without fcntl: computer_use imports this module on every call, and no
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     fcntl = None     # multi-process Bot Desktop exists there, so the cross-process lock degrades to a no-op.
 
 logger = logging.getLogger(__name__)

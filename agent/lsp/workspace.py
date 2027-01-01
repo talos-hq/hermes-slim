@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import AbstractSet, Iterable, Iterator, Optional, Set, Tuple
+from typing import AbstractSet, Callable, Iterable, Iterator, Optional, Set, Tuple
 
 logger = logging.getLogger("agent.lsp.workspace")
 
@@ -168,7 +168,7 @@ def operator_workspace_roots() -> set[str]:
     # kanban_create / cronjob tools let the model pick both.
     if os.environ.get("HERMES_KANBAN_TASK"):
         return set()
-    anchors = [os.getcwd]
+    anchors: list[Callable[[], object]] = [os.getcwd]
     if not is_truthy_value(get_session_env("HERMES_CRON_SESSION", "")):
         anchors.append(resolve_agent_cwd)
     home = normalize_path("~")

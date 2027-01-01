@@ -11,6 +11,10 @@ from typing import Any
 
 from agent.model_metadata import estimate_messages_tokens_rough
 from agent.model_metadata_token_memo import forget_message_token_memo
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.context_compressor import ContextCompressor
 
 
 def _safe_int(value: Any) -> int | None:
@@ -23,6 +27,12 @@ def _safe_int(value: Any) -> int | None:
 
 class CompressionTelemetryMixin:
     """Per-attempt telemetry dict: seeded at attempt start, filled by each compression phase."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        context_length = ContextCompressor.context_length
+        model = ContextCompressor.model
+        provider = ContextCompressor.provider
+        threshold_tokens = ContextCompressor.threshold_tokens
 
     def _begin_compression_telemetry(
         self, *, current_tokens: int | None, attempt_id: str | None = None, session_id: str | None = None,
@@ -99,8 +109,11 @@ class CompressionTelemetryMixin:
                 continue
             value = _safe_int(phase_timings[key])
             # Wait and generation phases accumulate across retries; the rest are point readings.
-            accumulate = key in {"queue_wait_ms", "summary_generation_ms"} and value is not None
-            telemetry[key] = (telemetry.get(key) or 0) + value if accumulate else value
+            accumulate = key in {"queue_wait_ms", "summary_generation_ms"}
+            if accumulate and value is not None:
+                telemetry[key] = (telemetry.get(key) or 0) + value
+            else:
+                telemetry[key] = value
 
     def _note_aux_route_fallback(self, route: dict[str, str]) -> None:
         """``call_llm`` answered the summary from a fallback route after the configured one failed (dead

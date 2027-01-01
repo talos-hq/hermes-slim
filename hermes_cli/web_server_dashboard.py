@@ -750,7 +750,7 @@ def _dashboard_name_taken(name: Any, plugin_dir: Path, source: str, spellings: f
     return bool(others)
 
 
-def _own_spellings(plugin_dir: Path, source: str, spellings: set, owners: _PluginNameOwners) -> frozenset:
+def _own_spellings(plugin_dir: Path, source: str, spellings: frozenset[str], owners: _PluginNameOwners) -> frozenset:
     """The names that may turn this plugin on: its directory name, and each other spelling (its ``plugin.yaml``
     name) that no other installed plugin answers to. The loader gives such a name to the other plugin
     (``resolve_manifest_winners`` skips the other directory), so it must not grant this one consent either; every

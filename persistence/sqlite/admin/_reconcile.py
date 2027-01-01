@@ -215,8 +215,11 @@ def _lockless_gateway_holder(path: Path) -> str | None:
         if argv is None:
             try:
                 import psutil
+            except ImportError:  # not provably ours
+                continue
+            try:
                 argv = psutil.Process(pid).cmdline() or None
-            except (ImportError, OSError, psutil.Error):  # gone, denied, or no psutil: not provably ours
+            except (OSError, psutil.Error):  # gone or denied: not provably ours
                 argv = None
         if argv and _looks_like_hermes(argv) and 'gateway' in argv[1:]:
             return describe_holder_pid(pid)
@@ -537,7 +540,7 @@ def repair_declarative_schema(path: Path, *, backup: bool = True):
     from gateway.runtime_ownership import OwnershipConflict, exclusive_maintenance
     from persistence.sqlite._state.repair import _cross_process_repair_lock
 
-    report = {'repaired': False, 'strategy': None, 'backup_path': None, 'error': None}
+    report: dict[str, object] = {'repaired': False, 'strategy': None, 'backup_path': None, 'error': None}
     try:
         with exclusive_maintenance([path.parent]):
             with _cross_process_repair_lock(path) as holding:

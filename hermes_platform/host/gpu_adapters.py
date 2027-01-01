@@ -13,6 +13,7 @@ import functools
 from contextlib import suppress
 from ctypes import wintypes
 from dataclasses import dataclass
+from typing import Any
 
 _SOFTWARE_FLAG = 0x2  # DXGI_ADAPTER_FLAG_SOFTWARE (Microsoft Basic Render Driver)
 _MAX_ADAPTERS = 16
@@ -55,15 +56,17 @@ _IID_DXGI_FACTORY1 = _Guid(0x770AAE78, 0xF26F, 0x4DBA, (ctypes.c_ubyte * 8)(0xA8
 
 def _method(obj: ctypes.c_void_p, slot: int, *argtypes):
     vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-    return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[slot])
+    win_ctypes: Any = ctypes
+    return win_ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[slot])
 
 
 @functools.cache
 def windows_gpu_adapters() -> tuple[Adapter, ...]:
     """Every adapter DXGI enumerates, in its order; empty off Windows or when DXGI can't answer."""
     with suppress(OSError, AttributeError):
+        win_ctypes: Any = ctypes
         factory = ctypes.c_void_p()
-        if ctypes.WinDLL("dxgi").CreateDXGIFactory1(ctypes.byref(_IID_DXGI_FACTORY1), ctypes.byref(factory)) != 0:
+        if win_ctypes.WinDLL("dxgi").CreateDXGIFactory1(ctypes.byref(_IID_DXGI_FACTORY1), ctypes.byref(factory)) != 0:
             return ()
         found: list[Adapter] = []
         try:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import json
 import tomllib
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -119,7 +120,7 @@ def _private_target(module: str, name: str, core: frozenset, local: set[str]) ->
     return target if _is_hermes_import(module, name, core, local) and not is_public_import(module, name) else ""
 
 
-def _parsed_files(plugin_dir: Path) -> list[tuple[Path, ast.AST]]:
+def _parsed_files(plugin_dir: Path) -> list[tuple[Path, ast.Module]]:
     """``(rel, tree)`` for every plugin module that can load inside Hermes. Hidden dirs (``.github/``
     CI helpers) never do; tests and vendored envs are skipped by ``_python_files``."""
     parsed = []
@@ -359,7 +360,7 @@ def _core_private_methods() -> frozenset:
     return _private_method_names(root, _CORE_HANDLE_SOURCES) | frozenset(_REMOVED_STORE_PRIVATE_METHODS)
 
 
-def _own_names(files: list[tuple[Path, ast.AST]]) -> set[str]:
+def _own_names(files: Sequence[tuple[Path, ast.AST]]) -> set[str]:
     """Every name the plugin defines or assigns, so its own ``obj._helper()`` never reads as core."""
     own: set[str] = set()
     for _rel, tree in files:

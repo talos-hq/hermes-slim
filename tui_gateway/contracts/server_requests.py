@@ -68,7 +68,7 @@ server_request("clarify", params=ClarifyRequestParams, result=ClarifyResult,
 
 
 class SetupBeat(WireEnum):
-    name = "name"
+    name = "name"  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]  # a wire value
     theme = "theme"
     layout = "layout"
     connectors = "connectors"

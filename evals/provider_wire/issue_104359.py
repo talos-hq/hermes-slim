@@ -39,7 +39,7 @@ captures = []
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -126,6 +126,7 @@ import hermes_yaml as yaml
 Path(os.environ["HERMES_HOME"], "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
 from persistence.conversation.messages import NewMessage
 from persistence.conversation.sessions import NewSession
+from persistence.core.identity import SessionId
 from persistence_assembly import open_persistence, profile_scope
 from agent.moa_loop import MoAClient
 from agent.turn_request_assembly import _prepare_moa_request
@@ -134,7 +135,7 @@ from types import SimpleNamespace
 from openai import OpenAI
 
 store = open_persistence(profile_scope(home=Path(os.environ["HERMES_HOME"])), eager=True)
-store.sessions.create(NewSession(session_id="probe-session", source="cli"))
+store.sessions.create(NewSession(session_id=SessionId("probe-session"), source="cli"))
 store.messages.append("probe-session", NewMessage(role="user", content="Remember this token"))
 store.messages.append("probe-session", NewMessage(role="assistant", content="Acknowledged"))
 history = [m.as_openai_message() for m in store.messages.read_conversation("probe-session")]

@@ -291,6 +291,7 @@ class PlatformRegistry:
 
     def _prune_scope(self, scope: Optional[str]) -> None:
         for maps in (self._scoped_entries, self._scoped_deferred) if scope is not None else ():
+            assert scope is not None  # the empty iterable above means this body only runs for a scope
             if not maps.get(scope):
                 maps.pop(scope, None)
 

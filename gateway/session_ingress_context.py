@@ -180,6 +180,7 @@ def _binding(runner, source, profile):
     authority = authority_for_home(runner, runtime_home)
     if authority is None:
         raise AuthorityRefusal('profile_mismatch')
+    transport = None  # bound only on the relay branch, which is also the only reader below
     if relay:
         transport, connector = _relay_connector(adapter, source)
     else:

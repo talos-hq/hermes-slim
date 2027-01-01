@@ -12,9 +12,13 @@ import logging
 import os
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from hermes_cli.local_runtime.binaries import runtimes_root
 from hermes_cli.local_runtime.gguf import SPLIT_PART_RE, model_id_from_stem
+
+if TYPE_CHECKING:  # the supervisor module is imported lazily; this is only the return type
+    from hermes_cli.local_runtime.supervisor import LlamaServerSupervisor
 
 logger = logging.getLogger(__name__)
 
@@ -407,7 +411,7 @@ def _cross_process_boot_lock(timeout_s: float = 130.0):
         os.close(fd)
 
 
-def ensure_local_runtime(config: dict, force: bool = False) -> object | None:
+def ensure_local_runtime(config: dict, force: bool = False) -> LlamaServerSupervisor | None:
     """Idempotent boot of the managed runtime. Returns the supervisor (or None when
     disabled/unavailable). Never raises into a session start — failures log and return None; chat
     falls back to configured providers."""

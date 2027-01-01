@@ -35,7 +35,7 @@ _SHA256_NAME = re.compile(r'[0-9a-f]{64}')
 # orders a capture's lease-then-publish against a release's lease-check-then-unlink, per path.
 _leases = Counter()
 _lease_lock = threading.Lock()
-_lease_scope = ContextVar('native_media_lease_scope', default=None)
+_lease_scope: 'ContextVar[_CaptureScope | None]' = ContextVar('native_media_lease_scope', default=None)
 # One set per running release: the paths a capture published, reused or ended a lease on since that
 # release began. Its held set is read in a write that ends before its unlinks, so an admission
 # committed in between is only seen through its lease.
@@ -274,7 +274,7 @@ def reconcile_native_retry(store, *, principal_id, session_id, request_id, paylo
             return payload
         resolved = {**payload, 'native_text_v1': {**payload['native_text_v1'], 'media': committed}}
     committed = resolved['native_text_v1'].get('media', [])
-    if committed and row.status != 'terminal':
+    if committed and row is not None and row.status != 'terminal':  # committed media comes only from a row
         # A live row still executes these bytes, so they must verify (a terminal one is digest evidence).
         restore_native_media(committed)
     kept = {reference['path'] for reference in committed}

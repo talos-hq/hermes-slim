@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 
-def _setup_uv(store: Path, target: str, version: str) -> Path:
+def _setup_uv(store: Path, target: str, version: str | None) -> Path:
     """setup-hermes.sh's exact uv path: $store/uv-$uv_version-$os-$arch/uv[.exe]."""
     os_arch = "-".join(target.split("-")[:2])
     return store / f"uv-{version}-{os_arch}" / ("uv.exe" if os_arch.startswith("win32") else "uv")
@@ -55,7 +55,9 @@ def main(repo: str, store: Path) -> int:
     if not uv.is_file() or not (os.name == "nt" or os.access(uv, os.X_OK)):
         return 1
     # The runner reuses uv's interpreter cache only when it already holds this minor.
-    print(".".join(lock.version("python").split("+")[0].split(".")[:2]))
+    python_version = lock.version("python")
+    assert python_version is not None  # the lock pins python; without it the print below already fails
+    print(".".join(python_version.split("+")[0].split(".")[:2]))
     return 0
 
 

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Live compression: config hot-reload onto a running agent, pending model switch apply, /compress
 (CompressionLockHeld when a turn holds the lock), session-key sync after compress. Bodies are rebound
 onto server.py's globals (method_ctx.bind_module) and reference them bare."""
@@ -9,6 +10,28 @@ import contextlib
 from utils import is_truthy_value
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.user_messages import busy_message
+    from typing import Any
+    from .methods_config_set import _emit_session_info
+    from .model_switch import _apply_model_switch
+    from .server import (
+        _clear_session_context,
+        _emit,
+        _emit_approval_request,
+        _emit_session_info_for_session,
+        _get_usage,
+        _load_cfg,
+        _restart_slash_worker,
+        _set_session_context,
+    )
+    from .session_auto_continue import _drain_queued_prompt
+    from .session_lifecycle import _require_transcript_owner, _transfer_active_session_slot
+    from .session_workdir import _session_cwd
+    from logging import Logger
+    logger: Logger
 
 
 def _tui_compression_config_signature(cfg: dict | None) -> tuple:
@@ -17,7 +40,7 @@ def _tui_compression_config_signature(cfg: dict | None) -> tuple:
     from gateway.run import GatewayRunner
     keys = GatewayRunner._extract_cache_busting_config(cfg)
     picked = {k: v for k, v in keys.items() if k.startswith("compression.") or k == "model.context_length"}
-    compression = cfg.get("compression") if isinstance(cfg, dict) and isinstance(cfg.get("compression"), dict) else {}
+    compression = comp if isinstance(cfg, dict) and isinstance(comp := cfg.get("compression"), dict) else {}
     picked.update({f"compression.{k}": compression.get(k) for k in ("idle_compact_after_seconds", "tail_mode")})
     return tuple(sorted(picked.items()))
 
@@ -95,7 +118,7 @@ def _apply_live_compression_config(agent: Any, cfg: dict | None) -> None:
     the deferred ``get_model_context_length`` resolution).
     """
     cfg = cfg if isinstance(cfg, dict) else {}
-    compression = cfg.get("compression") if isinstance(cfg.get("compression"), dict) else {}
+    compression = comp if isinstance(comp := cfg.get("compression"), dict) else {}
     from agent.agent_init import config_context_length_for_runtime, set_config_context_length
     enabled_raw = compression.get("enabled", True)
     agent.compression_enabled = enabled_raw if isinstance(enabled_raw, bool) else str(enabled_raw).lower() in {"true", "1", "yes"}

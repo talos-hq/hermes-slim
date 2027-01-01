@@ -23,6 +23,14 @@ from agent.i18n import t
 from gateway.platforms.event import MessageEvent
 from gateway.run_compression_hold import hold_for_inflight_compression
 from gateway.session import SessionSource, build_session_context
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from gateway.hooks import ProfileHookRegistries
+    from gateway.run import GatewayRunner
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.slash_commands import GatewaySlashCommandsMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -94,6 +102,18 @@ def _carry_replied_voice_answer(event, rewritten, new_text: str) -> None:
 
 class GatewayInboundHooksMixin:
     """Hook, quick-command and plugin-command dispatch for ``GatewayInboundMixin``."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _check_slash_access = GatewayBusySessionMixin._check_slash_access
+        _draining: bool
+        _resident_agent_for = GatewaySlashCommandsMixin._resident_agent_for
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        def _session_env_scope(self, context: Any) -> Any: ...
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _status_action_gerund = GatewayRunner._status_action_gerund
+        async_session_store = GatewayRunner.async_session_store
+        config = GatewayRunner.config
+        hooks: ProfileHookRegistries
 
     async def _hm_post_admission_consume(
         self, event: MessageEvent, source: SessionSource, session_key: str
@@ -307,6 +327,7 @@ class GatewayInboundHooksMixin:
         # User-defined quick commands (bypass agent loop, no LLM call)
         command, qcmd = self._hm_quick_command(command)
         if qcmd is not None:
+            assert command is not None  # a quick command is always named; .lower() below needs it
             # Quick commands are slash capabilities too — and type:exec ones run a shell command in
             # the gateway process. They are never in the registry, so the early gate never fires for
             # them; apply the same admin/user policy to the raw typed name here.
@@ -346,8 +367,9 @@ class GatewayInboundHooksMixin:
         if not command or self._hm_quick_command(command)[1] is not None:
             return False, None
         registered = registered_plugin_command(command)
-        if not plugin_command_runs_mid_turn(registered):
+        if not plugin_command_runs_mid_turn(registered):  # False for None, so a name is set past this point
             return False, None
+        assert registered is not None
         handled, result, _command = await self._hm_dispatch_plugin_command(event, source, registered)
         return handled, result
 
@@ -364,6 +386,7 @@ class GatewayInboundHooksMixin:
                 registered = registered_plugin_command(command)
                 plugin_handler = get_plugin_command_handler(registered) if registered else None
                 if plugin_handler:
+                    assert registered is not None  # a handler is only resolved for a registered name
                     # The early gate only knows exact names: gate the registered one `/my-tool` resolved to.
                     if (denied := self._check_slash_access(source, registered)) is not None:
                         return True, denied, command

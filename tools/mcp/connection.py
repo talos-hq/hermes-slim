@@ -14,6 +14,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, Iterable, List, Optional, Set
+from types import ModuleType
 
 import psutil
 
@@ -1443,14 +1444,14 @@ def _sdk_unavailable_error(server_name: str) -> ImportError:
     return ImportError(f"MCP server '{server_name}' requires the 'mcp' Python SDK: {reason}")
 
 
-def _import_with_deadlock_retry(module_name: str):
-    for attempt in range(6):
+def _import_with_deadlock_retry(module_name: str) -> ModuleType:
+    for attempt in range(5):
         try:
             return importlib.import_module(module_name)
         except _DeadlockError:
-            if attempt == 5:
-                raise
             time.sleep(0.02 * (attempt + 1))
+    # Final attempt: a deadlock here propagates, as it did after the last retry before.
+    return importlib.import_module(module_name)
 
 
 def _ensure_mcp_sdk() -> bool:
@@ -1509,7 +1510,7 @@ def _ensure_mcp_sdk() -> bool:
         return True
 
 
-def sdk_httpx():
+def sdk_httpx() -> Any:  # a module chosen at runtime; mcp requires one of the two
     """Return the httpx module used by mcp 2.x (httpx2), falling back to httpx if absent."""
     global _SDK_HTTPX_MOD
     if _SDK_HTTPX_MOD is not None:

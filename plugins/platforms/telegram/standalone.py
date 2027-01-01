@@ -12,6 +12,7 @@ import logging
 import os
 import re
 from types import SimpleNamespace
+from typing import Any
 
 from agent.redact import redact_sensitive_text
 from plugins.platforms.telegram.rich_code_regions import strip_code
@@ -70,8 +71,9 @@ def _telegram_retry_delay(exc: Exception, attempt: int) -> float | None:
     from plugins.platforms.telegram import telegram_send_errors as kinds
     kind = kinds.send_error_kind(exc)
     if kind == kinds.FLOOD:
+        retry: Any = exc  # the FLOOD kind carries retry_after (telegram.RetryAfter); not typed here
         try:
-            return max(float(exc.retry_after), 0.0)
+            return max(float(retry.retry_after), 0.0)
         except (TypeError, ValueError):
             return 1.0
     return kinds.same_request_backoff(attempt) if kind in (kinds.UNSENT, kinds.SERVER_ERROR) else None

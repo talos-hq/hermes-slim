@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 sys.path.append(str(Path(__file__).resolve().parents[2]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
@@ -43,7 +44,7 @@ class Provider(ThreadingHTTPServer):
 
 
 class ProviderHandler(BaseHTTPRequestHandler):
-    server: Provider
+    server: Any  # Provider
 
     def log_message(self, format, *args):
         pass  # Never log callback queries, codes or bearer headers.
@@ -146,7 +147,7 @@ class CallbackServer(ThreadingHTTPServer):
 
 
 class CallbackHandler(BaseHTTPRequestHandler):
-    server: CallbackServer
+    server: Any  # CallbackServer
 
     def log_message(self, format, *args):
         pass
@@ -324,7 +325,7 @@ def main():
                 env=env, cwd=temp, stdin=subprocess.DEVNULL, timeout=180, check=False)
         print(json.dumps({"receipt": str(output), "exit_code": completed.returncode, "isolated_home_removed": True}))
         return completed.returncode
-    receipt = {"checks": {}, "repo": str(repo), "fidelity":
+    receipt: dict[str, Any] = {"checks": {}, "repo": str(repo), "fidelity":
                "Real production OAuth session functions + real HTTP discovery/DCR/PKCE/token/MCP/callback + real disk persistence; no production mocks; not gateway RPC transport or Electron",
                "isolated_home": True, "credentials": "ephemeral local fixture only; no token material in receipt"}
     try:

@@ -10,7 +10,8 @@ import os
 import re
 from pathlib import Path
 from dataclasses import asdict, dataclass, field, fields, is_dataclass
-from typing import Dict, List, Optional, Any, Callable
+from typing import TYPE_CHECKING, Dict, List, Optional, Any, Callable
+from collections.abc import Collection
 from enum import Enum
 
 from hermes_cli.config import get_hermes_home
@@ -80,6 +81,7 @@ def _env_on_all_adapters_down_override() -> str | None:
     raw = os.getenv("GATEWAY_ON_ALL_ADAPTERS_DOWN")
     if not (raw or "").strip():
         return None
+    assert raw is not None  # the empty-or-missing case returned above
     token = raw.strip().lower()
     if token in ON_ALL_ADAPTERS_DOWN_POLICIES:
         return token
@@ -169,7 +171,7 @@ DEFAULT_UNAUTHORIZED_DM_DECLINE_MESSAGE = (
 )
 
 
-def _normalize_choice(value: Any, choices: set, default: str) -> str:
+def _normalize_choice(value: Any, choices: Collection[str], default: str) -> str:
     """Lower-cased *value* when it is one of *choices*, else *default*."""
     normalized = value.strip().lower() if isinstance(value, str) else None
     return normalized if normalized is not None and normalized in choices else default
@@ -986,6 +988,8 @@ def _validate_gateway_config(config: GatewayConfig) -> None:
         # "auth failed" from the platform API.
         from hermes_cli.auth import has_usable_secret
     except ImportError:
+        if TYPE_CHECKING:  # the checker sees the import as available
+            raise
         has_usable_secret = None
 
     token_platforms = [
@@ -993,12 +997,14 @@ def _validate_gateway_config(config: GatewayConfig) -> None:
         if c.enabled and p in PLATFORM_TOKEN_ENV_NAMES and c.token is not None
     ]
     for platform, pconfig, env_name in token_platforms:  # an empty token won't connect; say so
+        assert pconfig.token is not None  # filtered above
         if not pconfig.token.strip():
             logger.warning("%s is enabled but %s is empty. The adapter will likely fail to connect.", platform.value, env_name)
     if has_usable_secret is None:
         return
     for platform, pconfig, env_name in token_platforms:  # reject placeholder tokens (copied .env.example)
         token = pconfig.token
+        assert token is not None  # filtered above
         if token.strip() and not has_usable_secret(token, min_length=4):
             logger.error(
                 "%s is enabled but %s is set to a placeholder value ('%s'). "

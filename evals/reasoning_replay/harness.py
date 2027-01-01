@@ -25,6 +25,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 HOME = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
 AUTH_JSON = HOME / "auth.json"
@@ -68,7 +69,7 @@ TOOL_RESULT = "Paris: 18 C, light rain, wind 12 km/h."
 FINAL = "It is 18 C with light rain in Paris."
 CALL_ID = "call_rr_0001"
 ARGS = '{"city": "Paris"}'
-TOOLS = [{"type": "function", "function": {
+TOOLS: list[dict[str, Any]] = [{"type": "function", "function": {
     "name": "get_weather", "description": "Current weather for a city.",
     "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}]
 GEMINI_DUMMY_SIG = "skip_thought_signature_validator"  # documented validator bypass for synthetic history
@@ -294,7 +295,7 @@ def _responses_tail(items: list, position: str, probe: str = PROBE) -> list:
 
 
 def gemini_text_contents(position: str, variant: str, trace: str, probe: str = PROBE) -> list:
-    parts = [{"text": trace, "thought": True}] if variant == "thought_part" else []
+    parts: list[dict[str, Any]] = [{"text": trace, "thought": True}] if variant == "thought_part" else []
     parts.append({"functionCall": {"name": "get_weather", "args": {"city": "Paris"}},
                   "thoughtSignature": GEMINI_DUMMY_SIG})
     return _gemini_tail([{"role": "user", "parts": [{"text": USER1}]}, {"role": "model", "parts": parts}],
@@ -313,7 +314,7 @@ def _gemini_tail(contents: list, position: str, probe: str = PROBE) -> list:
 # ---------------------------------------------------------------- request bodies
 
 def chat_body(model: str, messages: list, params: dict, max_tokens: int) -> dict:
-    body = {"model": model, "messages": messages, "tools": TOOLS}
+    body: dict[str, Any] = {"model": model, "messages": messages, "tools": TOOLS}
     body[params.get("max_key", "max_tokens")] = max_tokens
     for k in ("temperature", "reasoning", "reasoning_effort"):
         if k in params:
@@ -551,7 +552,7 @@ class Prober:
         self.record(t1)
         if not tcs or not (t1["carriers"] or t1["extra_content"]):  # nothing to replay: verbatim == stripped
             return
-        base = {"role": "assistant", "content": msg.get("content") or "",
+        base: dict[str, Any] = {"role": "assistant", "content": msg.get("content") or "",
                 "tool_calls": [{"id": tc["id"], "type": "function", "function": tc["function"]} for tc in tcs[:1]]}
         verb = copy.deepcopy(base)
         for k in ("reasoning_content", "reasoning", "reasoning_details"):
@@ -574,7 +575,7 @@ class Prober:
                     probe = "alt"
 
     def _opaque_responses(self, model, params):
-        body = {"model": model, "instructions": SYSTEM, "input": [{"role": "user", "content": USER1_OPAQUE}],
+        body: dict[str, Any] = {"model": model, "instructions": SYSTEM, "input": [{"role": "user", "content": USER1_OPAQUE}],
                 "tools": [{"type": "function", "name": "get_weather", "description": "Current weather for a city.",
                            "parameters": TOOLS[0]["function"]["parameters"]}], "store": False,
                 "max_output_tokens": self.a.turn1_max_tokens, "include": ["reasoning.encrypted_content"]}

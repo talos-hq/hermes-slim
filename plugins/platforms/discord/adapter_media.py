@@ -12,6 +12,11 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from agent.i18n import t
 from gateway.platforms.base import SendResult
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from plugins.platforms.discord.adapter import DiscordAdapter, commands
 
 logger = logging.getLogger("plugins.platforms.discord.adapter")
 
@@ -57,6 +62,21 @@ def _ogg_opus_duration(data: bytes) -> Optional[float]:
 
 
 class DiscordMediaMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        MAX_MESSAGE_LENGTH = DiscordAdapter.MAX_MESSAGE_LENGTH
+        _client: Optional[commands.Bot]
+        _forum_post_file = DiscordAdapter._forum_post_file
+        _is_forum_parent = DiscordAdapter._is_forum_parent
+        _is_reply_reference_rejected = DiscordAdapter._is_reply_reference_rejected
+        _reply_reference_for_send = DiscordAdapter._reply_reference_for_send
+        _resolve_channel = DiscordAdapter._resolve_channel
+        _send_to_forum = DiscordAdapter._send_to_forum
+        format_message = DiscordAdapter.format_message
+        name = BasePlatformAdapter.name
+        truncate_message = BasePlatformAdapter.truncate_message
+        warning_notifications_enabled = BasePlatformAdapter.warning_notifications_enabled
+        warning_text = BasePlatformAdapter.warning_text
+
     REPLY_FILE_MAX_BYTES = _DISCORD_REPLY_FILE_MAX_BYTES
 
     def reply_message_count(self, content: str, metadata: Optional[dict[str, Any]] = None) -> int:
@@ -207,6 +227,7 @@ class DiscordMediaMixin:
         inline (bare links don't render); on chunk failure the remainder uses the per-image loop."""
         from plugins.platforms.discord.adapter import _prompt_target_id, _image_ext_from_content_type, _read_url_image_with_redirect_guard, is_safe_url
 
+        parent: Any = super()
         if not self._client:
             return SendResult(success=False, error="Not connected")
         if not images:
@@ -216,7 +237,7 @@ class DiscordMediaMixin:
             import io as _io
             from urllib.parse import unquote as _unquote
         except Exception:  # pragma: no cover
-            return await super().send_multiple_images(chat_id, images, metadata, human_delay)
+            return await parent.send_multiple_images(chat_id, images, metadata, human_delay)
         try:
             channel = await self._resolve_channel(_prompt_target_id(chat_id, metadata))
             if not channel:
@@ -224,7 +245,7 @@ class DiscordMediaMixin:
                 return SendResult(success=False, error=f"Channel {chat_id} not found")
         except Exception as e:
             logger.warning("[%s] Failed to resolve channel for multi-image send: %s", self.name, e)
-            return await super().send_multiple_images(chat_id, images, metadata, human_delay)
+            return await parent.send_multiple_images(chat_id, images, metadata, human_delay)
         CHUNK = 10
         chunks = [images[i:i + CHUNK] for i in range(0, len(images), CHUNK)]
         delivered = False
@@ -334,7 +355,7 @@ class DiscordMediaMixin:
                     "[%s] Multi-image Discord send failed (chunk %d/%d), falling back to per-image: %s",
                     self.name, chunk_idx + 1, len(chunks), e, exc_info=True,
                 )
-                fallback = await super().send_multiple_images(chat_id, chunk, metadata, human_delay=human_delay)
+                fallback = await parent.send_multiple_images(chat_id, chunk, metadata, human_delay=human_delay)
                 delivered = delivered or fallback.success
             finally:
                 if aiohttp_session is not None:
@@ -445,6 +466,7 @@ class DiscordMediaMixin:
             {"name": "payload_json", "value": json.dumps(payload_data)},
             {"name": "files[0]", "value": data, "filename": "voice-message.ogg", "content_type": "audio/ogg"},
         ]
+        assert self._client is not None
         msg_data = await self._client.http.request(
             discord.http.Route("POST", "/channels/{channel_id}/messages", channel_id=channel.id),
             form=form,
@@ -465,7 +487,7 @@ class DiscordMediaMixin:
 
     async def send_image_file(
         self, chat_id: str, image_path: str, caption: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
     ) -> SendResult:
         """Send a local image file natively as a Discord file attachment."""
         return await self._send_local_file(
@@ -521,10 +543,11 @@ class DiscordMediaMixin:
         """Send an image natively as a Discord file attachment."""
         from plugins.platforms.discord.adapter import _prompt_target_id, _image_ext_from_content_type
 
+        parent: Any = super()
         return await self._send_url_media(
             chat_id, image_url, caption, kind="image",
             filename_for=lambda h: f"image.{_image_ext_from_content_type(h.get('content-type', 'image/png'))}",
-            fallback=lambda md: super(DiscordMediaMixin, self).send_image(chat_id, image_url, caption, reply_to, metadata=md),
+            fallback=lambda md: parent.send_image(chat_id, image_url, caption, reply_to, metadata=md),
             metadata=metadata, error_metadata=metadata,
         )
 
@@ -534,16 +557,17 @@ class DiscordMediaMixin:
         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
     ) -> SendResult:
         """Send an animated GIF natively as a Discord file attachment."""
+        parent: Any = super()
         return await self._send_url_media(
             chat_id, animation_url, caption, kind="animation", filename_for=lambda _h: "animation.gif",
-            fallback=lambda md: super(DiscordMediaMixin, self).send_animation(chat_id, animation_url, caption, reply_to, metadata=md),
+            fallback=lambda md: parent.send_animation(chat_id, animation_url, caption, reply_to, metadata=md),
             metadata=metadata, error_metadata=metadata,
         )
 
 
     async def send_video(
         self, chat_id: str, video_path: str, caption: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
     ) -> SendResult:
         """Send a local video file natively as a Discord attachment."""
         return await self._send_local_file(
@@ -555,7 +579,7 @@ class DiscordMediaMixin:
     async def send_document(
         self, chat_id: str, file_path: str, caption: Optional[str] = None,
         file_name: Optional[str] = None, reply_to: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None,
+        metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
     ) -> SendResult:
         """Send an arbitrary file natively as a Discord attachment."""
         return await self._send_local_file(

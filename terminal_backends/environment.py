@@ -20,7 +20,7 @@ import uuid
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Any, Callable, Iterable
 
 from hermes_constants import get_hermes_home
 from terminal_backends.teardown_scope import finalizer_must_hand_off, owner_scope, start_finalizer_worker
@@ -549,7 +549,8 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
                     _kill_and_join()
                     return {**self._finalize_wait_result(output, output.render(suffix="\n[Command interrupted]"), 130),
                             "hermes_interrupted": True}
-                if yield_handler is not None and consume_yield(watch_interrupt_tid):
+                # drain_stop is an Event exactly when yield_handler is set
+                if yield_handler is not None and drain_stop is not None and consume_yield(watch_interrupt_tid):
                     drain_stop.set()
                     drain_thread.join(timeout=1)
                     try:
@@ -587,7 +588,8 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
         # a long join here would itself indicate a bug in the drain loop.
         drain_thread.join(timeout=2)
         try:
-            proc.stdout.close()
+            if proc.stdout is not None:  # a missing pipe was always swallowed here
+                proc.stdout.close()
         except Exception:
             pass
         trace.natural_exit(proc.returncode)
@@ -757,6 +759,7 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
                 spawned = self._run_bash(wrapped, login=login, timeout=effective_timeout, stdin_data=effective_stdin)
             finally:
                 kill_mode = _leave_foreground_spawn(self, spawned, entered_epoch)
+            assert spawned is not None  # _run_bash returned a handle; a raise never gets here
             proc_holder.append(spawned)
             try:
                 if kill_mode == "force":  # the hard-exit kill may have stopped waiting for us before we registered
@@ -804,7 +807,8 @@ class BaseEnvironment(LongLivedProcessMixin, ABC):
             suffix = f"\n[Command timed out after {effective_timeout}s]"
             if output_holder:
                 collector = output_holder[0]
-                result = self._finalize_wait_result(collector, collector.render(suffix=suffix).lstrip("\n"), 124)
+                result: dict[str, Any] = self._finalize_wait_result(
+                    collector, collector.render(suffix=suffix).lstrip("\n"), 124)
             else:
                 result = {"output": suffix.lstrip(), "returncode": 124}
             result["hermes_timed_out"] = True

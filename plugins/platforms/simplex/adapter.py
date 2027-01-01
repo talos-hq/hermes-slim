@@ -331,7 +331,7 @@ class SimplexAdapter(BasePlatformAdapter):
     async def _handle_event(self, event: dict) -> None:
         # Usually {"corrId": ..., "resp": {"type": ...}}, but some daemons put the
         # response fields at top level — normalize both.
-        resp = event.get("resp") if isinstance(event.get("resp"), dict) else event
+        resp = event["resp"] if isinstance(event.get("resp"), dict) else event
         corr_id = event.get("corrId")
         if corr_id and corr_id in self._pending_responses:
             fut = self._pending_responses.pop(corr_id)
@@ -791,7 +791,9 @@ class SimplexAdapter(BasePlatformAdapter):
                 logger.warning("SimpleX: image conversion unavailable: %s", exc)
         return png_path, thumb_uri
 
-    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None,
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         **kwargs) -> SendResult:
         """Send an image. Supports ``file://`` URLs and ``http(s)://`` URLs."""
         if image_url.startswith("file://"):
             file_path = unquote(image_url[7:])
@@ -813,23 +815,27 @@ class SimplexAdapter(BasePlatformAdapter):
         return await self._send_items(chat_id, [item], "Failed to send image")
 
     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
-                              reply_to: Optional[str] = None, **kwargs) -> SendResult:
+                              reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                              **kwargs) -> SendResult:
         return await self.send_image(chat_id, f"file://{image_path}", caption=caption, **kwargs)
 
     async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, **kwargs) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         **kwargs) -> SendResult:
         """Videos go as file attachments."""
         return await self.send_document(chat_id, video_path, caption=caption)
 
     async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None,
-                            filename: Optional[str] = None, **kwargs) -> SendResult:
+                            file_name: Optional[str] = None, reply_to: Optional[str] = None,
+                            metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         if not Path(file_path).exists():
             return SendResult(success=False, error="File not found")
         item = {"filePath": file_path, "msgContent": {"type": "file", "text": caption or ""}}
         return await self._send_items(chat_id, [item], "Failed to send document")
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, duration: int = 0, **kwargs) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         duration: int = 0, **kwargs) -> SendResult:
         """Send an audio file as an inline SimpleX voice note (``msgContent.type == "voice"``)."""
         if not Path(audio_path).exists():
             return SendResult(success=False, error="Voice file not found")

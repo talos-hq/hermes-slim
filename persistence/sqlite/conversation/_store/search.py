@@ -790,7 +790,7 @@ def _search_messages_impl(
     if not holder._fts_enabled:
         return []
 
-    order_by_sql = _FTS_ORDER_BY.get(sort.strip().lower() if isinstance(sort, str) else None, _FTS_RANK_ORDER_BY)
+    order_by_sql = _FTS_ORDER_BY.get(sort.strip().lower() if isinstance(sort, str) else "", _FTS_RANK_ORDER_BY)
     route: _SearchRoute = {
         "order_by_sql": order_by_sql,
         "limit": limit,

@@ -595,6 +595,7 @@ def cmd_canary(args) -> None:
         return
 
     version = release_version(tag_name)
+    assert version is not None  # canary_tag_for_date always yields a canary identity tag
     print(f"Canary: {tag_name} ({len(commits)} commits since {since})")
     print(f"Lanes {lane_set.describe(lanes)}")
     print("Publication waits for every suite." if args.require_green

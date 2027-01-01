@@ -43,7 +43,7 @@ import urllib.request
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Callable, Optional, Sequence, TypeVar
 
 from pm.network import edge_block, is_transient, retry_network
 
@@ -60,6 +60,7 @@ _CHECKPOINT_SECONDS = 5.0
 # whoever sits on its path) from filling the disk before the hash check runs.
 _HTTP_MIRROR_MAX_BYTES = 256 << 20
 _PINNED = re.compile(r"[a-f0-9]{64}")
+_T = TypeVar("_T")
 
 
 def _pinned(sha256: str) -> bool:
@@ -407,7 +408,7 @@ class Download:
             report(key, [(0, size)], size, complete=True)
         return [source.dest for source in self.sources]
 
-    def _try_sources(self, source: Source, operation, failures: list[DownloadTransportError]):
+    def _try_sources(self, source: Source, operation: Callable[[Source], _T], failures: list[DownloadTransportError]) -> tuple[Source, _T]:
         urls = tuple(dict.fromkeys((source.url, *source.fallbacks)))
         for index, url in enumerate(urls):
             self._check_pause()
@@ -421,6 +422,7 @@ class Download:
                         raise
                     raise DownloadError("\n".join(str(error) for error in failures)) from exc
                 logging.getLogger(__name__).debug("%s; trying pinned mirror %s", exc, urls[index + 1])
+        raise RuntimeError("unreachable: the last URL always returns or raises")
 
     def _transfer(self, source: Source, tick) -> int:
         from pm.download_state import partial_lock

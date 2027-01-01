@@ -14,6 +14,7 @@ import copy
 import logging
 import sys
 import threading
+from typing import TYPE_CHECKING, Any
 
 from rich.markup import escape as _escape
 from agent.i18n import t
@@ -458,6 +459,20 @@ def _show_model_picker(cli, ctx, force_refresh: bool) -> None:
 class CLIModelSwitchMixin:
     """Model picker, /model switch application, runtime snapshot/restore, and codex runtime handling for the interactive CLI"""
 
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        agent: Any | None
+        config: dict[str, Any]
+        _model_picker_state: dict[str, Any] | None
+
+        def _capture_modal_input_snapshot(self) -> None: ...
+        def _console_print(self, *args, **kwargs) -> None: ...
+        def _init_agent(self, *, model_override: str | None = None, runtime_override: dict | None = None,
+                        request_overrides: dict | None = None, allow_fallback: bool = True) -> bool: ...
+        def _invalidate(self, min_interval: float = 0.25) -> None: ...
+        def _restore_modal_input_snapshot(self) -> None: ...
+
     def _normalize_model_for_provider(self, resolved_provider: str) -> bool:
         """Normalize provider-specific model IDs and routing."""
         from cli import _split_model_config_default
@@ -778,7 +793,8 @@ class CLIModelSwitchMixin:
             try:
                 agent._primary_runtime = copy.deepcopy(primary)
                 agent._fallback_activated = True
-                agent._rate_limited_until = 0
+                marked: Any = agent
+                marked._rate_limited_until = 0
                 if agent._restore_primary_runtime():
                     return
             except Exception:

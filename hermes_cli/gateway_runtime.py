@@ -300,6 +300,7 @@ def _owner_pid(home: Path) -> int | None:
         pid = _live_pid_from_record(record)
         if pid is None or pid == os.getpid():
             continue
+        assert record is not None  # _live_pid_from_record returns None without a record
         recorded = record.get("start_time")
         if recorded is None or recorded != _get_process_start_time(pid):
             continue  # unverifiable or recycled: never name it
@@ -563,6 +564,7 @@ def ensure_gateway_runtime(profile_home: str | Path, *, timeout: float | None = 
                 # out the deadline cannot change that, and this call never launches a second one.
                 # Its own (redacted) output is the answer the user needs, not a pointer to a file.
                 from hermes_cli.gateway_runtime_start import startup_failure_report
+                assert child is not None  # status is only polled from a live child
                 return GatewayDiscovery("inaccessible", reason_code="runtime_exited",
                                         detail=startup_failure_report(child_home, child_offset, status, child.pid))
             if observed.state == "starting" and not retiring:

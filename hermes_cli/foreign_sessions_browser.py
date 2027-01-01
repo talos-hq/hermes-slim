@@ -4,6 +4,7 @@ import hashlib
 import re
 import socket
 from pathlib import Path
+from typing import Any
 
 from hermes_cli.foreign_sessions import _SOURCE_DB_NAMES, _SOURCE_LABELS, _SOURCES, _parser, _walk
 from persistence.housekeeping.maintenance import ForeignOrigin, ForeignTurn
@@ -79,7 +80,8 @@ def foreign_origin(candidate, parsed):
 
 def preview_foreign_session(handle, db, *, persistence=None):
     candidate, parsed = resolve_foreign_session(handle)
-    existing = persistence.maintenance.find_foreign_import(ForeignOrigin(**foreign_origin(candidate, parsed)))
+    store: Any = persistence
+    existing = store.maintenance.find_foreign_import(ForeignOrigin(**foreign_origin(candidate, parsed)))
     # A bounded preview avoids mounting thousands of messages in the renderer.
     messages = [{**turn, "content": turn["content"][:8000]} for turn in parsed["turns"][-40:]]
     return {"messages": messages, "total": len(parsed["turns"]),
@@ -90,7 +92,8 @@ def preview_foreign_session(handle, db, *, persistence=None):
 def import_browser_session(handle, db, profile, *, persistence=None):
     candidate, parsed = resolve_foreign_session(handle)
     cwd = parsed["cwd"]
-    result = persistence.maintenance.import_foreign_history(
+    store: Any = persistence
+    result = store.maintenance.import_foreign_history(
         ForeignOrigin(**foreign_origin(candidate, parsed)),
         [ForeignTurn(turn["role"], turn["content"]) for turn in parsed["turns"]],
         title=_display_title(parsed, candidate[2]), cwd=cwd if cwd and Path(cwd).is_dir() else None, profile=profile)

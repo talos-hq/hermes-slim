@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import shlex
-from typing import Optional, Union
+from typing import Any, Optional, Union
 
 from agent.i18n import t
 from agent.turn_context import extract_api_content_sidecar
@@ -28,6 +28,27 @@ from gateway.slash_commands_branch_thread import (
     BRANCH_THREAD_PLATFORMS, branch_dest_source, branch_thread_parent, format_thread_ref, parse_branch_args,
 )
 from gateway.slash_commands_status import history_unreadable
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from contextlib import contextmanager
+
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.hooks import ProfileHookRegistries
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_shutdown_session_end import GatewaySessionEndMixin
+    from gateway.run_topics import GatewayTopicThreadsMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
+    from gateway.session import SessionStore
+    from gateway.slash_commands import GatewaySlashCommandsMixin
 
 logger = logging.getLogger("gateway.run")  # log-record parity with gateway/run.py
 
@@ -132,7 +153,7 @@ def _branch_message(msg: dict):
     """/branch child row; keeps the api_content sidecar so the branch's first turn replays the
     parent's exact wire bytes (warm provider prompt cache) instead of a cold prefill."""
     from persistence.conversation.messages import NewMessage
-    row = {k: msg.get(k) for k in _BRANCH_COPIED_FIELDS}
+    row: dict[str, Any] = {k: msg.get(k) for k in _BRANCH_COPIED_FIELDS}
     row["tool_calls"] = tuple(row["tool_calls"] or ())
     row["data_use"] = tuple(row["data_use"] or ())
     return NewMessage(role=msg.get("role", "user"), tool_name=msg.get("tool_name") or msg.get("name"),
@@ -214,6 +235,62 @@ def discard_command_for(source) -> str:
 class GatewaySessionCommandsMixin:
     """Session-transcript slash commands (/new, /resume, /branch, /title, /save, /undo, /retry, /topic, /compress)."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _active_session_limit_message = GatewayBusySessionMixin._active_session_limit_message
+        _async_profile_scope_for_source = GatewayTurnMixin._async_profile_scope_for_source
+        _cached_agent_for = GatewaySlashCommandsMixin._cached_agent_for
+        _checkpoint_manager = GatewaySlashCommandsMixin._checkpoint_manager
+        _cleanup_agent_resources = GatewayShutdownMixin._cleanup_agent_resources
+        _cleanup_agent_resources_off_loop = GatewayShutdownMixin._cleanup_agent_resources_off_loop
+        _clear_conversation_scope = GatewayAgentCacheMixin._clear_conversation_scope
+        _clear_session_boundary_security_state = GatewayAgentCacheMixin._clear_session_boundary_security_state
+        _deliver_session_end_messages = GatewaySessionEndMixin._deliver_session_end_messages
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _disable_telegram_topic_mode_for_chat = GatewayTopicThreadsMixin._disable_telegram_topic_mode_for_chat
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _finalize_session_off_loop = GatewaySessionEndMixin._finalize_session_off_loop
+        _follow_telegram_topic_switch = GatewayTopicThreadsMixin._follow_telegram_topic_switch
+        _get_telegram_topic_capabilities = GatewayTopicThreadsMixin._get_telegram_topic_capabilities
+        _handle_message = GatewayInboundMixin._handle_message
+        _hm_estop_gate = GatewayInboundMixin._hm_estop_gate
+        _hm_stop_owner_turn = GatewayInboundMixin._hm_stop_owner_turn
+        _invalidate_session_run_generation = GatewayAgentCacheMixin._invalidate_session_run_generation
+        _is_telegram_topic_lane = GatewayTopicThreadsMixin._is_telegram_topic_lane
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _normalize_source_for_session_key = GatewayRunner._normalize_source_for_session_key
+        _record_telegram_topic_binding = GatewayTopicThreadsMixin._record_telegram_topic_binding
+        _release_running_agent_state = GatewayAgentCacheMixin._release_running_agent_state
+        _rename_telegram_topic_after_switch = GatewayTopicThreadsMixin._rename_telegram_topic_after_switch
+        _reset_notice_session_info = GatewayTurnMixin._reset_notice_session_info
+        _reset_session_off_loop = GatewaySessionEndMixin._reset_session_off_loop
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _resolve_session_reasoning_config = GatewayConfigLoadersMixin._resolve_session_reasoning_config
+        _restore_telegram_topic_session = GatewayTopicThreadsMixin._restore_telegram_topic_session
+        _run_housekeeping_in_executor = GatewayRunner._run_housekeeping_in_executor
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _run_release_in_profile_scope = GatewayAgentCacheMixin._run_release_in_profile_scope
+        _schedule_telegram_topic_title_rename = GatewayTopicThreadsMixin._schedule_telegram_topic_title_rename
+        _send_telegram_topic_setup_image = GatewayTopicThreadsMixin._send_telegram_topic_setup_image
+        _session_db_unavailable_reply = GatewaySlashCommandsMixin._session_db_unavailable_reply
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _should_send_telegram_capability_hint = GatewayTopicThreadsMixin._should_send_telegram_capability_hint
+        _status_action_gerund = GatewayRunner._status_action_gerund
+        _sync_telegram_topic_binding = GatewayTopicThreadsMixin._sync_telegram_topic_binding
+        _telegram_topic_help_text = GatewayTopicThreadsMixin._telegram_topic_help_text
+        _telegram_topic_new_header = GatewayTopicThreadsMixin._telegram_topic_new_header
+        _telegram_topic_profile_name = GatewayTopicThreadsMixin._telegram_topic_profile_name
+        @contextmanager
+        def _telegram_topic_publication(self, source: SessionSource) -> Iterator[None]: ...
+        _telegram_topic_root_status_message = GatewayTopicThreadsMixin._telegram_topic_root_status_message
+        _telegram_topic_switch_conflict = GatewayTopicThreadsMixin._telegram_topic_switch_conflict
+        _terminal_cwd = GatewaySlashCommandsMixin._terminal_cwd
+        async_session_store = GatewayRunner.async_session_store
+        config = GatewayRunner.config
+        hooks: ProfileHookRegistries
+        persistence = GatewayRuntimeInitMixin.persistence
+        session_store: SessionStore
+
     # ------------------------------------------------------------------ /new, /reset
 
     async def _cleanup_old_agent_for_reset(self, session_key: str) -> None:
@@ -285,7 +362,7 @@ class GatewaySessionCommandsMixin:
         authority = active_authority(self)
         session_key = self._session_key_for_source(event.source)
         sid = authority.logical_owner(self.session_store.peek_session_id(session_key)) if authority else None
-        if not sid:
+        if not sid or authority is None:  # sid is only ever set from a live authority
             return t("gateway.discard.nothing")
         if sid not in authority.sessions:
             # A conversation /resume brought back after a restart is the chat's route but not yet
@@ -365,8 +442,9 @@ class GatewaySessionCommandsMixin:
         body = f"{header}\n\n{session_info}" if session_info else header
         if paused_count:
             from gateway.session_authorities import active_authority
+            owner: Any = active_authority(self)
             body += t("gateway.reset.paused_left", count=paused_count, discard=discard_command_for(source),
-                      session_id=active_authority(self).logical_owner(_old_sid))
+                      session_id=owner.logical_owner(_old_sid))
         return EphemeralReply(f"{body}{_tip_line}")
 
     async def _reset_titled_header(self, header: str, session_id: str, title_arg: str) -> str:
@@ -380,7 +458,8 @@ class GatewaySessionCommandsMixin:
             note = t("gateway.reset.title_rejected", error=str(e))
         if sanitized:
             try:
-                await self.persistence.aio.sessions.set_title(session_id, sanitized)
+                title_store: Any = self.persistence  # None while the store fails to open; the except logs it
+                await title_store.aio.sessions.set_title(session_id, sanitized)
                 header = t("gateway.reset.header_titled", title=sanitized)
             except ValueError as e:
                 note = t("gateway.reset.title_error_untitled", error=str(e))
@@ -564,7 +643,7 @@ class GatewaySessionCommandsMixin:
 
     # ------------------------------------------------------------------ /retry, /undo
 
-    async def _handle_retry_command(self, event: MessageEvent) -> str:
+    async def _handle_retry_command(self, event: MessageEvent) -> Optional[str]:
         """Handle /retry command - re-send the last user message."""
         # The canonical projection skips bookkeeping rows (role=user + display_kind) and pure
         # handoffs while still recognizing a real ask embedded in a compaction carrier.
@@ -910,10 +989,10 @@ class GatewaySessionCommandsMixin:
             if result.committed:
                 tell_viewers = await asyncio.to_thread(publish_compacted_context, self, session_key, compacted_id,
                                                        tmp_agent, result.after_messages, session_agent)
-            summary = result.summary
+            summary: Any = result.summary
         finally:
             finalize_context_engine_compression_notification(tmp_agent, committed=False)
-            cached = self._cached_agent_for(session_key, lockless_fallback=True)  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+            cached = self._cached_agent_for(session_key, lockless_fallback=True)  # GatewayRunner mixin
             if cached is None or getattr(cached, "session_id", None) in {started_id, tmp_agent.session_id}:
                 self._evict_cached_agent(session_key)  # next turn rebuilds the prompt from current files
             # else a /resume or /new took the key mid-summary: the cached agent is the new session's
@@ -971,7 +1050,7 @@ class GatewaySessionCommandsMixin:
         persist BEFORE repointing so a failed write is fatal and old history stays reachable.
         In-place compaction already archived + inserted rows, and a rewrite would DELETE the
         archive; an unchanged id without in-place means rotation FAILED."""
-        new_session_id, sessions = tmp_agent.session_id, self.async_session_store  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+        new_session_id, sessions = tmp_agent.session_id, self.async_session_store  # GatewayRunner mixin
         if new_session_id != session_entry.session_id:
             # Published child is already durable; a rewrite would drop rows cloned at publish.
             if not await sessions.persist_rotated_compression_child(
@@ -1205,7 +1284,7 @@ class GatewaySessionCommandsMixin:
                                      include_unnamed: bool = False):
         """``(target_id, name)`` for a numbered row of the matching ``/resume`` listing, a session id
         or a title; else the error reply."""
-        store = self.persistence
+        store: Any = self.persistence
         if name.isdigit():
             try:
                 rows, _, _ = await self._resume_listing_rows(source, session_key, allow_all, include_unnamed, None)
@@ -1373,6 +1452,7 @@ class GatewaySessionCommandsMixin:
         from datetime import datetime as _dt
 
         from persistence.conversation.sessions import NewSession, SessionLineageKind
+        from persistence.core.identity import SessionId
 
         if (store := self.persistence) is None:
             return self._session_db_unavailable_reply()
@@ -1414,7 +1494,7 @@ class GatewaySessionCommandsMixin:
         try:
             parent = await store.aio.sessions.get(parent_session_id)
             await store.aio.sessions.create(NewSession(
-                session_id=new_session_id,
+                session_id=SessionId(new_session_id),
                 source=source.platform.value if source.platform else "gateway",
                 model=(self.config.get("model", {}) or {}).get("default") if isinstance(self.config, dict) else None,
                 parent_session_id=parent_session_id, lineage_kind=SessionLineageKind.BRANCH,
@@ -1460,15 +1540,16 @@ class GatewaySessionCommandsMixin:
                 reply += "\n" + t("gateway.branch.thread_fallback")
             return reply
         key = "gateway.branch.branched_thread_one" if msg_count == 1 else "gateway.branch.branched_thread_many"
+        thread_id: Any = dest_source.thread_id
         return t(key, title=branch_title, count=msg_count, parent=parent_session_id, new=new_session_id,
-                 thread=format_thread_ref(source.platform, dest_source.thread_id))
+                 thread=format_thread_ref(source.platform, thread_id))
 
     async def _branch_open_thread(self, source: SessionSource, title: str) -> Optional[SessionSource]:
         """Open the sibling thread a plain ``/branch`` clones into; the destination source, or
         None when this chat cannot host one (in-place fallback)."""
         parent_id = branch_thread_parent(source)
         adapter = self._delivery_adapter_for(source) if parent_id else None
-        if adapter is None:
+        if parent_id is None or adapter is None:  # the adapter is only looked up for a parent
             return None
         try:
             thread_id = await adapter.create_handoff_thread(parent_id, title)

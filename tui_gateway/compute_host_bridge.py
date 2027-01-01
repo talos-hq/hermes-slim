@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Compute-host (turn isolation) bridge: relay prompts/controls to the child process and
 mirror its metadata/clarify/compress acks back into the session. Bodies are rebound onto
 server.py's globals at install time (method_ctx.bind_module), so they use them bare."""
@@ -10,6 +11,41 @@ import threading
 from tui_gateway import user_device_sidecar
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from typing import Any
+    import os
+    import queue
+    import time
+    import uuid
+    from .methods_session import _str_param
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        _broadcast_global_event,
+        _emit,
+        _err,
+        _load_cfg,
+        _load_dashboard_process_isolation_config,
+        _ok,
+        _session_info,
+        _sessions,
+        _sessions_lock,
+        _status_update,
+        write_json,
+    )
+    from .session_auto_continue import _drain_queued_prompt
+    from .session_history import _clear_inflight_turn, _history_to_messages
+    from .session_lifecycle import (
+        SessionNotOwned,
+        _hold_transcript_claim,
+        _release_deferred_active_session_lease,
+        _transfer_active_session_slot,
+    )
+    from .session_transports import _session_auth_user_id
+    from .session_workdir import _context_cwd_is_launch_artifact, _session_cwd, _session_source
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -152,7 +188,7 @@ def _relay_compute_host_rpc(message: dict) -> bool:
     if isinstance(message, dict) and isinstance(message.get("id"), str) and message.get("method") not in (None, "event"):
         # A server request minted by the child: remember it against its session until it is answered/withdrawn.
         session = _sessions.get(str((params or {}).get("session_id") or "")) if isinstance(params, dict) else None
-        if session is not None:
+        if session is not None and isinstance(params, dict):  # session is only set for a dict params
             from tui_gateway.server_requests import can_replay_request
 
             replayable = can_replay_request(message["method"], params)
@@ -270,7 +306,8 @@ def _lock_compute_host_clarify(rid: str, request_id: str, question_id: str, answ
     if "error" in response:
         error = response["error"] if isinstance(response["error"], dict) else {}
         return _err(rid, int(error.get("code") or 5000), str(error.get("message") or "clarify lock failed"))
-    result = response.get("result") if isinstance(response.get("result"), dict) else {}
+    raw_result = response.get("result")
+    result = raw_result if isinstance(raw_result, dict) else {}
     with _history_lock(session):
         if _open_request_matches(session, request_id):
             mirrored = session["_compute_host_open_request"]
@@ -429,10 +466,10 @@ def _send_claimed_compute_host_control(sid: str, session: dict, *, route_name: s
         finally:
             release()
     try:
-        return _send_compute_host_control(
-            sid, route_name=route_name, command=command, wait=True,
-            # compression.context_total_ceiling_seconds: the host legitimately runs that long.
-            **({"timeout": _compute_host_compress_wait_seconds(), "on_late_ack": _on_late_ack} if compress else {}))
+        # compression.context_total_ceiling_seconds: the host legitimately runs that long.
+        extra: dict[str, Any] = ({"timeout": _compute_host_compress_wait_seconds(), "on_late_ack": _on_late_ack}
+                                 if compress else {})
+        return _send_compute_host_control(sid, route_name=route_name, command=command, wait=True, **extra)
     except queue.Empty:
         handed_to_late_ack = compress
         raise
@@ -465,12 +502,14 @@ def _compress_via_compute_host(rid, params: dict, session: dict) -> dict:
     if isinstance(host_result := ack.get("result"), dict):
         # Host-owned result verbatim (carries `status: aborted` / `summary.aborted`).
         return _ok(rid, {**host_result, "turn_isolation": True})
-    host_info = ack.get("session_info") if isinstance(ack.get("session_info"), dict) else {}
+    raw_info = ack.get("session_info")
+    host_info = raw_info if isinstance(raw_info, dict) else {}
+    raw_messages = ack.get("messages")
     return _ok(rid, {
         "status": "compressed", "turn_isolation": True,
         # `messages` goes top-level for the transcript replacement; don't duplicate it in the ack.
         "host_ack": {key: value for key, value in ack.items() if key != "messages"}, "info": host_info,
-        "messages": _history_to_messages(ack.get("messages"), profile_home=session.get("profile_home")) if isinstance(ack.get("messages"), list) else [],
+        "messages": _history_to_messages(raw_messages, profile_home=session.get("profile_home")) if isinstance(raw_messages, list) else [],
         "usage": host_info.get("usage") if isinstance(host_info.get("usage"), dict) else {}})
 
 

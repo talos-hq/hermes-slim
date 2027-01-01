@@ -9,7 +9,7 @@ import re
 import sys
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Any, Optional
 
 import httpx
 
@@ -67,7 +67,8 @@ def render_qr_terminal(url: str) -> str:
         import qrcode  # type: ignore[import-untyped]
     except ImportError:
         return ""
-    qr = qrcode.QRCode(version=None, error_correction=qrcode.constants.ERROR_CORRECT_L, box_size=1, border=1)
+    qr_module: Any = qrcode  # qrcode.constants is a submodule the checker does not see imported
+    qr = qrcode.QRCode(version=None, error_correction=qr_module.constants.ERROR_CORRECT_L, box_size=1, border=1)
     qr.add_data(url)
     qr.make(fit=True)
     buf = io.StringIO()

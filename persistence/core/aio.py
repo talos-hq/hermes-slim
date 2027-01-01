@@ -44,7 +44,10 @@ class AwaitableRepository:
         @functools.wraps(verb)
         async def awaitable(*args: Any, **kwargs: Any) -> Any:
             context = contextvars.copy_context()
-            call = functools.partial(context.run, _complete, verb, args, kwargs)
+
+            def call() -> Any:
+                return context.run(_complete, verb, args, kwargs)
+
             return await asyncio.get_running_loop().run_in_executor(self._executor, call)
 
         return awaitable
@@ -65,7 +68,8 @@ def _refusal(protocol: type, name: str) -> Optional[str]:
     returns = inspect.get_annotations(verb).get("return")
     if isinstance(returns, str):
         returns = eval(returns, verb.__globals__)  # noqa: S307 -- evaluates the protocol's own source annotation in its module, not external input
-    return _NO_AWAITABLE_FORM.get(typing.get_origin(returns))
+    origin = typing.get_origin(returns)
+    return _NO_AWAITABLE_FORM.get(origin) if origin is not None else None
 
 
 @functools.cache

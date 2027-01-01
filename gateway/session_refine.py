@@ -10,8 +10,12 @@ Messaging sessions keep the cached-agent path unchanged.
 import asyncio
 import contextlib
 import uuid
+from typing import TYPE_CHECKING
 
 from agent.i18n import t
+
+if TYPE_CHECKING:
+    from run_agent import AIAgent
 
 
 def _local_session(runner, source):
@@ -27,6 +31,8 @@ async def refine_local_session(runner, source, focus):
     authority, live = _local_session(runner, source)
     if live is None:
         return None
+    # _local_session pairs the two: a live session always has its authority.
+    assert authority is not None
     from gateway.session_contract import SessionRef
     from gateway.session_local_recovery import transcript_target
     from gateway.session_persistence import authority_persistence
@@ -54,7 +60,7 @@ async def refine_local_session(runner, source, focus):
     if run is None:
         return t('gateway.refine.started', focus_suffix=tail)
     task_id = f'refine_{uuid.uuid4().hex[:6]}'
-    holder = [None]
+    holder: list[AIAgent | None] = [None]
     loop = asyncio.get_running_loop()
 
     def publish(message):

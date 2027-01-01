@@ -12,7 +12,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 from urllib.parse import quote
 import urllib.error
 import urllib.request
@@ -136,7 +136,8 @@ def _is_full_sha(value: Optional[str]) -> bool:
     return isinstance(value, str) and len(value) == 40 and all(c in "0123456789abcdefABCDEF" for c in value)
 
 
-def _github_compare(current_rev: str, target_rev: str, repository: str = OFFICIAL_REPOSITORY) -> Optional[dict]:
+def _github_compare(current_rev: Optional[str], target_rev: str,
+                    repository: str = OFFICIAL_REPOSITORY) -> Optional[dict]:
     # Do not memoize this separately: force must bypass failed AND successful network results.
     if not (_is_full_sha(current_rev) and _is_full_sha(target_rev)):
         return None
@@ -166,13 +167,15 @@ def _request(url: str, accept: str = "application/vnd.github+json") -> str:
     except urllib.error.HTTPError as exc:
         spent = exc.headers is not None and exc.headers.get("x-ratelimit-remaining") == "0"
         if token is None or exc.code not in (401, 403) or spent:
-            exc.hermes_authenticated = token is not None  # which quota a 403/429 spent
+            marked: Any = exc  # a runtime attribute on the stdlib HTTPError
+            marked.hermes_authenticated = token is not None  # which quota a 403/429 spent
             raise
         logger.debug("GitHub rejected the configured token; retrying anonymously")
     try:
         return _request_with(url, accept, None)
     except urllib.error.HTTPError as exc:
-        exc.hermes_authenticated = False
+        marked_anon: Any = exc  # a runtime attribute on the stdlib HTTPError
+        marked_anon.hermes_authenticated = False
         raise
 
 
@@ -581,7 +584,7 @@ def _unhealable_reason(co: _Checkout, branch: str) -> Optional[str]:
 
 def _behind_count(co: _Checkout, target: str) -> tuple[int, list[dict]]:
     """``(behind, commits)`` for ``target``: local ancestry first, then the GitHub compare API."""
-    if co.head == target or (_commit_is_local(co, target) and _git_ok(
+    if co.head == target or (_commit_is_local(co, target) and co.head is not None and _git_ok(
             ["merge-base", "--is-ancestor", target, co.head], cwd=co.root, git=co.git)):
         return 0, []
     if co.repository:
@@ -647,7 +650,7 @@ def check_for_updates(*, install_root: Path | None = None, home: Path | None = N
     raw_home = Path(home if home is not None else get_hermes_home())
     root_cfg_path = channel_config_path(raw_home)
     home = raw_home.resolve()
-    result = {"supported": False, "hermesRoot": str(root), "behind": None, "commits": []}
+    result: dict[str, Any] = {"supported": False, "hermesRoot": str(root), "behind": None, "commits": []}
     unsupported = _unsupported_reason(read_install_stamp(root), root,
                                       explicit_root=install_root is not None, embedded=embedded)
     if unsupported:
@@ -692,11 +695,14 @@ def check_for_updates(*, install_root: Path | None = None, home: Path | None = N
         if source_target is not None and not source_target.commit:
             # The record supplies a default, not permission to leave the user's branch.
             selected_branch = configured_branch or _checked_out_branch(co.current_branch, source_target.branch)
-    if "error" not in result and (source_target is None or source_target.branch is not None):
+    # selected_branch is None only when source_target.branch is None, which the guard below already excludes.
+    if ("error" not in result and selected_branch is not None
+            and (source_target is None or source_target.branch is not None)):
         # Only a Desktop-configured branch the caller did not override is healed.
         heal = branch_config_path and not branch and configured_branch == selected_branch
         _check_branch(result, co, selected_branch,
-                      heal=(branch_config_path, desktop_config) if heal else None)
+                      heal=(branch_config_path, desktop_config)
+                      if heal and branch_config_path and isinstance(desktop_config, dict) else None)
     _write_cache(cache_file, identity, now, result)
     if result.get("channel"):
         _hold_refused_release(result, co, home)

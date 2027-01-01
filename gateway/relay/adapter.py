@@ -236,7 +236,10 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         """The transport's negotiated descriptor for ``platform``, or None (unknown
         platform, no transport, or a transport predating ``descriptor_for_platform``).
         Never raises — capability lookup must never break a send."""
-        resolve = getattr(self._transport, "descriptor_for_platform", None) if platform else None
+        if not platform:
+            return None
+        resolve: Callable[[str], CapabilityDescriptor] | None = getattr(
+            self._transport, "descriptor_for_platform", None)
         if not callable(resolve):
             return None
         try:
@@ -244,7 +247,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         except Exception:
             return None
 
-    def _chat_platform(self, chat_id: str) -> Optional[str]:
+    def _chat_platform(self, chat_id: str | None) -> Optional[str]:
         """The chat's underlying platform as seen inbound, else the primary's."""
         return self._platform_by_chat.get(str(chat_id)) or self.descriptor.platform
 
@@ -360,7 +363,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
     _DRAFT_STATE_CAP = 512
 
     @classmethod
-    def _evict_oldest(cls, d: dict[str, Any], cap: Optional[int] = None) -> None:
+    def _evict_oldest(cls, d: dict[Any, Any], cap: Optional[int] = None) -> None:
         """FIFO-bound an insertion-ordered dict in place (default cap: draft state)."""
         while len(d) > (cls._DRAFT_STATE_CAP if cap is None else cap):
             d.pop(next(iter(d)), None)
@@ -1050,7 +1053,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
             for attr, cache in (
                 ("user_id", self._dm_user_by_chat), ("scope_id", self._scope_by_chat),
                 ("chat_type", self._chat_type_by_chat),
-                ("profile", self.__dict__.setdefault("_profile_by_chat", {})),
+                ("profile", vars(self).setdefault("_profile_by_chat", {})),
             ):
                 value = getattr(src, attr, None)
                 if value:
@@ -1690,9 +1693,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
             # would hand the caller back to its fallback — a DIFFERENT op
             # against the SAME destination the connector just refused. Report
             # a failed lane instead, carrying the decline verbatim.
-            return SendResult(
-                success=False, error=decline_error(result), raw_response=result
-            )
+            return SendResult(success=False, error=decline_error(result), raw_response=result)
         return SendResult(success=True, message_id=result.get("message_id"), raw_response=result)
 
     # Each media override tries the native ``send_media`` lane, then falls back to
@@ -1988,7 +1989,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
         kind = state.get("kind")
         chat_id = str(state.get("chat_id") or getattr(event.source, "chat_id", ""))
         from gateway.relay.prompt_resolvers import PROMPT_RESOLVERS
-        handler = PROMPT_RESOLVERS.get(kind)
+        handler = PROMPT_RESOLVERS.get(kind) if kind is not None else None
         try:
             if handler is None:
                 logger.warning("relay prompt_response with unknown kind %r", kind)
@@ -2059,9 +2060,7 @@ class RelayAdapter(RelayAuthLifecycleMixin, RelayDiscordInteractionMixin, BasePl
     # platform capabilities genuinely differ, so one hardcoded set cannot serve
     # every lane a multi-platform gateway fronts.
     _ACK_EMOJI_DEFAULT = ("👀", "✅", "❌")
-    _ACK_EMOJI_BY_PLATFORM = {
-        "telegram": ("👀", "👍", "👎"),
-    }
+    _ACK_EMOJI_BY_PLATFORM = {"telegram": ("👀", "👍", "👎")}
     # `_event_from_wire` maps an absent OR unknown wire platform to
     # `Platform.RELAY`, so an unresolved lane arrives as the truthy string
     # "relay", never as "". Treating only "" as unresolved makes the fallback

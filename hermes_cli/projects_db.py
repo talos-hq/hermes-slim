@@ -227,7 +227,7 @@ def create_project(
     name = str(name or "").strip()
     if not name:
         raise ValueError("project name must not be empty")
-    slug_candidate = normalize_slug(slug) if slug else _slugify(name)
+    slug_candidate = normalize_slug(slug) or _slugify(name)  # a blank slug is no slug
     pid = "p_" + secrets.token_hex(4)
     now = _now()
     folder_paths = list(dict.fromkeys(p for p in map(_normalize_path, folders or []) if p))
@@ -261,7 +261,7 @@ def list_projects(conn: sqlite3.Connection, *, include_archived: bool = False) -
     return [_load_project(conn, r) for r in conn.execute(sql).fetchall()]
 
 
-def is_active_project_id(home: Path | str, project_id: str) -> bool:
+def is_active_project_id(home: Path | str, project_id: str | None) -> bool:
     """Return True iff *project_id* names an unarchived project in ``<home>/projects.db``.
 
     Read-only: never creates ``projects.db`` when absent, and returns False if missing or unreadable.

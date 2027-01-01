@@ -145,7 +145,8 @@ def relay_explicitly_disabled() -> bool:
         cfg = read_yaml_layers(home)
         if not isinstance(cfg, dict):
             return False
-        gateway = cfg.get("gateway") if isinstance(cfg.get("gateway"), dict) else {}
+        gateway_value = cfg.get("gateway")
+        gateway = gateway_value if isinstance(gateway_value, dict) else {}
         platforms = merge_platform_sections(cfg, gateway, {})
         bridge_platform_shared_keys(cfg, gateway.get("platforms"), {}, platforms, [Platform.RELAY])
         block = platforms.get("relay")

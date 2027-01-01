@@ -785,7 +785,7 @@ def _get_dashboard_plugins(force_rescan: bool = False) -> list:
     stale = _dashboard_plugins_cache is None or force_rescan or any(
         not Path(p["_dir"]).is_dir() for p in _dashboard_plugins_cache
     )
-    if stale:
+    if stale or _dashboard_plugins_cache is None:  # stale already covers None; repeats it for the checker
         _dashboard_plugins_cache = _discover_dashboard_plugins()
     return _dashboard_plugins_cache
 
@@ -1557,9 +1557,10 @@ def _start_server_runtime(
     # uvicorn's capture_signals() so uvicorn re-raises into them as the
     # "original" handlers — kills outside the serve window are covered too.
     try:
-        from tui_gateway.server import install_exit_flush_signal_handlers
+        from tui_gateway import server as tui_server
 
-        install_exit_flush_signal_handlers()
+        tui_server_mod: Any = tui_server  # install_exit_flush_signal_handlers is bound into it at runtime
+        tui_server_mod.install_exit_flush_signal_handlers()
     except Exception as exc:
         _log.debug("exit-flush signal handlers not installed: %s", exc)
 

@@ -155,11 +155,13 @@ def _snapshot_skills(names, snap_root, find_skill, create_targets):
     return snapshots, None
 
 
-def _restore_snapshot(pre_dir, snap, post_dir, dir_pre_existed=False, written=()) -> None:
-    post_exists = post_dir is not None and post_dir.is_dir()
-    if snap is None:
-        if not post_exists:
+def _restore_snapshot(pre_dir, snap, post_dir: Path | None, dir_pre_existed=False, written=()) -> None:
+    if post_dir is None or not post_dir.is_dir():
+        if snap is None:
             return
+        shutil.copytree(snap, pre_dir)
+        return
+    if snap is None:
         if not dir_pre_existed:  # Batch created this skill: remove the partial result.
             shutil.rmtree(post_dir)
             return
@@ -177,9 +179,6 @@ def _restore_snapshot(pre_dir, snap, post_dir, dir_pre_existed=False, written=()
                     parent.rmdir()
         with suppress(OSError):
             post_dir.rmdir()
-        return
-    if not post_exists:
-        shutil.copytree(snap, pre_dir)
         return
     # Move the broken state aside and delete it only after the snapshot is
     # back, so a failed copytree (disk full, locked file) can't mean total loss.
@@ -241,6 +240,7 @@ def _skill_manage_batch(operations, default_name: str | None = None, task_id: st
     names, err = _validate_batch_ops(operations, default_name, tool_error)
     if err is not None:
         return err
+    assert names is not None  # _validate_batch_ops returns names whenever it returns no error
     if not _smt._skill_gate_bypass.get():
         # Approval gate for the WHOLE batch as one pending write.
         def _staging(wa):

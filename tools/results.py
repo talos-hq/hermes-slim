@@ -39,6 +39,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any, Dict, NamedTuple
 
 from agent.model_metadata import CHARS_PER_TOKEN
@@ -422,6 +423,7 @@ def _write_to_spillover(content: str, filename: str, subdir: str = SPILLOVER_SUB
     """
     data = content.encode("utf-8", errors="replace")
     created = False
+    path = None
     try:
         from hermes_constants import get_hermes_home
         spill_dir = get_hermes_home() / subdir
@@ -434,7 +436,8 @@ def _write_to_spillover(content: str, filename: str, subdir: str = SPILLOVER_SUB
         # Size first (cheap), then the bytes: the content is already in memory.
         exact = persisted_size == len(data) and path.read_bytes() == data
     except OSError as exc:
-        if exclusive and created:
+        if exclusive and created:  # created is only set once path is
+            assert path is not None
             try:
                 path.unlink()
             except OSError as cleanup_error:
@@ -482,8 +485,8 @@ def _sandbox_visible_spillover_path(host_path: str, env) -> str | None:
 
 def _resolve_storage_dir(env) -> str:
     """Return the best temp-backed storage dir for this environment."""
-    get_temp_dir = getattr(env, "get_temp_dir", None)
-    temp_dir = None
+    get_temp_dir: Callable[[], str | None] | None = getattr(env, "get_temp_dir", None)
+    temp_dir: str | None = None
     if callable(get_temp_dir):
         try:
             temp_dir = get_temp_dir()
@@ -971,7 +974,7 @@ def _build_persisted_message(preview: str, has_more: bool, original_size: int,
 _PERSISTED_PATH_RE = re.compile(r"^Full output saved to: (.+)$", re.MULTILINE)
 
 
-def extract_persisted_path(content: str) -> str | None:
+def extract_persisted_path(content: object) -> str | None:
     """File path from a <persisted-output> block, or None (lets the result-reference stubbing
     guard in agent/tool_guardrails.py carry the spillover path instead of leaving it dangling)."""
     match = (_PERSISTED_PATH_RE.search(content)

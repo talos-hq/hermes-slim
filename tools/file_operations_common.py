@@ -403,7 +403,7 @@ def directory_listing(path: str, *, structured: bool, max_chars: int | None = No
             shown = shown[:len(rows) - 1]
             break
         rows.append(row)
-    result = {"path": path, "is_directory": True, "total_entries": len(items), "content": "\n".join(rows)}
+    result: dict[str, Any] = {"path": path, "is_directory": True, "total_entries": len(items), "content": "\n".join(rows)}
     if len(items) > len(shown):
         result["truncated"] = True
         result["hint"] = (f"Showing {len(shown)} of {len(items)} entries. Use search_files with "

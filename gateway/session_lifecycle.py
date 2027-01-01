@@ -7,7 +7,7 @@ import os
 import time
 import uuid
 from datetime import datetime, timedelta, timezone, UTC
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from gateway.session_persistence import _apply_to_held_row, _held_row_entry
 from persistence.conversation.sessions import parse_model_config
@@ -15,6 +15,8 @@ from session_rules.session_ids import new_session_id
 
 if TYPE_CHECKING:
     from gateway.session import SessionEntry, SessionSource
+    from persistence.core.io_guard import MemoryLock
+    from persistence_assembly import Persistence
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.session")
@@ -80,6 +82,22 @@ def auto_continue_freshness_window() -> float:
 class SessionLifecycleMixin:
     """SessionStore explicit boundaries and crash-recovery markers."""
 
+    if TYPE_CHECKING:
+        # Declarations only: the host (SessionStore.__init__) and SessionPersistenceMixin define these.
+        _lock: MemoryLock
+        _entries: dict[str, SessionEntry]
+        _rows_pending: set[str]
+
+        def _persistence_for_key(self, session_key: Optional[str]) -> Optional[Persistence]: ...
+        def _persistence_for_session_id(self, session_id: Optional[str]) -> Optional[Persistence]: ...
+        def _entry_locked(self, session_key: str) -> Optional[SessionEntry]: ...
+        def _ensure_loaded_locked(self) -> None: ...
+        def _drop_routes_locked(self, keys) -> None: ...
+        def _save(self) -> None: ...
+        def _save_entry(self, session_key: str, *, entry_data: Optional[dict[str, Any]] = None,
+                        lock_held: bool = False) -> None: ...
+        def _has_active_processes_safe(self, session_key: str, *, context: str) -> bool: ...
+
     def _is_session_ended_in_db(self, session_id: str, session_key: Optional[str] = None) -> bool:
         """True iff state.db says the session is gone: ended (non-null end_reason), hard-deleted
         (no row in a readable owning DB), or a delegate subagent's row (never a chat's route). No DB or a DB error -> False (same failure mode as
@@ -143,7 +161,8 @@ class SessionLifecycleMixin:
         therefore never a stale route: dropping it minted a replacement id the authority refuses
         (``admission_conflict``) and stranded the conversation (#140642)."""
         origin = getattr(entry, "origin", None)
-        if origin is None or getattr(origin, "platform", None) is None or origin.platform.value != "local":
+        if (entry is None or origin is None or getattr(origin, "platform", None) is None
+                or origin.platform.value != "local"):
             return None
         store = self._persistence_for_key(entry.session_key)
         if store is None:
@@ -163,7 +182,8 @@ class SessionLifecycleMixin:
         stamped row (``reopen_api_session``): replacing it forked the caller's conversation onto a
         minted id every later run on it refused (``admission_conflict``)."""
         origin = getattr(entry, "origin", None)
-        if origin is None or getattr(origin, "platform", None) is None or origin.platform.value != "api_server":
+        if (entry is None or origin is None or getattr(origin, "platform", None) is None
+                or origin.platform.value != "api_server"):
             return False
         store = self._persistence_for_key(entry.session_key)
         if store is None:

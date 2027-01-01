@@ -12,7 +12,7 @@ from pathlib import Path
 from persistence.core.io_guard import MemoryLock
 from datetime import datetime, timedelta
 from dataclasses import dataclass, field, fields
-from typing import Dict, List, Optional, Any
+from typing import TYPE_CHECKING, Dict, List, Optional, Any
 
 from .config import Platform, GatewayConfig, HomeChannel
 from .whatsapp_identity import canonical_whatsapp_identifier
@@ -112,6 +112,10 @@ class SessionSource:
     # the chat's current conversation, and delivery goes nowhere.
     detached_route: Optional[str] = field(default=None, repr=False, compare=False)
 
+    if TYPE_CHECKING:  # attached to single sources at runtime, read with getattr defaults; never real fields
+        _rejected_route_profile: Any = field(init=False)
+        _authorization_profile_home: Any = field(init=False)
+
     def __post_init__(self) -> None:
         # Mirror scope_id/guild_id onto each other (scope_id wins) so readers of EITHER agree.
         if self.scope_id is None and self.guild_id is not None:
@@ -142,7 +146,7 @@ class SessionSource:
     _OPTIONAL_TAIL = ("auto_thread_initial_name", "prospective_thread_id")
 
     def to_dict(self) -> dict[str, Any]:
-        d = {"platform": self.platform.value}
+        d: dict[str, Any] = {"platform": self.platform.value}
         d.update((name, getattr(self, name)) for name in self._ALWAYS_FIELDS)
 
         def _optional(names) -> None:
@@ -163,7 +167,7 @@ class SessionSource:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "SessionSource":
-        plain = {
+        plain: dict[str, Any] = {
             name: data.get(name)
             for name in cls._ALWAYS_FIELDS[1:] + cls._OPTIONAL_PRE_SCOPE + cls._OPTIONAL_POST_SCOPE + cls._OPTIONAL_TAIL
             if name != "chat_type"
@@ -573,7 +577,7 @@ class SessionEntry:
     )
 
     def to_dict(self) -> dict[str, Any]:
-        result = {
+        result: dict[str, Any] = {
             "session_key": self.session_key, "session_id": self.session_id,
             "created_at": self.created_at.isoformat(), "updated_at": self.updated_at.isoformat(),
             "display_name": self.display_name,
@@ -1051,7 +1055,7 @@ class SessionStore(
                 sid, tip, stale, reset_reason,
                 # The heal below moves the route onto the tip, so a worker row that compressed while the
                 # route still named it is judged on its continuation, which inherits created_source.
-                bool(tip_moved and unbound and self._is_delegate_child_in_db(tip, session_key)),
+                bool(tip_moved and unbound and tip and self._is_delegate_child_in_db(tip, session_key)),
                 # Read before any mutation: a failed read raises with the route untouched, so the
                 # next message retries the proof instead of forking the chat into a fresh session.
                 delegate_owner=(self._poisoned_route_owner(session_key, sid)
@@ -1070,6 +1074,7 @@ class SessionStore(
             create_kwargs = self._route_create(
                 decision, session_key, source, now, force_new, observed
             )
+        assert decision.entry is not None  # _route_create or the recovery above always sets it
         try:
             if decision.needs_save:
                 if decision.metadata_only_save:
@@ -1114,7 +1119,7 @@ class SessionStore(
             checked = entry.session_id == snapshot_sid
             stale_hit = checks is not None and ((checked and checks.is_stale) or bool(
                 healed and checks.tip_is_delegate_child and entry.session_id == checks.canonical_id))
-            reset_reason = checks.reset_reason if checked else None
+            reset_reason = checks.reset_reason if checked and checks is not None else None
             if stale_hit and checks and checks.delegate_owner and not reset_reason:
                 # A route a delegate child took over goes back to the chat it was taken from. It stays
                 # on the child until _route_restore has reopened the owner row, so a failed reopen leaves
@@ -1177,7 +1182,10 @@ class SessionStore(
         so a setting saved meanwhile survives, and is swapped only while it still names the child (a
         concurrent /new or /resume wins)."""
         owner, child = decision.restore_owner, decision.restore_from
-        self._persistence_for_key(session_key).sessions.reopen(owner)
+        assert owner is not None  # the caller restores only a proven owner
+        persistence = self._persistence_for_key(session_key)
+        assert persistence is not None
+        persistence.sessions.reopen(owner)
         with self._lock:
             current = self._entries.get(session_key)
             restored = current is not None and current.session_id == child
@@ -1335,10 +1343,12 @@ class SessionStore(
             # Make the binding durable before a fresh route can admit input.
             spec = dict(db_create_kwargs)
             origin_json = spec.pop("origin_json", None)
+            assert db is not None  # a replayed reset has a store to bind the replay into
             db.sessions.create(NewSession(**spec, origin=None if origin_json is None else json.loads(origin_json)))
         with self._lock:
             if self._entry_locked(session_key) is not old_entry:
                 if replay_owner_id is not None:
+                    from persistence.protected_replay import ProtectedReplayError
                     raise ProtectedReplayError("Protected reset route changed before publication")
                 return self._entry_locked(session_key)
             new_entry = self._replace_route_locked(
@@ -1496,6 +1506,7 @@ class SessionStore(
         """
         with self._lock:
             old_entry = self._entry_locked(session_key)
+            new_entry: Optional[SessionEntry] = None
             refused = old_entry is None or (
                 expected_session_id is not None and old_entry.session_id != expected_session_id)
             if refused and old_entry is not None:
@@ -1508,7 +1519,7 @@ class SessionStore(
             # has nothing to undo that an overlapping successful switch onto the same row relies on.
             if not refused and self._persistence_for_key(session_key):
                 self._adopt_delegate_row(session_key, target_session_id)
-            if not refused and old_entry.session_id != target_session_id:
+            if not refused and old_entry is not None and old_entry.session_id != target_session_id:
                 new_entry = self._replace_route_locked(
                     session_key, old_entry, target_session_id, _now(),
                     display_name=old_entry.display_name, model_override=old_entry.model_override,
@@ -1524,10 +1535,11 @@ class SessionStore(
                         if preserve_prompt_pin and "terminal_cwd" in old_entry.metadata else {}
                     ),
                 )
-        if refused:
+        if refused or old_entry is None:
             return None
         if old_entry.session_id == target_session_id:
             return old_entry
+        assert new_entry is not None  # bound by the repoint above under the same condition
 
         try:
             if self._persistence_for_key(session_key) and old_entry.session_id:

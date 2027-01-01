@@ -267,9 +267,11 @@ class SelfHostedOIDCProvider(JwtOAuthProvider):
             id_token, self._get_jwks_client(), algorithms=list(_ALLOWED_ID_TOKEN_ALGS),
             audience=self._client_id, issuer=issuer, label="ID token", leeway=self._id_token_leeway)
 
-    _claims_for = _verify_id_token
+    # Both hooks are called positionally; this provider passes the ID token where the base has an access token.
+    _claims_for = _verify_id_token  # pyright: ignore[reportAssignmentType]
 
-    def _session(self, id_token: str, refresh_token: str, claims: dict[str, Any]) -> Session:
+    def _session(  # pyright: ignore[reportIncompatibleMethodOverride]
+            self, id_token: str, refresh_token: str, claims: dict[str, Any]) -> Session:
         """Map verified OIDC claims onto a Session. The verified ID token is stored in
         ``Session.access_token`` so the per-request ``verify_session`` re-verifies a real
         JWT; the opaque OAuth access token is not kept — the dashboard only needs identity."""

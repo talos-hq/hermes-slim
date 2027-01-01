@@ -15,6 +15,7 @@ final_answer, todo_dump.
 import json
 import os
 import re
+from typing import Any
 
 
 # Planted ground truths
@@ -421,7 +422,7 @@ def f_distractor(ws):
     _w(ws, "conf/old.ini", "[net]\n# retry_limit moved to app.ini\n")
 
 
-TASKS = [
+TASKS: list[dict[str, Any]] = [
     dict(id="screenshot_ambiguous", timeout=420,
          prompt=("Something looks off on my machine right now — take a look at my screen "
                  "and tell me which application window is focused and what it's showing."),

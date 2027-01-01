@@ -215,7 +215,7 @@ def _ffmpeg_run(
                           stdin=subprocess.DEVNULL, creationflags=windows_hide_flags())
 
 
-def _remove_quietly(path: Optional[str]) -> None:
+def _remove_quietly(path: str | os.PathLike[str] | None) -> None:
     """Best-effort unlink (missing/locked files are ignored); None is a no-op."""
     if path:
         try:

@@ -88,7 +88,8 @@ def _input_paths(inputs: AgentInputs, out: Path) -> list[Path]:
             or inputs.placement != "contained" or inputs.repo != "hermes-agent"
             or inputs.frontends or inputs.stamp or inputs.command_dir or inputs.env
             or inputs.resources != {name: inputs.code / name for name in RESOURCE_ENV}
-            or not inputs.site_packages.is_relative_to(inputs.environment)):
+            or not inputs.site_packages.is_relative_to(inputs.environment)
+            or inputs.tools is None or inputs.features is None):
         raise ValueError("native prepared input layout changed")
     if inputs.target.startswith("win32-"):
         uv_cache = out / "uv-cache.hpkg"

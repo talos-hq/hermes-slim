@@ -34,7 +34,7 @@ import uuid
 import webbrowser
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler
-from typing import Any, Callable, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 from urllib.parse import parse_qs, urlencode, urlparse, urlsplit
 
 from hermes_cli.auth_constants import AuthError
@@ -360,7 +360,10 @@ class _TerminalPaste:
         return None
 
     def _line_windows(self) -> Optional[str]:
-        import msvcrt
+        if TYPE_CHECKING:
+            msvcrt: Any = None  # msvcrt exists only on Windows; the checker reads this host as Linux
+        else:
+            import msvcrt
 
         line = self._feed_console_keys(msvcrt.kbhit, msvcrt.getwch)
         if line is not None:

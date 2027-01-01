@@ -11,7 +11,7 @@ import asyncio
 import ipaddress
 import logging
 import signal
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from urllib.parse import urlsplit
 
 try:
@@ -19,8 +19,10 @@ try:
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
 except ImportError:
-    aiohttp = None  # type: ignore[assignment]
-    web = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    aiohttp = None
+    web = None
     AIOHTTP_AVAILABLE = False
 
 from hermes_cli.proxy.adapters.base import UpstreamAdapter, UpstreamCredential

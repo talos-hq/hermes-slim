@@ -154,7 +154,7 @@ def verify_card_signatures(card: dict | None, trusted_signers: dict, *, require:
         # canonicalize raises ValueError for a float / NaN / Infinity and for a string that is
         # not UTF-8 encodable, and TypeError for a member json.dumps cannot serialise.
         return False, f"card could not be canonicalised: {exc}"
-    for entry in signatures:
+    for entry in signatures or ():
         if isinstance(entry, dict) and _verify_one(entry, payload_b64, trusted_signers):
             return True, "signature verified against a trusted signer"
     return False, "no signature verified against a trusted signer (forged card or unknown key)"

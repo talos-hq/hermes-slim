@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     from aiohttp import web
 except ImportError:
-    web = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    web = None
 
 from gateway.platforms.api_server_room_grants import _json_error
 
@@ -78,7 +80,8 @@ async def _normalize_room_dispatch(
         from gateway.hosted_room_peer import GatewayRoomCatalog, HostedMemberDispatch, verify_room_grant
         from gateway.hosted_room_execution_policy import RoomExecutionPolicy
         from gateway.platforms.api_server_room_grants import _local_room_catalog, request_target_profile
-        dispatch = HostedMemberDispatch.from_mapping(body.get("hosted_room_dispatch"))
+        dispatch_payload: Any = body.get("hosted_room_dispatch")
+        dispatch = HostedMemberDispatch.from_mapping(dispatch_payload)
         verify_room_grant(self._room_grant_secret(), room_token, dispatch, permission="dispatch")
         active_profile = request_target_profile(_api_server._api_request_profile)
         local_install = hosted_rooms.local_authority_gateway_id()

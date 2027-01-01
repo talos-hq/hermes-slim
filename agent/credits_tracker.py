@@ -709,7 +709,8 @@ def dev_fixture_credits_state() -> Optional[CreditsState]:
         return None
     # Stamp what the REAL parser always guarantees so a fixture is field-identical to a
     # parse_credits_headers() result: version 1 and a valid purchased_usd (zero top-up = "0.00").
-    return CreditsState(**{"version": 1, "purchased_usd": "0.00", **spec}, from_header=True, captured_at=time.time())
+    state_fields: dict[str, Any] = {"version": 1, "purchased_usd": "0.00", **spec}
+    return CreditsState(**state_fields, from_header=True, captured_at=time.time())
 
 
 def _credits_state_from_account(info) -> Optional[CreditsState]:

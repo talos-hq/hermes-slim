@@ -29,6 +29,7 @@ probe_atomic_write = getattr(
 
 if TYPE_CHECKING:
     from agent.credential_pool import PooledCredential
+    from agent.credential_pool import CredentialPool
 
 # The pool's own logger: rotation lines read as one subsystem in the log.
 logger = logging.getLogger("agent.credential_pool")
@@ -65,6 +66,26 @@ def borrowed_pool_root(provider: str) -> Optional[Path]:
 class CredentialPoolSelectionMixin:
     # The store's view of each row this pool owns, as last read or written (id -> health stamp), or None while it holds
     # rows it does not own (a profile reading the root's pool through the fallback), whose membership it never decides.
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _adopt = CredentialPool._adopt
+        _available_entries = CredentialPool._available_entries
+        _commit_rotation = CredentialPool._commit_rotation
+        _current_unlocked = CredentialPool._current_unlocked
+        _entry_needs_refresh = CredentialPool._entry_needs_refresh
+        _find = CredentialPool._find
+        _lock: threading.RLock
+        _log_no_available_entries = CredentialPool._log_no_available_entries
+        _persist = CredentialPool._persist
+        _refresh_entry = CredentialPool._refresh_entry
+        _refresh_pending_entries = CredentialPool._refresh_pending_entries
+        _replace_entry = CredentialPool._replace_entry
+        _single_use_refresh_lock_timeout = CredentialPool._single_use_refresh_lock_timeout
+        _strategy: str
+        _sync_device_code_entry_to_auth_store = CredentialPool._sync_device_code_entry_to_auth_store
+        _sync_entry_from_auth_store = CredentialPool._sync_entry_from_auth_store
+        _sync_entry_from_pool_store = CredentialPool._sync_entry_from_pool_store
+        provider: str
+
     _store_seen: Optional[dict] = None
 
     @contextlib.contextmanager
@@ -303,7 +324,9 @@ class CredentialPoolSelectionMixin:
         from hermes_cli import auth as auth_mod
         rows = auth_mod._entry_ids(written)
         read_fingerprints = getattr(self._persisted_token_pairs, "fingerprints", {})
-        self._persisted_token_pairs = auth_mod._token_pairs_by_id(written)
+        pairs = auth_mod._token_pairs_by_id(written)
+        assert isinstance(pairs, TokenBases)  # always TokenBases: it carries the fingerprints read below
+        self._persisted_token_pairs = pairs
         for entry in self._entries:  # the store kept a peer's newer key: this pool still holds the one it read
             if entry.id in read_fingerprints and entry.extra.get("secret_fingerprint") != (
                     self._persisted_token_pairs.fingerprints.get(entry.id)):

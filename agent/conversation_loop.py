@@ -13,7 +13,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field, fields
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from agent.agent_runtime_helpers_placeholders import hidden_interrupt_placeholder_row
 from agent.codex_responses_adapter import _summarize_user_message_for_log, extract_developer_prompt
@@ -585,12 +585,13 @@ def _billing_or_entitlement_message(
     ])
 
 
-def _billing_block_dict(provider, base_url, model, message="", *, unverified: bool = False) -> Optional[dict]:
+def _billing_block_dict(provider, base_url, model, message: Optional[str] = "", *,
+                        unverified: bool = False) -> Optional[dict]:
     """Best-effort structured billing descriptor (None if billing_links is unavailable)."""
     try:
         from agent.billing_links import build_billing_block
         block = build_billing_block(
-            provider=provider, base_url=str(base_url), model=model, message=message
+            provider=provider, base_url=str(base_url), model=model, message=message or ""
         ).to_dict()
     except Exception:
         return None
@@ -810,13 +811,13 @@ def _refresh_bot_chat_tools(agent) -> None:
             refresh_agent_mcp_tools(agent, enabled_override=list(policy.toolsets),
                                     quiet_mode=True, content_aware=True)
             return
-        from tui_gateway.server import _load_disabled_toolsets, _load_enabled_toolsets
+        if TYPE_CHECKING: from tui_gateway.agent_factory import _load_disabled_toolsets, _load_enabled_toolsets
+        else: from tui_gateway.server import _load_disabled_toolsets, _load_enabled_toolsets
         refresh_agent_mcp_tools(
             agent, enabled_override=_load_enabled_toolsets(platform),
             disabled_override=_load_disabled_toolsets(), quiet_mode=True, content_aware=True)
     except Exception as exc:
-        logger.warning("Bot Chat capability refresh kept the previous tools for session %s: %s",
-                       agent.session_id, exc)
+        logger.warning("Bot Chat capability refresh kept the previous tools for session %s: %s", agent.session_id, exc)
 
 
 def _restore_or_build_system_prompt(agent, system_message, conversation_history):
@@ -1062,7 +1063,7 @@ def _canonicalize_tool_call_arguments(arg_str: str) -> str:
     return canonical
 
 
-def _clone_message_for_send(msg):
+def _clone_message_for_send(msg) -> Any:
     """Structural clone (dicts/lists recursively, immutable leaves shared) of a history
     message for the per-call API copy, so send-path rewrites never reach the persisted
     transcript (#80498). Cheaper than deepcopy: messages are JSON-shaped and acyclic."""
@@ -1318,7 +1319,7 @@ def _redecorate_prompt_cache_for_provider(
         # Prepared MoA state is canonical: the synchronous acting-aggregator
         # sender owns its destination-local cache plan after it resolves the slot.
         completions = getattr(getattr(agent.client, "chat", None), "completions", None)
-        rebase = getattr(completions, "rebase_prepared_request", None)
+        rebase: Optional[Callable[..., dict[str, Any]]] = getattr(completions, "rebase_prepared_request", None)
         if callable(rebase):
             prepared = rebase(prepared, messages)
             messages = prepared["messages"]
@@ -1375,7 +1376,7 @@ def _apply_context_engine_selection(
     """Run the optional per-turn ``ContextEngine.select_context()`` hook, fail-open: any
     exception or invalid return yields ``api_messages`` unchanged; history is never mutated."""
     engine = getattr(agent, "context_compressor", None)
-    if not _engine_overrides_hook(engine, "select_context"):
+    if engine is None or not _engine_overrides_hook(engine, "select_context"):
         return api_messages
 
     session_label = getattr(agent, "session_id", None) or "-"
@@ -1409,7 +1410,7 @@ def _apply_context_engine_selection(
         # The engine may hand back the ``conversation_messages`` clones (or its own dicts) that still
         # carry persistence-only fields; the request copy was stripped BEFORE this hook, so strip the
         # selection too or those fields reach the provider. Dicts without them pass through as-is.
-        stripped = [without_persistence_fields(m) for m in selected]
+        stripped: list[dict[str, Any]] = [without_persistence_fields(m) for m in selected if isinstance(m, dict)]
         return selected if all(a is b for a, b in zip(stripped, selected)) else stripped
     logger.warning(
         "Context engine select_context returned an invalid value "
@@ -1424,7 +1425,7 @@ def _notify_context_engine_turn_complete(
     """Notify the active context engine that a user turn has finished (fail-open; the engine
     gets a copy so it cannot mutate the persisted transcript)."""
     engine = getattr(agent, "context_compressor", None)
-    if not _engine_overrides_hook(engine, "on_turn_complete"):
+    if engine is None or not _engine_overrides_hook(engine, "on_turn_complete"):
         return
     try:
         # Structural clones: dict(m) would let a hook write into nested containers of the
@@ -1663,7 +1664,7 @@ def _run_conversation_turn(
     system_message: str | None = None,
     conversation_history: list[dict[str, Any]] | None = None,
     task_id: str | None = None,
-    stream_callback: Optional[callable] = None,
+    stream_callback: Optional[Callable[..., Any]] = None,
     persist_user_message: Optional[Any] = None,
     persist_user_timestamp: Optional[float] = None,
     persist_user_display_kind: Optional[str] = None,
@@ -1673,7 +1674,7 @@ def _run_conversation_turn(
     moa_config: Optional[dict[str, Any]] = None,
     title_user_message: Optional[str] = None,
     prelude: Optional[Prelude] = None,
-) -> dict[str, Any]:
+) -> dict[str, Any] | None:
     """Run a complete conversation with tool calling until completion; returns the result dict.
 
     ``stream_callback``: per-text-delta callback (TTS). ``persist_user_message``: clean text to
@@ -1828,7 +1829,7 @@ def run_conversation(
     system_message: str | None = None,
     conversation_history: list[dict[str, Any]] | None = None,
     task_id: str | None = None,
-    stream_callback: Optional[callable] = None,
+    stream_callback: Optional[Callable[..., Any]] = None,
     persist_user_message: Optional[Any] = None,
     persist_user_timestamp: Optional[float] = None,
     persist_user_display_kind: Optional[str] = None,
@@ -1985,7 +1986,7 @@ def _close_durable_failed_turn(agent, result: Any) -> None:
         # hedge over the whole list rather than under-report a possible side effect.
         start = result.get("current_turn_user_idx")
         turn_messages = messages[start:] if isinstance(start, int) and 0 <= start < len(messages) else messages
-        boundary = {
+        boundary: dict[str, Any] = {
             "role": "assistant", "content": failed_turn_notice(turn_messages), "display_kind": FAILED_TURN_DISPLAY_KIND,
         }
         if failure := _failed_turn_display_metadata(agent, result):

@@ -1212,7 +1212,8 @@ def _dedupe_display_generations(holder: StoreHolder, rows, *, drop_removed: bool
         if cur is None or (row["active"], row["id"]) > (cur["active"], cur["id"]):
             seen[key] = row
             identities[key] = copies
-        first_id[key] = min(first_id.get(key, row["id"]), row["id"])
+        prior_id = first_id.get(key)
+        first_id[key] = row["id"] if prior_id is None else min(prior_id, row["id"])
     # Order by the logical message's FIRST row, not the chosen representative's: a protected-tail
     # copy in a newer generation has a higher id than messages emitted after the original.
     keys = sorted(seen, key=first_id.__getitem__)

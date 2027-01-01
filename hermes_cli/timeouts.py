@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+from typing import Any
+
 
 def _coerce_timeout(raw: object) -> float | None:
+    value: Any = raw
     try:
-        timeout = float(raw)
+        timeout = float(value)
     except (TypeError, ValueError):
         return None
     return timeout if timeout > 0 else None
 
 
-def _configured_timeout(provider_id: str, model: str | None, model_key: str, provider_key: str) -> float | None:
+def _configured_timeout(provider_id: str | None, model: str | None, model_key: str, provider_key: str) -> float | None:
     """Per-model ``providers.<id>.models.<model>.<model_key>`` wins over ``providers.<id>.<provider_key>``."""
     if not provider_id:
         return None
@@ -30,12 +33,12 @@ def _configured_timeout(provider_id: str, model: str | None, model_key: str, pro
     return _coerce_timeout(provider_config.get(provider_key))
 
 
-def get_provider_request_timeout(provider_id: str, model: str | None = None) -> float | None:
+def get_provider_request_timeout(provider_id: str | None, model: str | None = None) -> float | None:
     """Return a configured provider request timeout in seconds, if any."""
     return _configured_timeout(provider_id, model, "timeout_seconds", "request_timeout_seconds")
 
 
-def get_provider_stale_timeout(provider_id: str, model: str | None = None) -> float | None:
+def get_provider_stale_timeout(provider_id: str | None, model: str | None = None) -> float | None:
     """Return a configured non-stream stale timeout in seconds, if any."""
     return _configured_timeout(provider_id, model, "stale_timeout_seconds", "stale_timeout_seconds")
 

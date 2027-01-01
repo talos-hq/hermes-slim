@@ -65,9 +65,11 @@ class _RootCache:
                         return ""  # recent "not a repo": trust it briefly
                     del self._neg[key]  # TTL elapsed: re-probe (may be a repo now)
                 gate = self._inflight.get(key)
-                leader = gate is None
-                if leader:
+                if gate is None:
                     gate = self._inflight[key] = threading.Event()
+                    leader = True
+                else:
+                    leader = False
             if not leader:  # another thread is probing this key — wait, then re-read
                 gate.wait(timeout=_GIT_TIMEOUT + 0.5)
                 continue

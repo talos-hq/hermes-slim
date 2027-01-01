@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Voice / TTS / wake-word JSON-RPC handlers and their process-global state (one mic, one speaker
 per process). Bodies are rebound onto server.py's globals (method_ctx.bind_module), used bare.
 """
@@ -8,6 +9,21 @@ import contextlib
 import threading
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import Transport
+    from tui_gateway.transport import bind_transport
+    from tui_gateway.transport import current_transport
+    from tui_gateway.transport import reset_transport
+    from typing import Optional
+    import os
+    import queue
+    import time
+    from .server import _emit, _err, _load_cfg, _ok, _sessions, _sessions_lock, _stdio_transport
+    from .session_reaper import _transport_is_dead
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method

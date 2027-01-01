@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import sys
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from hermes_cli.proxy.adapters import ADAPTERS, get_adapter
 from hermes_cli.proxy.server import (
@@ -84,7 +87,7 @@ def cmd_proxy_list_providers(args: Any) -> int:
     return 0
 
 
-_SUBCOMMANDS = {
+_SUBCOMMANDS: dict[str | None, Callable[[Any], int]] = {
     "start": cmd_proxy_start,
     "status": cmd_proxy_status,
     "providers": cmd_proxy_list_providers,

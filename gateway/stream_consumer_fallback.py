@@ -12,6 +12,12 @@ from gateway.platforms.base import BasePlatformAdapter as _BasePlatformAdapter
 from gateway.platforms.helpers import reply_file_off
 from gateway.platform_registry import registered_trait
 from gateway.stream_consumer_fences import ensure_closed_code_fences, open_code_fence_span
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.stream_consumer import GatewayStreamConsumer
+    from gateway.stream_consumer_ceiling import StreamCeilingMixin
+    from gateway.stream_consumer_transport import StreamTransportMixin
 
 logger = logging.getLogger("gateway.stream_consumer")
 
@@ -23,6 +29,34 @@ def _edit_skipped(result: Any) -> bool:
 
 class StreamFallbackMixin:
     """Non-streaming delivery paths used once progressive edits fail or the turn ends oddly."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _ceiling_fallback_file = StreamCeilingMixin._ceiling_fallback_file
+        _ceiling_note_unknown = StreamCeilingMixin._ceiling_note_unknown
+        _ceiling_observe = StreamCeilingMixin._ceiling_observe
+        _clean_for_display = GatewayStreamConsumer._clean_for_display
+        _clear_turn_final_flags = GatewayStreamConsumer._clear_turn_final_flags
+        _close_empty_native_bubble = StreamTransportMixin._close_empty_native_bubble
+        _delete_previews = StreamTransportMixin._delete_previews
+        _delivered_commentary_texts: list[str]
+        _display_payload = GatewayStreamConsumer._display_payload
+        _edit_message = StreamTransportMixin._edit_message
+        _enter_fallback_mode = StreamTransportMixin._enter_fallback_mode
+        _has_real_preview = StreamTransportMixin._has_real_preview
+        _initial_reply_to_id = GatewayStreamConsumer._initial_reply_to_id
+        _mark_final_delivered = GatewayStreamConsumer._mark_final_delivered
+        _max_fallback_flood_retry_seconds: float
+        _metadata_for_send = GatewayStreamConsumer._metadata_for_send
+        _native_stream_opened: bool
+        _notify_new_message = GatewayStreamConsumer._notify_new_message
+        _preview_uncertain: bool
+        _record_turn_final_payload = GatewayStreamConsumer._record_turn_final_payload
+        _stale_preview_ids = StreamTransportMixin._stale_preview_ids
+        _track_preview_ids_from_result = StreamTransportMixin._track_preview_ids_from_result
+        adapter = GatewayStreamConsumer.adapter
+        cfg = GatewayStreamConsumer.cfg
+        chat_id = GatewayStreamConsumer.chat_id
+        metadata = GatewayStreamConsumer.metadata
 
     async def _send_new_chunk(self, text: str, reply_to_id: Optional[str], *,
                               final: bool = False, first: bool = False) -> Optional[str]:
@@ -68,7 +102,7 @@ class StreamFallbackMixin:
         unseen tail. Without an exact prefix the caller resends it all (a repeated head beats a lost tail)."""
         raw = getattr(result, "raw_response", None)
         prefix = raw.get("delivered_prefix") if isinstance(raw, dict) and raw.get("partial_overflow") else None
-        if not (isinstance(prefix, str) and prefix.strip() and text.startswith(prefix)):
+        if not (isinstance(raw, dict) and isinstance(prefix, str) and prefix.strip() and text.startswith(prefix)):
             return False
         self._message_id = str(raw.get("last_message_id") or result.message_id or "__no_edit__")
         self._track_preview_ids_from_result(result)
@@ -520,7 +554,7 @@ class StreamFallbackMixin:
     async def _try_strip_cursor(self) -> None:
         """Best-effort edit removing a stuck cursor when entering fallback mode."""
         prefix = self._visible_prefix()
-        if not self._has_real_preview() or not prefix.strip():
+        if not self._has_real_preview() or self._message_id is None or not prefix.strip():
             return
         with contextlib.suppress(Exception):  # never block the fallback path
             result = await self._edit_message(message_id=self._message_id, content=prefix)

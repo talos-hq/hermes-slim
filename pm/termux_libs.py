@@ -196,13 +196,13 @@ def repair(table: dict, lockfile, stale: list[Retired], *, verify=None) -> int:
                 f"{package_of(entry.pin.url)}: the pool serves {served}, "
                 f"the index declares {entry.replacement.sha256}"
             )
-        _repoint(table, lockfile, entry)
+        _repoint(table, lockfile, entry, entry.replacement)
         applied += 1
     return applied
 
 
-def _repoint(table: dict, lockfile, entry: Retired) -> None:
-    pin, replacement = entry.pin, entry.replacement
+def _repoint(table: dict, lockfile, entry: Retired, replacement: PoolPackage) -> None:
+    pin = entry.pin
     if pin.scope == "tool":
         name, target = pin.name.split("@", 1)
         artifacts = lockfile.pinned_artifacts(name)

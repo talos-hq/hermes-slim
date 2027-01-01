@@ -11,7 +11,7 @@ import json
 import logging
 import os
 import time
-from typing import Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 from agent.credential_source import VERTEX_OAUTH, tag_credential_source
 from agent.secret_scope import get_secret as _get_secret, is_multiplex_active
@@ -21,7 +21,9 @@ try:
     import google.auth.transport.requests
     from google.oauth2 import service_account
 except ImportError:
-    google = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    google = None
 
 
 def _ensure_google_auth() -> bool:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from typing import Optional
+from typing import Any, Optional
 
 from hermes_cli.auth import (
     ACCESS_TOKEN_REFRESH_SKEW_SECONDS,
@@ -88,7 +88,8 @@ def _observed_lifetime_seconds() -> Optional[int]:
     lifetimes = []
     for key in ("expires_in", "agent_key_expires_in"):
         try:
-            value = int(float(state.get(key)))
+            raw: Any = state.get(key)
+            value = int(float(raw))
         except (TypeError, ValueError):
             continue
         if value > 0:

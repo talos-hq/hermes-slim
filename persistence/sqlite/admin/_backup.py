@@ -336,6 +336,7 @@ def verify_sqlite_integrity(
             c.execute(f"PRAGMA {pragma}").fetchone()[0] for pragma in ("page_count", "page_size")))
         if exc is not None:
             return _done(f"{note}page probe failed: {exc}", _probe_verdict(exc), size=size)
+        assert geometry is not None  # exc is None, so the probe returned a value
         if not geometry[0]:
             return _done(f"{raw_verdict}; its -wal holds no page SQLite can read", size=size)
         # The main file's few bytes say nothing about the data walk: the WAL may serve gigabytes.
@@ -361,6 +362,7 @@ def verify_sqlite_integrity(
         if exc is not None:
             kind = "cannot open database" if isinstance(exc, sqlite3.DatabaseError) else "integrity check error"
             return _done(f"{note}{kind}: {exc}", _probe_verdict(exc), size=size)
+        assert rows is not None  # exc is None, so the query returned its rows
         if rows == ["ok"]:
             return _done(f"{note}integrity check passed", valid=True, size=size)
         return _done(f"integrity check failed: {'; '.join(rows[:5])}", size=size)

@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import time
+from typing import Any
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
@@ -282,7 +283,8 @@ class TelegramApplication(Application):
                     claim.completed = True
             return result
 
-        admitted_callback._telegram_admitted = True
+        marked: Any = admitted_callback  # PTB handler callbacks carry this flag at runtime
+        marked._telegram_admitted = True
         handler.callback = admitted_callback
 
     def add_error_handler(self, callback, block=_DEFAULT_BLOCK):

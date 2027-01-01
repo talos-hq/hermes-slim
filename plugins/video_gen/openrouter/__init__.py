@@ -151,8 +151,14 @@ def _build_payload(
 class OpenRouterVideoGenProvider(VideoGenProvider):
     """Every generative model on OpenRouter's video API, catalog and limits discovered live."""
 
-    name = "openrouter"
-    display_name = "OpenRouter"
+    @property
+    def name(self) -> str:
+        return "openrouter"
+
+    @property
+    def display_name(self) -> str:
+        return "OpenRouter"
+
     _poll_interval_s = 10.0
     _poll_deadline_s = 900.0
     _request_timeout_s = 60.0

@@ -76,6 +76,7 @@ async def apost(ctx: Any, card: Any, *, session_key=None, origin=None) -> dict[s
     key, where, refusal = _prepare(ctx, session_key, origin)
     if refusal is not None:
         return refusal
+    assert key is not None  # _target returns a str key whenever it returns no refusal
     from hermes_cli.plugin_messages import _gateway_loop
     runner, loop = _gateway_loop()
     if runner is None or loop is None:
@@ -133,6 +134,7 @@ def post(ctx: Any, card: Any, *, session_key=None, origin=None) -> dict[str, Any
     key, where, refusal = _prepare(ctx, session_key, origin)
     if refusal is not None:
         return refusal
+    assert key is not None  # _target returns a str key whenever it returns no refusal
     from hermes_cli.plugin_messages import _gateway_loop, _on_gateway_loop
     runner, loop = _gateway_loop()
     if runner is None or loop is None:

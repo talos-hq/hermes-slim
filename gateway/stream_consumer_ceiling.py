@@ -21,15 +21,46 @@ from __future__ import annotations
 import asyncio
 import logging
 from types import SimpleNamespace
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from gateway.platforms.helpers import reply_message_cap, send_reply_as_file
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.stream_consumer import GatewayStreamConsumer
+    from gateway.stream_consumer_fallback import StreamFallbackMixin
+    from gateway.stream_consumer_transport import StreamTransportMixin
 
 logger = logging.getLogger("gateway.stream_consumer")
 
 
 class StreamCeilingMixin:
     """Counts the messages one reply opens and hands an over-cap reply off as a file."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _clean_for_display = GatewayStreamConsumer._clean_for_display
+        _delete_previews = StreamTransportMixin._delete_previews
+        _delivered_segment_texts: list[str]
+        _display_payload = GatewayStreamConsumer._display_payload
+        _drain_queue = GatewayStreamConsumer._drain_queue
+        _finalize_turn = GatewayStreamConsumer._finalize_turn
+        _first_send_overflows = GatewayStreamConsumer._first_send_overflows
+        _initial_reply_to_id = GatewayStreamConsumer._initial_reply_to_id
+        _len_fn: Callable[[str], int]
+        _mark_final_delivered = GatewayStreamConsumer._mark_final_delivered
+        _notify_before_finalize = GatewayStreamConsumer._notify_before_finalize
+        _overflows = GatewayStreamConsumer._overflows
+        _safe_limit: int
+        _seal_overflow_heads = GatewayStreamConsumer._seal_overflow_heads
+        _send_or_edit = StreamTransportMixin._send_or_edit
+        _shown_as = GatewayStreamConsumer._shown_as
+        _split_first_send = GatewayStreamConsumer._split_first_send
+        _truncate_for_stream = StreamFallbackMixin._truncate_for_stream
+        _turn_split_delivery: bool
+        _preview_message_ids: set[str]
+        adapter = GatewayStreamConsumer.adapter
+        chat_id = GatewayStreamConsumer.chat_id
+        metadata = GatewayStreamConsumer.metadata
 
     def _reset_ceiling(self) -> None:
         """Per-reply state; one reply is one stream segment."""
@@ -79,7 +110,8 @@ class StreamCeilingMixin:
         counts its own split (``reply_message_count``) is asked, so both sides agree on the cap."""
         if callable(getattr(type(self.adapter), "reply_message_count", None)):
             return max(1, self.adapter.reply_message_count(chunk, self.metadata))
-        fmt, limit = getattr(self.adapter, "format_message", None), getattr(self.adapter, "MAX_MESSAGE_LENGTH", 0)
+        fmt: Callable[[str], str] | None = getattr(self.adapter, "format_message", None)
+        limit = getattr(self.adapter, "MAX_MESSAGE_LENGTH", 0)
         if not (callable(fmt) and type(limit) is int and limit > 0) or self._safe_limit > limit:
             return 1  # a rich-sized chunk is one message
         size = self._len_fn(fmt(chunk))

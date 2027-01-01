@@ -23,7 +23,7 @@ import traceback
 from datetime import datetime
 from multiprocessing import Lock, Pool
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import fire
 from rich.console import Console
@@ -38,6 +38,9 @@ from toolset_distributions import (
     sample_toolsets_from_distribution,
     validate_distribution,
 )
+
+if TYPE_CHECKING:
+    from multiprocessing.synchronize import Lock as MpLock
 
 logger = logging.getLogger(__name__)
 
@@ -250,6 +253,8 @@ def _process_single_prompt(
 
         if config.get("verbose"):
             print(f"   Prompt {prompt_index}: Using toolsets {selected_toolsets}")
+        # Config values are mixed-type JSON (str, bool, int, lists, dicts), so the passthrough is dict[str, Any].
+        passthrough: dict[str, Any] = {key: config.get(key) for key in _AGENT_PASSTHROUGH if key != "platform"}
         agent = AIAgent(
             model=config["model"],
             max_iterations=config["max_iterations"],
@@ -262,7 +267,7 @@ def _process_single_prompt(
             # No persistent memory in batch runs, unless compression.checkpoint_required needs the
             # provider to checkpoint with (scoped as a fork: no recall, no turn writes).
             skip_memory=not checkpoint_required_from_config(), memory_agent_context="subagent",
-            **{key: config.get(key) for key in _AGENT_PASSTHROUGH if key != "platform"},
+            **passthrough,
             # Batch is a first-class execution surface. Defaulting here (rather than
             # relying on the caller's config dict) keeps task-run telemetry attributable
             # even for callers that build a config without it.
@@ -330,7 +335,7 @@ def _process_batch_worker(args: tuple) -> dict[str, Any]:
         return {"batch_num": batch_num, "processed": 0, "skipped": len(batch_data), "tool_stats": {}, "completed_prompts": []}
     print(f"   Processing {len(prompts_to_process)} prompts (skipping {len(batch_data) - len(prompts_to_process)} already completed)")
     batch_tool_stats = {}
-    batch_reasoning_stats = dict.fromkeys(_REASONING_KEYS, 0)
+    batch_reasoning_stats: dict[str, int] = dict.fromkeys(_REASONING_KEYS, 0)
     completed_in_batch = []
     discarded_no_reasoning = 0
 
@@ -430,6 +435,27 @@ def _chunk(entries: list[tuple[int, dict[str, Any]]], size: int) -> list[list[tu
 
 class BatchRunner:
     """Manages batch processing of agent prompts with checkpointing and statistics."""
+
+    # Set from __init__ through setattr over _RUNNER_FIELDS; declared here for the checker.
+    batch_size: int
+    run_name: str
+    distribution: str
+    max_iterations: int
+    base_url: str | None
+    api_key: str | None
+    model: str
+    num_workers: int
+    verbose: bool
+    ephemeral_system_prompt: str | None
+    log_prefix_chars: int
+    providers_allowed: list[str] | None
+    providers_ignored: list[str] | None
+    providers_order: list[str] | None
+    provider_sort: str | None
+    openrouter_min_coding_score: float | None
+    reasoning_config: dict[str, Any] | None
+    prefill_messages: list[dict[str, Any]] | None
+    max_samples: int | None
 
     def __init__(
         self,
@@ -538,7 +564,7 @@ class BatchRunner:
             print(f"⚠️  Warning: Failed to load checkpoint: {e}")
             return self._empty_checkpoint()
 
-    def _save_checkpoint(self, checkpoint_data: dict[str, Any], lock: Optional[Lock] = None):
+    def _save_checkpoint(self, checkpoint_data: dict[str, Any], lock: Optional["MpLock"] = None):
         """Atomically write *checkpoint_data* (stamped ``last_updated``), under *lock* if given."""
         checkpoint_data["last_updated"] = datetime.now().isoformat()
         from utils import atomic_json_write
@@ -825,7 +851,7 @@ class BatchRunner:
         checkpoint_lock = Lock()
         results = self._run_pool(config, checkpoint_data, completed_prompts_set, checkpoint_lock)
         total_tool_stats = {}
-        total_reasoning_stats = dict.fromkeys(_REASONING_KEYS, 0)
+        total_reasoning_stats: dict[str, int] = dict.fromkeys(_REASONING_KEYS, 0)
         for batch_result in results:
             _merge_tool_stats(total_tool_stats, batch_result.get("tool_stats", {}))
             _merge_reasoning_stats(total_reasoning_stats, batch_result.get("reasoning_stats", {}))
@@ -959,14 +985,16 @@ def main(
         print("                         --run_name=my_run --distribution=<name>")
         return
 
-    for invalid, message in (
-        (not dataset_file, "--dataset_file is required"),
-        (not batch_size or batch_size < 1, "--batch_size must be a positive integer"),
-        (not run_name, "--run_name is required"),
-    ):
-        if invalid:
-            print(f"❌ Error: {message}")
-            raise SystemExit(1)
+    # Explicit guards (same messages, same order, same exit) so the checker narrows the arguments.
+    if not dataset_file:
+        print("❌ Error: --dataset_file is required")
+        raise SystemExit(1)
+    if not batch_size or batch_size < 1:
+        print("❌ Error: --batch_size must be a positive integer")
+        raise SystemExit(1)
+    if not run_name:
+        print("❌ Error: --run_name is required")
+        raise SystemExit(1)
 
     # --reasoning_disabled takes priority, then --reasoning_effort, then default (medium)
     reasoning_config = None

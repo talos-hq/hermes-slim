@@ -129,11 +129,13 @@ def _install_process_sinks() -> None:
     if _process_sinks_installed:
         return
     from terminal_backends.process_registry import process_registry
+    # Annotated Any: the registry's output and close callbacks are attached at runtime.
+    registry_hooks: Any = process_registry
     if getattr(process_registry, "on_output", None) is None:
-        process_registry.on_output = lambda session, chunk: _publish_process(
+        registry_hooks.on_output = lambda session, chunk: _publish_process(
             session, "agent.terminal.output", {"process_id": session.id, "chunk": chunk})
     if getattr(process_registry, "on_close", None) is None:
-        process_registry.on_close = lambda session, pid: _publish_process(
+        registry_hooks.on_close = lambda session, pid: _publish_process(
             session, "terminal.close", {"process_id": pid})
     _process_sinks_installed = True
 
@@ -159,7 +161,8 @@ def _install_connection_hook() -> None:
                    "owner": {"type": "session", "session_id": route[1]}}
         live.event_stream.publish(route[1], connector_ui_payload(payload), event_type="connection.update")
 
-    on_change._local_desktop_ui = True
+    marked_hook: Any = on_change  # annotated Any: the marker attribute is read back by getattr above
+    marked_hook._local_desktop_ui = True
     ConnectionOperation.on_change = staticmethod(on_change)
 
 
@@ -212,7 +215,8 @@ def _install_workspace_hook() -> None:
             return previous(task_id, path, name) if previous is not None else False
         return moved
 
-    move._local_desktop_ui = True
+    marked_move: Any = move  # annotated Any: the marker attribute is read back by getattr above
+    marked_move._local_desktop_ui = True
     set_project_workspace_callback(move)
 
 

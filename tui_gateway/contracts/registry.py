@@ -166,7 +166,7 @@ def canonical_param_problems(contract: MethodContract, params: dict) -> list[str
     return []
 
 
-def check_params_accepted(contract: MethodContract | ServerRequestContract, params: dict) -> None:
+def check_params_accepted(contract: MethodContract | ServerRequestContract, params: dict | None) -> None:
     """The handler answered with a result: the params it accepted must be valid under the
     contract, else the contract is narrower than the wire (a required field that is optional in
     practice, a type the handler coerces). Same strict/error-log policy as results."""

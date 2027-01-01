@@ -22,8 +22,15 @@ from hermes_cli.local_runtime.endpoint import LLAMACPP_ALIASES
 from hermes_cli.observability.shared_metrics_busy import observe_running_chats
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from collections import OrderedDict
+
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.platforms.event import MessageEvent
     from gateway.run import GatewayRunner
+    from gateway.run_busy import GatewayBusySessionMixin
     from gateway.run_turn_runner import TurnRunner
+    from gateway.session import AsyncSessionStore
+    from gateway.session_state import SessionState
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -46,6 +53,48 @@ def _tuple_agent(entry: Any) -> Any:
 
 class GatewayAgentCacheMixin:
     """Agent cache, session model overrides, turn leases, run generations and conversation-scope reset for GatewayRunner."""
+
+    if TYPE_CHECKING:  # host (GatewayRunner, gateway/run.py and its run_*.py mixins) members, for the checker only
+        _agent_cache: OrderedDict[str, tuple]
+        _CACHE_BUSTING_CONFIG_KEYS: tuple
+
+        def _session_state(self, session_key: str) -> SessionState: ...
+
+        def _peek_session_state(self, session_key: str) -> Optional[SessionState]: ...
+
+        def _running_agent_items(self) -> list[tuple]: ...
+
+        def _running_agent_ids(self) -> set: ...
+
+        def _active_work_count(self) -> int: ...
+
+        def _cleanup_agent_resources(self, agent: Any) -> None: ...
+
+        _overflow_queue = GatewayBusySessionMixin._overflow_queue
+
+        def _compact_then_release(self, key: str, agent) -> bool: ...
+
+        def _delivery_adapter_for(self, source: Optional[SessionSource]) -> Optional[BasePlatformAdapter]: ...
+
+        def _voice_call_guild_for(self, event: MessageEvent, source: SessionSource, adapter) -> Optional[int]: ...
+
+        def _thread_metadata_for_source(
+            self, source, reply_to_message_id: Optional[str] = None) -> Optional[dict[str, Any]]: ...
+
+        def _restore_pending_one_turn_model_override(
+            self, session_key: str, run_generation: int | None = None) -> None: ...
+
+        def _resolve_model_for_channel(
+            self, platform: Platform, chat_id: str, *, user_config: Optional[dict] = None,
+            thread_id: Optional[str] = None, parent_id: Optional[str] = None,
+            source: Optional[SessionSource] = None,
+        ) -> str: ...
+
+        @property
+        def persistence(self) -> Any: ...
+
+        @property
+        def async_session_store(self) -> AsyncSessionStore: ...
 
     @classmethod
     def _extract_cache_busting_config(cls, user_config: dict | None) -> dict:
@@ -366,7 +415,9 @@ class GatewayAgentCacheMixin:
         """Return ``(registry, lease_tokens)`` when ``session_key`` holds a lease token for
         ``run_generation``, else None. Callers ``get``/``pop`` the token from the map themselves."""
         registry = getattr(self, "_turn_leases", None)
-        state = self._peek_session_state(session_key) if session_key and registry is not None else None
+        if registry is None or not session_key:
+            return None
+        state = self._peek_session_state(session_key)
         tokens = state.turn.lease_tokens if state is not None else None
         if tokens is None or run_generation not in tokens:
             return None
@@ -489,7 +540,7 @@ class GatewayAgentCacheMixin:
         state = self._peek_session_state(session_key)
         return int(state.persistent.run_generation) if state is not None else 0
 
-    def _is_session_run_current(self, session_key: str, generation: int) -> bool:
+    def _is_session_run_current(self, session_key: Optional[str], generation: int) -> bool:
         """Return True when ``generation`` is still current for ``session_key``."""
         if not session_key:
             return True
@@ -659,7 +710,7 @@ class GatewayAgentCacheMixin:
             return
         self._session_state(session_key).conversation.sidecar_notes = list(notes)
 
-    def _consume_pending_turn_sidecar_notes(self, session_key: str) -> list[str]:
+    def _consume_pending_turn_sidecar_notes(self, session_key: Optional[str]) -> list[str]:
         state = self._peek_session_state(session_key) if session_key else None
         if state is None:
             return []
@@ -671,8 +722,8 @@ class GatewayAgentCacheMixin:
         member/speaking churn can't touch the prompt."""
         if source.platform != Platform.DISCORD:
             return None
-        adapter = self._delivery_adapter_for(source)
-        guild_id = self._voice_call_guild_for(event, source, adapter)  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+        adapter: Any = self._delivery_adapter_for(source)  # voice members exist on the Discord adapter only
+        guild_id = self._voice_call_guild_for(event, source, adapter)  # GatewayRunner mixin
         if not (guild_id and adapter and hasattr(adapter, "get_voice_channel_context")):
             return None
         try:

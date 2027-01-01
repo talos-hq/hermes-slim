@@ -14,6 +14,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 _REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -137,7 +138,7 @@ def _assignee_profile_home(assignee: str | None) -> str | None:
 
 def collect_acceptance(contract: str, published_pr: str | None,
                        assignee: str | None = None) -> dict:
-    receipt = {"ok": False, "classification": "missing", "head_sha": None,
+    receipt: dict[str, Any] = {"ok": False, "classification": "missing", "head_sha": None,
                "pr_url": published_pr, "checks": [],
                "recovery": "Fix required failures, rerun infrastructure checks or wait, then retry completion. "
                            "Use kanban_block if human input is needed; receipts remain on the task event log."}

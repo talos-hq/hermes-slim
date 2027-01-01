@@ -11,12 +11,15 @@ Override via ``HERMES_GATEWAY_HTTPX_KEEPALIVE_EXPIRY`` / ``HERMES_GATEWAY_HTTPX_
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 import os
 
 try:
     import httpx
 except ImportError:  # pragma: no cover — optional dep
-    httpx = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    httpx = None
 
 
 _DEFAULT_KEEPALIVE_EXPIRY_S = 2.0

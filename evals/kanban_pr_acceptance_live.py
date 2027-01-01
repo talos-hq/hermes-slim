@@ -28,6 +28,7 @@ def create(conn, title):
 
 fixture_root = Path(sys.argv[2]) if len(sys.argv) > 2 else root
 spec = importlib.util.spec_from_file_location('http_fixture', fixture_root / 'tests/hermes_cli/test_kanban_pr_acceptance.py')
+assert spec is not None and spec.loader is not None  # the load below already fails without them
 fixture = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(fixture)
 patch = pytest.MonkeyPatch()
@@ -43,19 +44,26 @@ with tempfile.TemporaryDirectory(prefix='hermes-pr-live-') as home:
                 accepted = kb.complete_task(conn, tid, metadata={'published_pr': 'https://github.com/acme/repo/pull/7'})
                 row = conn.execute("SELECT payload FROM task_events WHERE task_id=? AND kind='pr_acceptance' ORDER BY id DESC", (tid,)).fetchone()
                 receipt = json.loads(row[0]) if row else None
-                reports.append({'case': outcome, 'accepted': accepted, 'status': kb.get_task(conn, tid).status, 'receipt': receipt})
+                final_task = kb.get_task(conn, tid)
+                assert final_task is not None  # the row was just written by complete_task
+                reports.append({'case': outcome, 'accepted': accepted, 'status': final_task.status, 'receipt': receipt})
             for outcome in (('success', 'failure') if 'completion_contract' in inspect.signature(kb.create_task).parameters else ()):
                 tid = kb.create_task(conn, title='Concurrent ownership', completion_contract='acme/repo')
                 owner = kb.claim_task(conn, tid)
+                assert owner is not None  # the next line reads owner.current_run_id
                 run_id = owner.current_run_id
                 def reclaim():
                     with connect() as other:
                         kb.block_task(other, tid, reason='Reassigned during acceptance')
                         kb.unblock_task(other, tid)
-                        state['replacement'] = kb.claim_task(other, tid).current_run_id
+                        claimed = kb.claim_task(other, tid)
+                        assert claimed is not None  # the reclaim reads claimed.current_run_id
+                        state['replacement'] = claimed.current_run_id
                 state.update(conclusion=outcome, race=reclaim)
                 accepted = kb.complete_task(conn, tid, expected_run_id=run_id, metadata={'published_pr': 'https://github.com/acme/repo/pull/7'})
-                reports.append({'case': 'CAS-'+outcome, 'accepted': accepted, 'run_id': kb.get_task(conn, tid).current_run_id,
+                cas_task = kb.get_task(conn, tid)
+                assert cas_task is not None  # the row was just written by complete_task
+                reports.append({'case': 'CAS-'+outcome, 'accepted': accepted, 'run_id': cas_task.current_run_id,
                     'receipts': conn.execute("SELECT count(*) FROM task_events WHERE task_id=? AND kind='pr_acceptance'", (tid,)).fetchone()[0]})
                 del state['race']
         print(json.dumps({'reports': reports, 'requests': state['requests']}, indent=2))

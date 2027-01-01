@@ -89,7 +89,7 @@ def _tc_name(tool_call: Any) -> str:
 def _record_persisted_path_for_stub(agent, tool_call_id: str, function_result) -> None:
     """Record the spillover file path so a later result-reference stub can't dangle (best-effort)."""
     try:
-        candidates = [function_result] if isinstance(function_result, str) else [
+        candidates: list[str | None] = [function_result] if isinstance(function_result, str) else [
             function_result.get("text_summary"),
             *(p.get("text") for p in function_result.get("content") or [] if isinstance(p, dict)),
         ] if _is_multimodal_tool_result(function_result) else []
@@ -237,7 +237,7 @@ def _image_generate_parallel_limit() -> int:
 
         cfg = load_config() or {}
         image_gen = cfg.get("image_gen") if isinstance(cfg, dict) else None
-        value = image_gen.get("max_parallel_requests") if isinstance(image_gen, dict) else None
+        value: Any = image_gen.get("max_parallel_requests") if isinstance(image_gen, dict) else None
     except Exception:
         value = None
 
@@ -575,7 +575,7 @@ _NO_REASON = object()
 
 def _interrupt_worker_tids(agent, tids, *, reason=_NO_REASON) -> None:
     """Raise the interrupt bit on each worker tid (best-effort, via ``run_agent``)."""
-    kwargs = {} if reason is _NO_REASON else {"reason": reason}
+    kwargs: dict[str, Any] = {} if reason is _NO_REASON else {"reason": reason}
     for tid in tids:
         with contextlib.suppress(Exception):
             _ra()._set_interrupt(True, tid, **kwargs)
@@ -664,7 +664,7 @@ def _blocked_tool_result(agent, ref: _ToolCallRef, *, block_body: dict[str, Any]
     return result
 
 
-def _pre_tool_block(agent, ref: _ToolCallRef):
+def _pre_tool_block(agent, ref: _ToolCallRef) -> tuple[str | None, dict[str, Any]]:
     """Run ``pre_tool_call`` plugin hooks; returns ``(block_message, final_args)`` with any
     hook-modified args applied. Hook failures never block."""
     try:
@@ -957,37 +957,34 @@ def _run_sequential_tool_execution_middleware(
     timeout_s = None if function_name in _SEQUENTIAL_DEADLINE_EXEMPT_TOOLS else deadline_with_floor(
         _resolve_sequential_tool_timeout(), declared_deadline_floor(function_name, function_args))
     timeout_s = _extend_tool_timeout(function_name, timeout_s)
-    ref = _ToolCallRef(function_name, function_args, effective_task_id, tool_call_id, middleware_trace)
+    ref = _ToolCallRef(function_name, function_args, effective_task_id, tool_call_id,
+                       middleware_trace if middleware_trace is not None else [])
     kwargs = dict(
         ref.middleware_kwargs(), execute=execute, scope_block=scope_block,
         display_index=display_index, emit_tool_start=emit_tool_start,
+        middleware_trace=middleware_trace,  # the middleware builds its own trace list when given None
     )
     from agent.terminal_approval_batch import take_prepared_call
     prepared = take_prepared_call(tool_call_id)
+    if function_name in _NEVER_PARALLEL_TOOLS:
+        return _run_agent_tool_execution_middleware(agent, **kwargs)
+
+    from agent.daemon_pool import DaemonThreadPoolExecutor
+
     if prepared is not None:
         authorization_gate = prepared.batch.authorization_gate
         executor = prepared.batch.executor
         worker_tid = prepared.tids
         future = prepared.future
     else:
-        authorization_gate = None
-    if function_name in _NEVER_PARALLEL_TOOLS:
-        return _run_agent_tool_execution_middleware(agent, **kwargs)
-
-    from agent.daemon_pool import DaemonThreadPoolExecutor
-
-    if prepared is None:
         authorization_gate = _ConcurrentToolAuthorizationGate()
-        worker_tid: list[int] = []
+        worker_tid: list[int | None] = []  # threading ident is None only for a thread not yet started
 
-    def _run() -> _ManagedToolResult:
-        with _registered_tool_worker(agent) as tid:
-            worker_tid.append(tid)
-            return _run_agent_tool_execution_middleware(agent, authorization_gate=authorization_gate, **kwargs)
+        def _run() -> _ManagedToolResult:
+            with _registered_tool_worker(agent) as tid:
+                worker_tid.append(tid)
+                return _run_agent_tool_execution_middleware(agent, authorization_gate=authorization_gate, **kwargs)
 
-    if ref.trace is None:
-        ref.trace = []
-    if prepared is None:
         executor = DaemonThreadPoolExecutor(max_workers=1)
         future = executor.submit(propagate_context_to_thread(_run))
     deadline = time.monotonic() + timeout_s if timeout_s is not None else None
@@ -1494,7 +1491,7 @@ class _ConcurrentBatch:
         agent = self.agent
         _conc_start = time.time()
         while True:
-            wait_timeout = 5.0
+            wait_timeout, remaining, not_done = 5.0, 0.0, set()  # every read below follows an assignment on its path
             if deadline is not None:
                 remaining = deadline + self.authorization_gate.excluded_seconds() - time.monotonic()
                 if remaining <= 0:

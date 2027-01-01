@@ -376,7 +376,7 @@ def _flatten_content_text(content: Any) -> str:
         return content
     if isinstance(content, list):
         return "".join(
-            part if isinstance(part, str) else part.get("text")
+            part if isinstance(part, str) else str(part.get("text"))  # the filter below proves it is a str
             for part in content
             if isinstance(part, str) or (
                 isinstance(part, dict)
@@ -539,7 +539,7 @@ def recover_with_credential_pool(
         return False, has_retried_429
     api_key_hint, credential_id = _failed_credential_identity(agent, pool)
     effective_reason = classified_reason
-    if effective_reason is None:
+    if effective_reason is None and status_code is not None:
         effective_reason = _STATUS_TO_FAILOVER_REASON.get(status_code)
 
     def _rotate_and_swap(default_status: int, label: str, *, bench: bool = False) -> bool:
@@ -768,7 +768,7 @@ def drop_thinking_only_and_merge_users(
         content = _UNMERGEABLE
         if prev is not None and prev.get("role") == "user" and m.get("role") == "user":
             content = _merge_user_content(prev.get("content", ""), m.get("content", ""))
-        if content is _UNMERGEABLE:
+        if content is _UNMERGEABLE or prev is None:  # content is only set when prev is not None
             # Not a user pair, or an unknown content shape: append separately (the latter violates
             # alternation, but is safer than raising in a hot path).
             merged.append(m)
@@ -1934,7 +1934,7 @@ def invoke_tool(agent, function_name: str, function_args: dict, effective_task_i
             )
     else:
         def _execute(next_args: dict) -> Any:
-            dispatch_kwargs = dict(
+            dispatch_kwargs: dict[str, Any] = dict(
                 tool_call_id=tool_call_id, session_id=agent.session_id or "", conversation_id=hook_ids["conversation_id"],
                 turn_id=getattr(agent, "_current_turn_id", "") or "",
                 api_request_id=getattr(agent, "_current_api_request_id", "") or "",

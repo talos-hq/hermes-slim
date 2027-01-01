@@ -10,7 +10,7 @@ import sqlite3
 import re
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, TypeGuard
 
 from agent.image_eviction_policy import images_all_within_many_image_limit, latched_retire_count, outbound_image_retire_count, outbound_retired_image_ids
 from agent.compression_marker import (
@@ -426,7 +426,7 @@ def _archive_watermark_for(session_db: Any, session_id: str, held: list[dict[str
         if start_watermark is None:
             start_watermark = int(persistence.messages.active_watermark(session_id).last_active or 0)
     else:
-        watermark_of = getattr(session_db, "get_active_message_watermark", None)
+        watermark_of: Callable[[str], Optional[int]] | None = getattr(session_db, "get_active_message_watermark", None)
         if not callable(watermark_of) or not callable(getattr(session_db, "get_message_role", None)):
             return None
         if start_watermark is None:
@@ -573,8 +573,7 @@ def salvage_grown_transcript(
             if isinstance(content, str) and len(content) > _PRUNE_MIN_CHARS:
                 msg["content"] = _PRUNED_TOOL_PLACEHOLDER
         content = msg.get("content")
-        if (
-            isinstance(content, str)
+        if (isinstance(content, str)
             and len(content) > _SALVAGE_SUMMARY_MAX_CHARS
             and _looks_like_compaction_summary(msg, content)
         ):
@@ -677,8 +676,7 @@ _TERMINAL_SUMMARY_FAILURES = (
         "Summary generation failed with a terminal access or quota error — aborting compression. %d "
         "message(s) preserved unchanged; the session was NOT rotated. Check the provider credential, "
         "permission, quota, or inference endpoint, then retry with /compress or start fresh with /new.",
-    ),
-    (
+    ), (
         "_last_summary_network_failure",
         "summary_network_failure",
         "Summary generation failed with a network/connection error — aborting compression. %d message(s) "
@@ -757,7 +755,7 @@ def _is_summary_stub(content: str) -> bool:
     return (s := without_skill_safety_rule(content)).startswith("[") and (" chars)" in s or " chars result)" in s) and len(s) < 400 or is_demoted_stub(s)
 
 
-def _is_demotable_text(content: Any, min_prune_chars: int) -> bool:
+def _is_demotable_text(content: Any, min_prune_chars: int) -> TypeGuard[str]:
     """A string tool body the prune may still shorten: not empty, not already a placeholder or stub."""
     return (
         isinstance(content, str) and len(content) > min_prune_chars and content != _PRUNED_TOOL_PLACEHOLDER
@@ -2426,14 +2424,15 @@ class ContextCompressor(
                 return local_state
         session_db = getattr(self, "_session_db", None)
         store = self._store_interface()
-        getter = getattr(session_db, "get_compression_failure_cooldown", None) if session_db and store is None else None
+        getter: Callable[[str], dict[str, Any] | None] | None = (
+            getattr(session_db, "get_compression_failure_cooldown", None) if session_db and store is None else None)
         if not getattr(self, "_session_id", "") or (getter is None and store is None):
             return local_state
         try:
             if store is not None:
                 now = time.time()
                 cooldown = store.messages.read_compression_cooldown(self._session_id, now)
-                state = None if cooldown is None else {
+                state: dict[str, Any] | None = None if cooldown is None else {
                     "cooldown_until": cooldown.until, "remaining_seconds": cooldown.until - now, "error": cooldown.error}
             else:
                 state = getter(self._session_id) if callable(getter) else None
@@ -2453,6 +2452,7 @@ class ContextCompressor(
             if refresh:
                 self._summary_failure_cooldown_until, self._last_summary_error = 0.0, None
             return None
+        assert state is not None  # remaining_seconds > 0 is only reachable with a row read above
         # Hygiene-only cooldowns share the column but are not a 429/aux fault; the in-agent compressor may run.
         # A hygiene write may have overwritten an aux-model row; drop the in-memory cooldown too.
         # Hygiene watchdog timeouts and turn-hold deferrals persist the same column so the pre-agent pass
@@ -2552,7 +2552,7 @@ class ContextCompressor(
         """Update model info after a model switch or fallback activation."""
         runtime_changed = (model, provider, base_url, api_mode) != (self.model, self.provider, self.base_url, self.api_mode)
         self.model, self.base_url, self.api_key, self.provider, self.api_mode = model, base_url, api_key, provider, api_mode
-        self.context_length = context_length
+        self.context_length = context_length  # pyright: ignore[reportIncompatibleVariableOverride]  # a property here, a plain field in the base
         # max_tokens=None means "unspecified": keep the existing output reservation.
         # A switch that genuinely changes the output budget passes the new value explicitly. (#43547)
         if max_tokens is not None:
@@ -2623,7 +2623,7 @@ class ContextCompressor(
         # Durable, so every recomputation honours it rather than a one-time assignment (#114707).
         _aux_ceiling = getattr(self, "_aux_context_ceiling", None)
         if isinstance(_aux_ceiling, int) and 0 < _aux_ceiling < self.threshold_tokens:
-            self.threshold_tokens = _aux_ceiling
+            self.threshold_tokens = _aux_ceiling  # pyright: ignore[reportIncompatibleVariableOverride]  # a property here, a plain field in the base
 
     @staticmethod
     def _effective_threshold_percent(context_length: int, threshold_percent: float) -> float:

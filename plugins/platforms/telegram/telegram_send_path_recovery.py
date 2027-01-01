@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,10 +26,12 @@ class TelegramSendPathRecoveryMixin:
     so the row's own write re-arms the sweep."""
 
     async def _finalize_delivery_obligation(self, obligation_id, result, event, delivery_adapter) -> None:
-        await super()._finalize_delivery_obligation(obligation_id, result, event, delivery_adapter)
+        parent: Any = super()
+        await parent._finalize_delivery_obligation(obligation_id, result, event, delivery_adapter)
+        adapter_any: Any = delivery_adapter  # send_path_degraded is TelegramAdapter's property, not this mixin's
         if (not getattr(result, "success", False) and getattr(result, "error", None) == "send_path_degraded"
                 and isinstance(delivery_adapter, TelegramSendPathRecoveryMixin)
-                and not delivery_adapter.send_path_degraded and getattr(delivery_adapter, "_running", False)):
+                and not adapter_any.send_path_degraded and getattr(delivery_adapter, "_running", False)):
             _schedule_recovery_sweep(delivery_adapter)
 
 
@@ -53,7 +56,7 @@ def mark_send_path_recovered(adapter) -> None:
 def _schedule_recovery_sweep(adapter) -> None:
     """One coalesced runtime-ledger sweep per adapter; an edge during a running sweep reruns it."""
     runner = getattr(adapter, "gateway_runner", None)
-    redeliver = getattr(runner, "_redeliver_failed_obligations_for_platform", None)
+    redeliver: Any = getattr(runner, "_redeliver_failed_obligations_for_platform", None)
     if not callable(redeliver):
         return
     task = getattr(adapter, "_send_path_recovery_task", None)
@@ -62,13 +65,14 @@ def _schedule_recovery_sweep(adapter) -> None:
         return
     adapter._send_path_recovery_rerun = False
 
+    run_sweep: Any = redeliver  # a runtime-checked callable; pyright's callable() narrowing makes its result object
     async def _sweep() -> None:
         while True:
             await asyncio.sleep(_SWEEP_SETTLE_SECONDS)
             adapter._send_path_recovery_rerun = False
             if adapter.send_path_degraded or not getattr(adapter, "_running", False):
                 return
-            delivered = await redeliver(adapter.platform, profile=getattr(adapter, "_owner_profile", None))
+            delivered = await run_sweep(adapter.platform, profile=getattr(adapter, "_owner_profile", None))
             if delivered:
                 logger.info("[%s] Redelivered %d final(s) refused while the send path was degraded",
                             adapter.name, delivered)

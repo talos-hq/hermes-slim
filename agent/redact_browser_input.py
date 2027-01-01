@@ -52,7 +52,9 @@ _COMMENT = re.compile(r"#[^\r\n]*")
 
 def _skip_comment(code: str, i: int) -> int:
     """Index past the ``#`` comment at ``i`` (its line break excluded)."""
-    return _COMMENT.match(code, i).end()
+    match = _COMMENT.match(code, i)
+    assert match is not None  # both callers pass the index of a '#', which this pattern always matches
+    return match.end()
 
 
 def _literal_mask(code: str, start: int) -> tuple[int, int, str] | None:
@@ -99,7 +101,8 @@ class _Spans:
     def _offset(self, lineno: int, col: int) -> int:
         return self.starts[lineno - 1] + len(self.lines[lineno - 1].encode()[:col].decode(errors="ignore"))
 
-    def of(self, node: ast.AST) -> tuple[int, int]:
+    def of(self, node: ast.expr) -> tuple[int, int]:
+        assert node.end_lineno is not None and node.end_col_offset is not None  # the parser sets both
         return (self._offset(node.lineno, node.col_offset),
                 self._offset(node.end_lineno, node.end_col_offset))
 

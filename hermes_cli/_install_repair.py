@@ -6,6 +6,7 @@ import contextlib
 import os
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 
 def _sync_windows_cli_launchers(root: Path) -> list[Path]:
@@ -43,7 +44,10 @@ def _windows_user_path_entries() -> list[str]:
     called on Windows.
     """
     try:
-        import winreg
+        if TYPE_CHECKING:
+            winreg: Any = None
+        else:
+            import winreg
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
             raw, _kind = winreg.QueryValueEx(key, "Path")
@@ -219,7 +223,10 @@ def _read_user_path_raw() -> tuple[list[str], int]:
     Raw so a rewrite preserves ``%VARS%`` exactly as the user stored them
     (same discipline as ``hermes_cli.uninstall``). Only called on Windows.
     """
-    import winreg
+    if TYPE_CHECKING:
+        winreg: Any = None
+    else:
+        import winreg
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
         try:
@@ -231,7 +238,10 @@ def _read_user_path_raw() -> tuple[list[str], int]:
 
 def _write_user_path_raw(entries: list[str], kind: int) -> None:
     """Write the user PATH back, preserving the registry value type."""
-    import winreg
+    if TYPE_CHECKING:
+        winreg: Any = None
+    else:
+        import winreg
 
     with winreg.OpenKey(
         winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE

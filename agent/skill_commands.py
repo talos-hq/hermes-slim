@@ -553,7 +553,7 @@ def published_scopes_signature() -> tuple:
     # One memo for the whole pass: scopes of the same profile share that profile's skills root, and
     # re-walking it per scope cost 27x the walk on a gateway serving many profiles (#146538).
     with root_signature_memo():
-        rows = [("", None, _skill_dirs_signature())]
+        rows: list[tuple[str, Optional[str], Any]] = [("", None, _skill_dirs_signature())]
         for home, project in scopes:
             home_token = set_hermes_home_override(home)
             # No project: an empty session cwd would fall back to the process cwd; "/" resolves no repo.

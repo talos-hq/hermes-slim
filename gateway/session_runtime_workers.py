@@ -1,5 +1,6 @@
 """Physical worker liveness and cooperative Stop across every served authority."""
 import asyncio
+from collections.abc import Callable
 from contextlib import nullcontext, suppress
 import logging
 
@@ -32,7 +33,7 @@ def uncounted_runtime_work(runner):
 def _authority_profile_name(runner, authority) -> str | None:
     """Resolve *authority*'s served profile name without assuming the launch home is ``default``."""
     registry = getattr(runner, 'session_authorities', None)
-    profile_fn = getattr(registry, 'profile_name', None)
+    profile_fn: Callable[[object], str | None] | None = getattr(registry, 'profile_name', None)
     if callable(profile_fn):
         with suppress(Exception):
             name = profile_fn(authority)
@@ -259,6 +260,7 @@ async def tracked_write(authority, write, then=None, *, ordered=False, after=Non
 
     async def run():
         if ordered:
+            assert order is not None  # set above whenever ordered
             async with order:
                 result = await asyncio.to_thread(write)
         else:

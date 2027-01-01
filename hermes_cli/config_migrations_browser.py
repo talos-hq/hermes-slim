@@ -127,7 +127,9 @@ def agent_browser_env_pending() -> bool:
     from hermes_constants import get_hermes_home
 
     config = read_raw_config()
-    browser = config.get("browser") if isinstance(config.get("browser"), dict) else {}
+    browser = config.get("browser")
+    if not isinstance(browser, dict):
+        browser = {}
     return bool(move_agent_browser_env(Path(get_hermes_home()), dict(browser))[0])
 
 
@@ -135,7 +137,9 @@ def adopt_agent_browser_env(home, config: dict) -> list[str]:
     """*config* is about to give *home* its first ``_config_version`` outside a config step, so the v52 step
     will never move this home's AGENT_BROWSER_* settings: move them into *config* now. Once only, because
     every later write carries the stamp. Returns the moves; a pinned profile becomes a startup notice."""
-    browser = config.get("browser") if isinstance(config.get("browser"), dict) else {}
+    browser = config.get("browser")
+    if not isinstance(browser, dict):
+        browser = {}
     moved, pinned = move_agent_browser_env(home, browser)
     if moved:
         config["browser"] = browser
@@ -162,7 +166,9 @@ def migrate_to_52(results: dict[str, Any], quiet: bool) -> None:
     from hermes_constants import get_hermes_home
 
     config = read_raw_config()
-    browser = config.get("browser") if isinstance(config.get("browser"), dict) else {}
+    browser = config.get("browser")
+    if not isinstance(browser, dict):
+        browser = {}
     # notices: what the user must read even when nothing prints this migration (boot runs it quietly).
     added, messages, notices = [], [], []
     if "backend" in browser:

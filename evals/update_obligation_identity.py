@@ -33,6 +33,7 @@ try:
             text=True,
         )
         children.append(p)
+        assert p.stdout is not None and p.stderr is not None
         assert p.stdout.readline().strip() == "ready", p.stderr.read()
     d = root / ".hermes/logs/update_receipts"
     d.mkdir(parents=True)

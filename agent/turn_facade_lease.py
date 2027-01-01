@@ -387,15 +387,17 @@ def admit_durable_turn_lease(
         )
 
     authority_floor = time.time()  # every acquisition attempt stamps its expiry after this instant
-    wait = dict(
+    wait: dict[str, Any] = dict(
         ttl_seconds=LEASE_TTL_SECONDS, wait_seconds=LEASE_WAIT_SECONDS,
         on_wait=_on_wait, on_contended=_on_contended,
         should_abort=lambda: getattr(agent, "_interrupt_requested", False),
     )
     if store is not None:
         from persistence.authority.coordination import acquire_turn_lease_waiting
+        from persistence.core.identity import SessionId
 
-        acquired = acquire_turn_lease_waiting(store.coordination, session_id=session_id, holder=holder, **wait)
+        acquired = acquire_turn_lease_waiting(
+            store.coordination, session_id=SessionId(session_id), holder=holder, **wait)
     else:
         acquired = db.acquire_session_turn_lease(session_id, holder, **wait)
     if not acquired:
@@ -510,7 +512,7 @@ def _lease_not_acquired_result(agent, session_id: str, conversation_history, *, 
         logger.info("session turn lease wait aborted by interrupt: %s", session_id)
         hard_event = getattr(agent, "_hard_interrupt_requested", None)
         hard_interrupted = bool(
-            callable(getattr(hard_event, "is_set", None)) and hard_event.is_set()
+            hard_event is not None and callable(getattr(hard_event, "is_set", None)) and hard_event.is_set()
         )
         result = {
             "final_response": (

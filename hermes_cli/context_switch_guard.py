@@ -18,7 +18,7 @@ def _append_warning(result: ModelSwitchResult, text: str) -> None:
 def _threshold_tokens(compressor: Any, model: str, context_length: int, provider: str = "") -> int:
     """The trigger the compressor WILL use after the switch (cap, model_thresholds and small-window
     floor included), so the warning quotes the real number; duck-typed engines keep the plain ratio."""
-    preview = getattr(compressor, "preview_threshold_tokens", None)
+    preview: Callable[..., int] | None = getattr(compressor, "preview_threshold_tokens", None)
     if callable(preview):
         return int(preview(model, context_length, provider))
     return max(int(context_length * float(getattr(compressor, "threshold_percent", 0.5))), MINIMUM_CONTEXT_LENGTH)

@@ -20,6 +20,11 @@ from typing import Any, Optional
 from agent.i18n import t
 from gateway.config import Platform
 from gateway.run_shutdown import _log_suppressed
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -45,6 +50,12 @@ def _update_output_tail(output: str, limit: int) -> str:
 
 class GatewayUpdateNotificationsMixin:
     """Update watcher: streams ``hermes update --gateway`` output, forwards prompts, sends the final notice."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _authorization_adapter = GatewayAuthorizationMixin._authorization_adapter
+        _peek_session_state = GatewayRunner._peek_session_state
+        _session_state = GatewayRunner._session_state
+        _thread_metadata_for_target = GatewayRunner._thread_metadata_for_target
 
     @dataclasses.dataclass
     class _UpdatePaths:
@@ -255,7 +266,8 @@ class GatewayUpdateNotificationsMixin:
             _p = getattr(adapter, "typed_command_prefix", "/")
             await target.send(t("gateway.update.prompt", prompt=prompt_text, default_hint=default_hint, prefix=_p))
         # Keep the prompt marker on disk until answered so a restarted watcher can re-forward it.
-        self._session_state(target.session_key).persistent.update_prompt_pending = True
+        target_key: Any = target.session_key  # None is not expected here; typed loosely for the state lookup
+        self._session_state(target_key).persistent.update_prompt_pending = True
         logger.info("Forwarded update prompt to %s (%d chars)", target.session_key, len(prompt_text))
 
     def _clear_update_markers(self, paths: _UpdatePaths, session_key: Optional[str]) -> None:
@@ -409,6 +421,7 @@ class GatewayUpdateNotificationsMixin:
                     msg = _update_failed_notice()
                     if output:
                         msg = t("gateway.update.last_lines", msg=msg, tail=_update_output_tail(output, 800))
+                assert adapter is not None  # the chat_id branch above returns when no adapter resolved
                 await adapter.send(chat_id, msg, metadata=_non_conversational_metadata(metadata, platform=platform))
                 logger.info("Sent post-update notification to %s:%s (exit=%s)", platform_str, chat_id, exit_code)
         except Exception as e:

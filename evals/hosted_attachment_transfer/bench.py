@@ -21,6 +21,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -117,7 +118,8 @@ def _mux(monkeypatch):
     loop = asyncio.new_event_loop()
     thread = threading.Thread(target=loop.run_forever, daemon=True)
     thread.start()
-    runner = _runner(root, homes)
+    # Annotated Any: the multiplex runner gets session_authorities and related attributes set at runtime.
+    runner: Any = _runner(root, homes)
 
     def call(coroutine):
         return asyncio.run_coroutine_threadsafe(coroutine, loop).result(60)
@@ -133,7 +135,7 @@ def _mux(monkeypatch):
     return runner, dict(homes), loop, call
 
 
-def run_case(size_bytes, monkeypatch):
+def run_case(size_bytes, monkeypatch) -> list[dict[str, Any]]:
     from gateway import hosted_rooms
     from gateway import hosted_room_driver as tasks
     from gateway.hosted_room_attachments import HostedRoomAttachmentStore
@@ -207,7 +209,7 @@ def main():
     parser.add_argument('--mb', default='5,15', help='comma-separated attachment sizes in MB (decimal)')
     args = parser.parse_args()
     from gateway.session_hosted_transport import _CHUNK_BYTES
-    report = {'chunk_bytes': _CHUNK_BYTES, 'cases': []}
+    report: dict[str, Any] = {'chunk_bytes': _CHUNK_BYTES, 'cases': []}
     for mb in (int(v) for v in args.mb.split(',')):
         size = mb * 1_000_000
         monkeypatch = MonkeyPatch()

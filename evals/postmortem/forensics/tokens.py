@@ -62,12 +62,13 @@ def main(argv=None) -> int:
     costs = sorted((run.cost(s) for s in run.in_run), reverse=True)
     total = sum(costs) or 1.0
     long_sessions = [s for s in run.in_run if (float(run.sessions[s].get("ended_at") or 0) - float(run.sessions[s].get("started_at") or 0)) > 3600]
-    report["observed"] = {
+    observed: dict[str, Any] = {
         "cost_by_depth_usd": {d: round(v, 2) for d, v in sorted(by_depth.items())},
         "top30_share": round(sum(costs[:30]) / total, 3),
         "sessions_over_60min": len(long_sessions),
         "sessions_over_60min_cost_share": round(sum(run.cost(s) for s in long_sessions) / total, 3),
     }
+    report["observed"] = observed
 
     # MODELED: per-call context distribution, excess cache-write proxy, sawtooth replay
     all_calls, per_session = [], {}
@@ -89,7 +90,7 @@ def main(argv=None) -> int:
     base_prompt = sum(sum(c["ctx"] for c in v) for v in per_session.values())
     capped_prompt = sum(sawtooth(v, a.cap, a.floor) for v in per_session.values())
     ctx_spend = sum(float(run.sessions[s].get(c) or 0) * price[c] for s in run.in_run for c in ("cache_read_tokens", "cache_write_tokens"))
-    report["modeled"] = {
+    modeled: dict[str, Any] = {
         "note": "reconstructed from message sizes at chars/3.5; diagnostic, not a measurement",
         "calls_reconstructed": len(all_calls),
         "median_prompt_tokens": int(statistics.median(all_calls)) if all_calls else 0,
@@ -108,6 +109,7 @@ def main(argv=None) -> int:
             "caveats": ["excludes compression-call cost", "assumes read/write ratio unchanged", "ignores re-reads and quality effects"],
         },
     }
+    report["modeled"] = modeled
     path = run.write("tokens.json", report)
     o, m = report["observed"], report["modeled"]
     print(f"[tokens] {run.summary()['sessions']} sessions, ${run.summary()['cost_usd']:,} | buckets {run.summary()['cost_by_bucket_usd']}")

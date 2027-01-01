@@ -13,11 +13,13 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.worksheet.datavalidation import DataValidation
 from openpyxl.worksheet.table import Table
+from openpyxl.worksheet.worksheet import Worksheet
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
@@ -107,6 +109,7 @@ def workbook(tmp_path):
 def test_create_features_roundtrip(workbook):
     wb = load_workbook(workbook)
     ws = wb["Data"]
+    assert isinstance(ws, Worksheet)
     # typed values
     assert ws["B2"].value == 1500.5
     assert ws["D2"].value is True
@@ -132,8 +135,9 @@ def test_create_features_roundtrip(workbook):
     assert ws.auto_filter.ref == "A1:F4"
     # conditional formatting, charts, validation
     assert len(list(ws.conditional_formatting)) == 2
-    assert len(ws._charts) == 3
-    types = {type(c).__name__ for c in ws._charts}
+    sheet: Any = ws
+    assert len(sheet._charts) == 3
+    types = {type(c).__name__ for c in sheet._charts}
     assert types == {"BarChart", "LineChart", "PieChart"}
     assert len(ws.data_validations.dataValidation) == 1
     # recalc flag
@@ -421,6 +425,7 @@ def test_restructure_removes_fully_deleted_artifacts(tmp_path):
     book = tmp_path / "deleted-artifacts.xlsx"
     wb = Workbook()
     ws = wb.active
+    assert isinstance(ws, Worksheet)
     ws.append(["Name", "Value"])
     ws.append(["old", 1])
     ws.row_dimensions[2].height = 44
@@ -433,6 +438,7 @@ def test_restructure_removes_fully_deleted_artifacts(tmp_path):
     report = json.loads(run(
         "xlsx_restructure.py", book, "--delete-rows", "1:2").stdout)
     ws = load_workbook(book).active
+    assert isinstance(ws, Worksheet)
     assert all(dim.height != 44 for dim in ws.row_dimensions.values())
     assert not ws.data_validations.dataValidation
     assert "OnlyTable" not in ws.tables

@@ -689,9 +689,10 @@ def update_system_prompt(holder: StoreHolder, session_id: str, system_prompt: Op
     from persistence.protected_replay import project_session_prompt
 
     def _do(conn):
+        projected_prompt: Any = project_session_prompt(holder, conn, session_id, system_prompt)
         conn.execute(
             "UPDATE sessions SET system_prompt_hash = ?, system_prompt = NULL WHERE id = ?",
-            (holder._store_system_prompt(conn, project_session_prompt(holder, conn, session_id, system_prompt)), session_id),
+            (holder._store_system_prompt(conn, projected_prompt), session_id),
         )
         _delete_unreferenced_system_prompts(conn)
     holder._execute_write(_do)
@@ -751,7 +752,7 @@ def _write_model_config_patch(
     """Merge ``patch`` into model_config then run ``sql`` with ``params(merged)`` in one write
     transaction; no-op when the row doesn't exist."""
     def _do(conn):
-        merged = _merge_model_config_json(holder, conn, session_id, patch)
+        merged: Any = _merge_model_config_json(holder, conn, session_id, patch)
         if merged is _MODEL_CONFIG_ROW_MISSING:
             return
         conn.execute(sql, params(merged) if params else (merged, session_id))

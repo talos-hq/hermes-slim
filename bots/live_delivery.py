@@ -128,7 +128,7 @@ def _owner(home: Path | str, owner: dict[str, Any]) -> dict[str, str]:
     return {k: str(v) for k, v in pinned.items()}
 
 
-def _delivery_id(value: str) -> str:
+def _delivery_id(value: str | None) -> str:
     if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{32,64}", value) is None:
         raise ValueError("delivery id must be 32 to 64 lowercase hex characters")
     return value

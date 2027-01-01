@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import Any
+from typing import Any, Optional
 
 from providers.base import ProviderProfile
 
@@ -138,7 +138,7 @@ def ask_on_error_path(profile: Any, hook: str, fallback: Any, **kwargs: Any) -> 
 _ERROR_PATH_WARNED: set[tuple] = set()
 
 
-def model_api_mode(profile: Any, model: str, *, api_key: str | None = None) -> str | None:
+def model_api_mode(profile: Any, model: Optional[str], *, api_key: str | None = None) -> str | None:
     """*profile*'s ``api_mode_for_model`` answer for *model* (None = no per-model wire). The ONE guard for
     resolution, ``/model``, resume and the agent: a raising hook (a live catalog fetch, a lost plugin host)
     answers the profile's declared ``api_mode``, logged with its traceback once per provider per process,
@@ -167,7 +167,7 @@ def route_answer(hook: str, *, provider: str = "", scope: Any = None, **kwargs: 
     return None
 
 
-def model_forces_max_completion_tokens(model: str) -> bool:
+def model_forces_max_completion_tokens(model: Optional[str]) -> bool:
     """True for OpenAI families that reject ``max_tokens`` (HTTP 400 ``unsupported_parameter``)."""
     m = (model or "").strip().lower().rsplit("/", 1)[-1]
     return m.startswith(("gpt-4o", "gpt-4.1", "gpt-5", "o1", "o3", "o4"))

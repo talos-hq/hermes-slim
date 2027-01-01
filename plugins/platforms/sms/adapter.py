@@ -18,7 +18,7 @@ import hmac
 import logging
 import re
 import urllib.parse
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import gateway_trust_env, BasePlatformAdapter, SendResult
@@ -34,9 +34,11 @@ try:
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
 except ImportError:  # optional ([messaging] extra)
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AIOHTTP_AVAILABLE = False
-    aiohttp = None  # type: ignore[assignment]
-    web = None  # type: ignore[assignment]
+    aiohttp = None
+    web = None
 
 logger = logging.getLogger(__name__)
 

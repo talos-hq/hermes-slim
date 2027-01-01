@@ -4,6 +4,7 @@ Run with the checkout's Python and --out DIRECTORY. Provider counts below are
 explicit fixture inputs, NOT measurements from a vendor. No inference is made.
 """
 from __future__ import annotations
+from typing import Any
 
 import argparse
 import json
@@ -18,7 +19,8 @@ def child(out: Path) -> None:
     from cli import HermesCLI
     from run_agent import AIAgent
     from agent.context_breakdown import compute_session_context_breakdown
-    from tui_gateway.server import _get_usage, _format_live_context_output
+    from tui_gateway.methods_slash import _format_live_context_output
+    from tui_gateway.server import _get_usage
     import threading
     import asyncio
     from gateway.run import GatewayRunner
@@ -54,14 +56,14 @@ def child(out: Path) -> None:
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), ProviderFixture)
+    server: Any = ThreadingHTTPServer(("127.0.0.1", 0), ProviderFixture)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base_url = f"http://127.0.0.1:{server.server_port}/v1"
     cli = HermesCLI(model="fixture", provider="openai-compat", api_key="fixture", base_url=base_url)
-    agent = AIAgent(model="fixture", provider="openai-compat", api_key="fixture", base_url=base_url, enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
+    agent: Any = AIAgent(model="fixture", provider="openai-compat", api_key="fixture", base_url=base_url, enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
     agent.context_compressor._config_context_length = 100_000
     agent.context_compressor._resolved_context_length = 100_000
     agent._disable_streaming = True
@@ -96,7 +98,7 @@ def child(out: Path) -> None:
         results[scenario] = {"breakdown": compute_session_context_breakdown(agent, cli.conversation_history), "usage": usage}
     (out / "payloads.json").write_text(json.dumps(results, indent=2))
     server.omit_usage = True
-    unmetered = AIAgent(model="fixture", provider="openai-compat", api_key="fixture", base_url=base_url, enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
+    unmetered: Any = AIAgent(model="fixture", provider="openai-compat", api_key="fixture", base_url=base_url, enabled_toolsets=[], quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False)
     unmetered.context_compressor._config_context_length = 100_000
     unmetered.context_compressor._resolved_context_length = 100_000
     unmetered.context_compressor.maybe_seed_preflight_display_tokens(1234)

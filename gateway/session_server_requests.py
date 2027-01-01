@@ -28,6 +28,8 @@ class _Pending:
     __slots__ = ("error", "event", "events", "locked", "method", "params", "qids", "replay", "result", "session_id",
                  "target", "value")
 
+    result: dict | None  # a class-level annotation: the slot is assigned in __init__ and by the settle paths
+
     def __init__(self, session_id, qids=None, events=None, method=None, params=None, replay=True, target=None):
         self.event = threading.Event()
         self.session_id = session_id
@@ -129,8 +131,8 @@ def ask_viewer(events, session_id, method, params, *, cancelled=lambda: False, t
     return pending.value if pending is not None else ""
 
 
-def ask_viewer_result(events, session_id, method, params, *, cancelled=lambda: False, timeout=REQUEST_TIMEOUT_S,
-                      qids=None):
+def ask_viewer_result(events, session_id, method, params, *, cancelled=lambda: False,
+                      timeout: float | None = REQUEST_TIMEOUT_S, qids=None):
     """The same round trip for a structured answer (``clarify``: ``ClarifyResult``): the viewer's
     ``result`` dict, or None on interrupt, timeout, an error response or no attached viewer.
     ``qids`` makes it a batch, which always ends with ``{answers: <locked so far>, outcome}`` once
@@ -140,7 +142,7 @@ def ask_viewer_result(events, session_id, method, params, *, cancelled=lambda: F
 
 
 def ask_transport(events, session_id, method, params, *, target, cancelled=lambda: False,
-                  timeout=REQUEST_TIMEOUT_S):
+                  timeout: float = REQUEST_TIMEOUT_S):
     """One structured request to *target* alone (the connection that declared the user's device):
     ``(result, error)``, the answer's ``result`` dict or its JSON-RPC ``error`` dict; ``(None, None)``
     on interrupt, timeout or a closed target. Never replayed to a reconnecting viewer."""

@@ -7,6 +7,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 if TYPE_CHECKING:
     from gateway.session import SessionSource
+    from gateway.platforms.base import BasePlatformAdapter
+    from plugins.platforms.discord.adapter import DiscordAdapter
 
 
 class SessionModelSettings(TypedDict):
@@ -67,6 +69,10 @@ def _resolve_session_model_settings(runner, source, cfg):
 
 
 class _SessionModelSettingsMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _canonicalize = BasePlatformAdapter._canonicalize
+        gateway_runner = DiscordAdapter.gateway_runner
+
     def get_session_model_settings(self, source: "SessionSource") -> SessionModelSettings | None:
         """Read configured + session model settings for a platform settings UI.
 

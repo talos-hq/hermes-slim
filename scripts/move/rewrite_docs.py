@@ -175,7 +175,7 @@ def _defined_names(file: Path) -> frozenset[str] | None:
     except (SyntaxError, UnicodeDecodeError, OSError):
         return None
     names: set[str] = set()
-    pending = list(body)
+    pending: list[ast.AST] = list(body)
     while pending:
         node = pending.pop()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):

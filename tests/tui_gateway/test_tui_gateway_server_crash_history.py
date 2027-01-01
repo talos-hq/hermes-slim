@@ -35,3 +35,13 @@ def test_turn_error_with_no_agent_transcript_does_not_overwrite_history():
     assert server._restore_agent_history_after_turn_error(session, agent) is False
     assert session["history"] == [{"role": "user", "content": "first"}]
     assert session["history_version"] == 4
+
+
+def test_a_crash_of_an_already_collected_thread_is_recorded(monkeypatch, tmp_path):
+    recorded = []
+    monkeypatch.setattr(server, "_record_crash", lambda *args, **kwargs: recorded.append(kwargs["thread_name"]))
+
+    threading.excepthook(types.SimpleNamespace(
+        exc_type=ValueError, exc_value=ValueError("boom"), exc_traceback=None, thread=None))
+
+    assert recorded == ["unknown"]

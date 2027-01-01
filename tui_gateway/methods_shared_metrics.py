@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Shared-metrics consent JSON-RPC handlers (the Desktop twin of ``hermes setup``'s Shared Metrics
 section). Both opt-ins live in the focused profile's config.yaml exactly where the wizard writes
 them — ``telemetry.shared_metrics.enabled`` (local collection) and ``.send`` (daily upload) — so the
@@ -10,6 +11,11 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 import logging
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .agent_factory import _resolve_session_platform
+    from .server import _err, _load_cfg, _load_cfg_raw, _ok, _save_cfg, _write_config_changes
 
 logger = logging.getLogger(__name__)
 _registry = HandlerRegistry()
@@ -220,7 +226,7 @@ def _(rid, params: dict) -> dict:
     recorded = record_desktop_connections(
         day=params.get("day"), inventory=params.get("inventory"), used_kinds=params.get("used_kinds"),
         used_count=params.get("used_count"), switches=params.get("switches"))
-    return _ok(rid, {"recorded": recorded})  # ty: ignore[unresolved-reference]
+    return _ok(rid, {"recorded": recorded})
 # ---- end v5 desktop ----
 
 

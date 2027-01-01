@@ -133,7 +133,7 @@ class SQLiteHostedRoomReplicaRepository:
     # The caller validates the page first. Stores its unseen events in order, refusing an older epoch or a gap.
     def ingest_page(self, *, placement: HostedPlacement, room_id: str, room_name: str, members_json: str, page: ReplicaPage, now: float | None = None) -> Mapping[str, JsonValue]:
         events = list(page.events)
-        authority = {"gateway_id": page.authority_gateway_id, "epoch": page.authority_epoch}
+        authority: dict[str, JsonValue] = {"gateway_id": page.authority_gateway_id, "epoch": page.authority_epoch}
         now = clock(now)
 
         def write(conn: sqlite3.Connection) -> tuple[int, int, int]:

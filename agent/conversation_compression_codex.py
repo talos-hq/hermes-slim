@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from agent.conversation_compression_telemetry import _emit_bypassed_attempt_telemetry
 
@@ -20,7 +20,8 @@ logger = logging.getLogger("agent.conversation_compression")
 def _codex_compaction_cooldown_remaining(agent: Any) -> float:
     """Seconds left on this session's compaction-failure cooldown (0 = clear)."""
     compressor = getattr(agent, "context_compressor", None)
-    getter = getattr(compressor, "get_active_compression_failure_cooldown", None)
+    getter: Optional[Callable[..., Optional[dict[str, Any]]]] = getattr(
+        compressor, "get_active_compression_failure_cooldown", None)
     if not callable(getter):
         return 0.0
     try:
@@ -84,13 +85,14 @@ def _compress_context_via_codex_app_server(
     codex_session = getattr(agent, "_codex_session", None)
     if skip_reason is None and codex_session is None:
         skip_reason, skip_status, skip_class = "no active codex thread", "skipped", "codex_no_thread"
-    if skip_reason is not None:
+    if skip_reason is not None and skip_status is not None:
         logger.info(
             "codex app-server compaction skipped: %s (session=%s messages=%d tokens=~%s)", skip_reason, _sid,
             len(messages), _tokens,
         )
         _record(skip_status, skip_class)
         return messages, _existing_system_prompt(agent, system_message)
+    assert codex_session is not None  # the skip block above returns whenever there is no thread
     logger.info("codex app-server compaction started: session=%s messages=%d tokens=~%s", _sid, len(messages), _tokens)
     with contextlib.suppress(Exception):
         agent._emit_status(COMPACTION_STATUS)

@@ -14,7 +14,10 @@ import os
 import re
 import shlex
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 from hermes_cli import gateway_migrate_backends_timeouts as _timeouts
 from hermes_cli.gateway_migrate_backends import BackendItem
@@ -109,15 +112,17 @@ class BackendPlan:
     def old_probe_host(self) -> str:
         """Where the OLD backend answers: the address it is bound to (a wildcard bind is dialed on
         loopback). Never assume 127.0.0.1: a backend bound to one IP answers only there."""
-        return probe_host(self.old_host)
+        old_host: Any = self.old_host
+        return probe_host(old_host)
 
     @property
     def verify_hosts(self) -> list[str]:
         """Every address the gateway must answer on afterwards: the bind itself (a wildcard is dialed
         on loopback) plus, for one specific IP, the loopback companion the listener also binds."""
         from gateway.webapp_listener import loopback_companion
-        first = probe_host(self.new_host)
-        companion = loopback_companion(self.new_host)
+        new_host: Any = self.new_host
+        first = probe_host(new_host)
+        companion = loopback_companion(new_host)
         return [first] + ([companion] if companion and companion != first else [])
 
     def config_writes(self) -> dict:
@@ -186,7 +191,7 @@ def probe_host(bind: str) -> str:
     return bind
 
 
-def format_address(host: str, port: int) -> str:
+def format_address(host: str, port: int | None) -> str:
     return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
@@ -246,7 +251,7 @@ def pin_hermes_home(root, command: str, *, powershell: bool = False) -> str:
     return f"$env:HERMES_HOME='{root}'; {command}"
 
 
-def hermes_command(home: Optional[str], *, powershell: bool = False) -> str:
+def hermes_command(home: str | Path | None, *, powershell: bool = False) -> str:
     """How to type ``hermes`` for *home* in a fresh shell, so every printed step targets this home.
 
     - A profile of the standard root: ``hermes -p NAME``; also ``-p default``, since a bare ``hermes``
@@ -268,7 +273,7 @@ def hermes_command(home: Optional[str], *, powershell: bool = False) -> str:
     return command if _is_standard_root(root) else pin_hermes_home(root, command, powershell=powershell)
 
 
-def _profile_root(home: str, name: Optional[str]) -> Optional[str]:
+def _profile_root(home: str | Path, name: Optional[str]) -> str | Path | None:
     """The root ``-p NAME`` resolves *home* under: the home itself for ``default``, else the parent of its
     ``profiles/NAME`` directory (never a broader root it happens to sit inside). None when the path has no
     such shape."""
@@ -731,6 +736,7 @@ def _credentials(plan: BackendPlan, env: Optional[dict], host, cfg: dict) -> Non
                       or (isinstance(basic, dict) and basic.get("secret")))
     plan.generate_secret = not has_secret
     item = plan.item
+    assert item is not None  # _build_plan sets plan.item just before this call
     from_unit = not (item.pid and host.process_env(item.pid) is not None)  # as _record reads it
     if blocker := launcher_template_blocker(host, env, *_env_line_names(item, host, from_unit=from_unit)):
         plan.blockers.append(blocker)

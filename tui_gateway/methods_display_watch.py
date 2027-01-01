@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Cross-process lease watcher: ``display.lease`` for transitions made OUTSIDE ``hermes serve``.
 
 The lease (``bots.desktop.lease``) lives on disk and is changed by whatever process hosts the
@@ -16,6 +17,20 @@ import time
 from pathlib import Path
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import get_process_hermes_home
+    from .methods_display import _display_snapshot, _lease_listener_installed
+    from .server import (
+        _broadcast_global_event,
+        _hermes_home,
+        _served_profile_homes,
+        _sessions,
+        _sessions_lock,
+    )
+    from logging import Logger
+    logger: Logger
 
 _LEASE_POLL_S = 0.5
 _lease_watcher_started = threading.Event()
@@ -59,7 +74,8 @@ def _notify_agents_of_screen_change(profile_key: str, payload: dict) -> None:
     from hermes_constants import hermes_home_key
     try:
         from agent.prompt_builder import bot_screen_note
-        lease_view = payload.get("lease") if isinstance(payload.get("lease"), dict) else {}
+        lease = payload.get("lease")
+        lease_view = lease if isinstance(lease, dict) else {}
         line = bot_screen_note(bool(payload.get("running")), payload.get("display"),
                                str(lease_view.get("holder") or ""))
     except Exception:

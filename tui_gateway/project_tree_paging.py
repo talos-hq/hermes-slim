@@ -129,7 +129,7 @@ def decode_cursor(raw: str, expected_project_id: str) -> ParsedCursor:
     session_id = data.get("id")
     snapshot_id = data.get("s")
     raw_t = data.get("t")
-    if project_id != expected_project_id:
+    if not isinstance(project_id, str) or project_id != expected_project_id:
         raise InvalidCursorError("cursor does not belong to this project")
     if not isinstance(session_id, str) or not session_id:
         raise InvalidCursorError("cursor missing session id")

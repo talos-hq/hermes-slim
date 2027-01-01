@@ -7,6 +7,7 @@ from the command line / environment, never hard-coded. Usage: see the argument p
 import os,sys,tempfile,json,subprocess,time,queue,asyncio,contextlib
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 sys.path.insert(0,os.getcwd())
 home=tempfile.TemporaryDirectory(prefix='goals-probe-')
@@ -18,7 +19,8 @@ from terminal_backends import process_registry as pr
 from hermes_cli.cli_loops_mixin import CLILoopsMixin
 from gateway.run_goals import GatewayGoalsMixin
 from tui_gateway import server as pt
-out={'module':goals.__file__,'sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True, encoding='utf-8', errors='replace').strip()}
+pt_any: Any = pt  # _goal_followup_after_turn is bound into tui_gateway.server at runtime (bind_module)
+out: dict[str, Any]={'module':goals.__file__,'sha':subprocess.check_output(['git','rev-parse','HEAD'],text=True, encoding='utf-8', errors='replace', timeout=30).strip()}
 proc=subprocess.Popen([sys.executable,'-c','import time; time.sleep(300)'],stdin=subprocess.DEVNULL)
 try:
  reg=pr.process_registry
@@ -34,10 +36,12 @@ try:
    captured.append({'processes':[x['session_id'] for x in kw.get('background_processes',[]) or []], 'active':kw.get('active_delegations',0)})
    return ('continue','test',False,None,False)
   class CLI(CLILoopsMixin):
+   mgr: goals.GoalManager
    def _get_goal_manager(self): return self.mgr
   c=CLI();c.session_id='root';c.agent=SimpleNamespace(session_id='root');c._pending_input=queue.Queue();c.conversation_history=[{'role':'assistant','content':'Waiting on workers'}]
   class GW(GatewayGoalsMixin):
-   async def _post_turn_manager(self,*a):return self.mgr
+   mgr: goals.GoalManager
+   async def _post_turn_manager(self,session_entry,label,module,load):return self.mgr
    async def _run_in_executor_with_context(self,fn):return fn()
   g=GW()
   with patch.object(goals,'judge_goal',side_effect=judge):
@@ -47,19 +51,21 @@ try:
     elif label=='gateway':asyncio.run(g._post_turn_goal_continuation(session_entry=SimpleNamespace(session_id='root'),source=None,final_response='Waiting on workers'))
     else:
      with patch.object(pt,'_active_goal_manager',return_value=m),patch.object(pt,'_plan_goal_compression_recovery',return_value=(None,None)),patch.object(pt,'_emit'):
-      pt._goal_followup_after_turn('tab',{'session_key':'root'}, {'final_response':'Waiting on workers'},'complete','Waiting on workers')
+      pt_any._goal_followup_after_turn('tab',{'session_key':'root'}, {'final_response':'Waiting on workers'},'complete','Waiting on workers')
     out[label]=captured[-1]
-  m=goals.GoalManager(session_id='expiry');m.set('finish');m.wait_on(proc.pid);m.state.waiting_since=now-1801;m._save()
+  m=goals.GoalManager(session_id='expiry');m.set('finish');m.wait_on(proc.pid);assert m.state is not None;m.state.waiting_since=now-1801;m._save()
   out['old_pid_waiting']=m.is_waiting()
-  m.wait_on_session('proc_own');m.state.waiting_since=now-1801;m._save();out['old_session_waiting']=m.is_waiting()
-  m.wait_for_seconds(3600);m.state.waiting_since=now-1801;m._save();out['long_timer_still_waiting']=m.is_waiting()
+  m.wait_on_session('proc_own');assert m.state is not None;m.state.waiting_since=now-1801;m._save();out['old_session_waiting']=m.is_waiting()
+  m.wait_for_seconds(3600);assert m.state is not None;m.state.waiting_since=now-1801;m._save();out['long_timer_still_waiting']=m.is_waiting()
   m.stop_waiting();m.wait_for_seconds(1200,reason='delegates');deleg['d']['status']='completed'
   with patch.object(goals,'judge_goal',side_effect=judge):
    before=len(captured)
-   kw={'active_delegations':0} if hasattr(goals,'count_active_delegations') else {}
+   kw: dict[str, Any]={'active_delegations':0} if hasattr(goals,'count_active_delegations') else {}
    out['after_delegation_complete']=m.evaluate_after_turn('Workers finished; next step is integration',**kw)
    out['completion_judge_calls']=len(captured)-before
-  out['persisted_wait_until']=goals.GoalManager(session_id='expiry').state.waiting_until
+  persisted=goals.GoalManager(session_id='expiry').state
+  assert persisted is not None
+  out['persisted_wait_until']=persisted.waiting_until
   # Drive the actual new judge branch, then deliver a worker-result turn.
   c._pending_input=queue.Queue(); c.mgr=goals.GoalManager(session_id='root');c.mgr.set('finish integration')
   deleg['d']['status']='running'; calls=[]

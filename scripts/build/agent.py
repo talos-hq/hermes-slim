@@ -116,6 +116,7 @@ def assemble(inputs: AgentInputs, out: Path) -> dict:
     python, site = location(inputs.python), location(inputs.site_packages)
     tools = location(inputs.tools) if inputs.tools else "tools"
     if referenced:
+        assert inputs.command_dir is not None  # validate() above rejects a referenced placement without it
         commands = {name: str(inputs.command_dir / name) for name in entries}
         for command in commands.values():
             if not Path(command).is_file():

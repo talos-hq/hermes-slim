@@ -11,6 +11,7 @@ import re
 import sys
 import tempfile
 import time
+from typing import Any
 
 WORKTREE = os.environ["HERMES_WORKTREE"]
 sys.path.insert(0, WORKTREE)
@@ -60,7 +61,7 @@ def run_scenario(name, parent_prompt, *, wait_for_completions=0, timeout=420, ma
         res2 = parent.run_conversation(user_message="\n\n".join(texts) + "\n\n" + second_turn, task_id=f"stress-{name}")
         second_reply = (res2.get("final_response") or "").strip()
         still = [(s.id, s.owner_task_id, s.command[:60]) for s in process_registry._running.values() if not s.exited]
-    rec = {
+    rec: dict[str, Any] = {
         "scenario": name, "model": MODEL, "elapsed_s": round(time.time() - t0, 1),
         "parent_api_calls": res.get("api_calls"), "parent_reply": parent_reply[:400], "second_reply": second_reply[:400],
         "children": [{k: r.get(k) for k in ("task_index", "status", "exit_reason", "api_calls", "summary",
@@ -188,7 +189,7 @@ def main(names):
                                    second_turn=sc.get("second_turn"))
                 rec["pass"] = bool(sc["check"](rec))
             except Exception as exc:
-                rec = {"scenario": name, "pass": False, "exception": repr(exc)}
+                rec: dict[str, Any] = {"scenario": name, "pass": False, "exception": repr(exc)}
             f.write(json.dumps(rec) + "\n")
             f.flush()
             print(json.dumps({k: rec.get(k) for k in ("pass", "elapsed_s", "parent_api_calls", "still_running_after")}))

@@ -346,6 +346,7 @@ def _profile_describe(args):
 
     # --text path: just write the user-authored description.
     if text_value:
+        assert name is not None  # --all with --text died above, so a name was required
         try:
             _profiles_mod.write_profile_meta(_describe_target_dir(name), description=text_value, description_auto=False)
             print(f"Description updated for '{name}'.")
@@ -360,6 +361,7 @@ def _profile_describe(args):
         if not targets:
             _die("All profiles already have descriptions.", 0)
     else:
+        assert name is not None  # a profile name is required unless --all was given (checked above)
         targets = [name]
     ok_count = 0
     for tgt in targets:

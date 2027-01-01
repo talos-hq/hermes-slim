@@ -26,9 +26,10 @@ import time
 import traceback
 from collections import OrderedDict
 from contextvars import Context, copy_context
+from functools import partial
 from pathlib import Path
 from datetime import datetime
-from typing import Callable, Dict, Optional, Any, List, Tuple, cast
+from typing import Awaitable, Callable, Dict, Mapping, Optional, Any, List, Tuple, TypeVar, cast
 
 from agent.async_utils import safe_schedule_threadsafe
 from agent.i18n import t
@@ -50,6 +51,7 @@ from gateway.run_resume_evidence import unanswered_tool_calls_record
 from hermes_cli.fallback_config import pre_agent_fallback_notice
 from gateway.turn_executor import _UnboundedThreadExecutor
 
+_T = TypeVar("_T")  # result type of the executor helpers below
 # Per-session AIAgent cache bounds (agents are heavy); see _enforce_agent_cache_cap/_session_housekeeping_watcher.
 _AGENT_CACHE_MAX_SIZE = 128
 _AGENT_CACHE_IDLE_TTL_SECS = 3600.0  # evict agents idle for >1h
@@ -239,7 +241,7 @@ async def run_codex_hygiene_compaction(
         # native = app-server compacts itself; off = operator disabled. Local fallback can't shrink the thread.
         return f"skipped:mode={mode}"
 
-    agent = _cached_agent_for_hygiene(gateway, session_key)
+    agent: Any = _cached_agent_for_hygiene(gateway, session_key)
     if agent is None or agent is _AGENT_PENDING_SENTINEL:
         # No live agent → no live thread; a detached mirror-only rewrite is the no-op this exists to remove.
         return "skipped:no-cached-agent"
@@ -745,7 +747,7 @@ async def _send_or_update_status_coro(adapter, chat_id, status_key, content, met
 
     See #30045.
     """
-    sender = getattr(adapter, "send_or_update_status", None)
+    sender: Optional[Callable[..., Awaitable[object]]] = getattr(adapter, "send_or_update_status", None)
     if callable(sender):
         return await sender(chat_id, status_key, content, metadata=metadata)
     return await adapter.send(chat_id, content, metadata=metadata)
@@ -1605,7 +1607,7 @@ async def _resolve_handoff_watch_scopes(runner: object) -> list:
     config = getattr(runner, "config", None)
     if config is not None and not getattr(config, "multiplex_profiles", False):
         return [(None, None)]
-    offload = getattr(runner, "_run_in_executor_with_context", None)
+    offload: Optional[Callable[..., Awaitable[list]]] = getattr(runner, "_run_in_executor_with_context", None)
     if callable(offload):
         return await offload(_handoff_watch_scopes, runner)
     return _handoff_watch_scopes(runner)
@@ -1657,7 +1659,7 @@ def _load_profile_secret_scope(profile_home: Path) -> dict:
 
 @_contextmanager
 def _profile_runtime_scope(
-    profile_home: Path, prepared_secret_scope: Optional[dict] = None, *,
+    profile_home: Path, prepared_secret_scope: Optional[Mapping[str, str]] = None, *,
     hydrate_secrets: bool = True, prepared_terminal_scope: Optional[dict] = None):
     """Scope config/skills/memory AND credentials to a profile for one turn (multiplexed path only).
     ``set_hermes_home_override`` is a contextvar (reaches the agent worker via ``copy_context()``);
@@ -2009,7 +2011,7 @@ os.environ["HERMES_QUIET"] = "1"  # gateway runs quiet: no debug output, cwd use
 from gateway.cwd_placeholder import CWD_PLACEHOLDERS, resolve_placeholder_terminal_cwd
 
 from gateway.config import (
-    ChannelOverride, Platform, GatewayConfig, PlatformConfig, _getenv, load_gateway_config)
+    ChannelOverride, Platform, GatewayConfig, PlatformConfig, _getenv, _getenv_str, load_gateway_config)
 from gateway.session import (
     AsyncSessionStore, SessionStore, SessionSource, SessionContext, build_session_key,
     profile_from_session_key_namespace)
@@ -2094,9 +2096,9 @@ def _own_policy_open_startup_violation(config) -> Optional[str]:
         ).strip().lower()
         if dm_policy != "open" and group_policy != "open":
             continue
-        gateway_allow_all = _getenv("GATEWAY_ALLOW_ALL_USERS", "").lower() in {"true", "1", "yes"}
+        gateway_allow_all = _getenv_str("GATEWAY_ALLOW_ALL_USERS").lower() in {"true", "1", "yes"}
         if gateway_allow_all or (
-                allow_all_env and _getenv(allow_all_env, "").lower() in {"true", "1", "yes"}):
+                allow_all_env and _getenv_str(allow_all_env).lower() in {"true", "1", "yes"}):
             continue
         return f"{platform.value}: open policy without allow-all opt-in"
     return None
@@ -2553,8 +2555,7 @@ def _abandon_timed_out_gateway_turn(
             task_id, process_baseline, source="gateway_turn_timeout",
             is_still_current=is_still_current)
     except Exception:
-        logger.warning(
-            "Failed to reap background processes for timed-out turn %s", task_id, exc_info=True)
+        logger.warning("Failed to reap background processes for timed-out turn %s", task_id, exc_info=True)
     return True
 
 
@@ -3068,7 +3069,7 @@ def _reconnect_attention_after_secs() -> float:
     edit must not need a gateway restart (#115635)."""
     from hermes_cli.config import load_config_readonly
     agent_cfg = load_config_readonly().get("agent")
-    raw = agent_cfg.get("reconnect_attention_after") if isinstance(agent_cfg, dict) else None
+    raw: Any = agent_cfg.get("reconnect_attention_after") if isinstance(agent_cfg, dict) else None
     try:
         return float(raw)
     except (TypeError, ValueError):
@@ -3190,11 +3191,11 @@ class GatewayRunner(
     _restart_command_source: Optional[SessionSource] = None
     _stop_task: Optional[asyncio.Task] = None
     _restart_task: Optional[asyncio.Task] = None
-    _profile_failed_platforms: Optional[dict[str, dict[Platform, asyncio.Task]]] = None
+    _profile_failed_platforms: Any = None  # replaced per instance in GatewayRuntimeInitMixin.__init__
     _systemd_watchdog: Optional[Any] = None
     _startup_restore_in_progress: bool = False
     _startup_warmup_task: Optional[asyncio.Task] = None
-
+    _startup_cleanup_only: bool  # set by run_bootstrap on a failed startup; no value, so no class default
     # Legacy per-session dict attrs as LIVE views over ``self._sessions``; new code: _session_state(key)
     _running_agents = legacy_dict_property("_running_agents")
     _session_model_overrides = legacy_dict_property("_session_model_overrides")
@@ -3217,7 +3218,7 @@ class GatewayRunner(
             sessions[session_key] = state
         return state
 
-    def _peek_session_state(self, session_key: str) -> Optional[SessionState]:
+    def _peek_session_state(self, session_key: str | None) -> Optional[SessionState]:
         """Return the SessionState for ``session_key`` without creating one."""
         sessions = self.__dict__.get("_sessions")
         return sessions.get(session_key) if sessions else None
@@ -3781,13 +3782,13 @@ class GatewayRunner(
         finally:
             self._clear_session_env(tokens)
 
-    async def _run_in_executor_with_context(self, func, *args):
+    async def _run_in_executor_with_context(self, func: Callable[..., _T], *args: Any) -> _T:
         """Run blocking work in the thread pool while preserving session contextvars."""
         loop = asyncio.get_running_loop()
         ctx = copy_context()
-        return await loop.run_in_executor(self._get_executor(), ctx.run, func, *args)
+        return await loop.run_in_executor(self._get_executor(), partial(ctx.run, func), *args)
 
-    async def _run_housekeeping_in_executor(self, func, *args):
+    async def _run_housekeeping_in_executor(self, func: Callable[..., _T], *args: Any) -> _T:
         """Run best-effort session housekeeping off the TURN pool.
 
         Callers of this helper bound their await with ``asyncio.wait_for`` and, on timeout, log
@@ -3800,7 +3801,7 @@ class GatewayRunner(
         """
         loop = asyncio.get_running_loop()
         return await loop.run_in_executor(
-            self._get_housekeeping_executor(), copy_context().run, func, *args)
+            self._get_housekeeping_executor(), partial(copy_context().run, func), *args)
 
     def _get_or_create_pool(self, attr: str, make_pool: Callable[[], concurrent.futures.Executor]) -> concurrent.futures.Executor:
         """Return (creating under ``_executor_lock``) the pool at ``attr``; one lock + closing flag fences both."""
@@ -4310,8 +4311,7 @@ def _stop_cron_provider(provider) -> None:
     try:
         provider.stop()
     except SystemExit as exc:
-        logger.warning(
-            "Cron provider stop() attempted to exit the gateway with code %s; ignoring", exc.code)
+        logger.warning("Cron provider stop() attempted to exit the gateway with code %s; ignoring", exc.code)
     except Exception as exc:
         logger.debug("Cron provider stop() error: %s", exc)
 

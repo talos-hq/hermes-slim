@@ -26,6 +26,7 @@ import gc
 import os
 import sys
 import tempfile
+from typing import Any
 
 
 def run(*, argv: list[str], cwd: str, env: dict[str, str], sys_path: list[str], out_path: str) -> None:
@@ -67,9 +68,10 @@ def _become_main_process() -> None:
     import multiprocessing.process as mp_process
     import pytest.__main__
 
-    current = mp_process.current_process()
+    current: Any = mp_process.current_process()
     current.name = "MainProcess"
     current._config.pop("tempdir", None)  # the runner's /tmp/pymp-*; a new one lands in TMPDIR
-    mp_process._parent_process = None
+    private_process: Any = mp_process
+    private_process._parent_process = None
     # As in any process that imports multiprocessing, __mp_main__ is __main__.
     sys.modules["__main__"] = sys.modules["__mp_main__"] = pytest.__main__

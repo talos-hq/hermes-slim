@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import os
 import sys
+from typing import Any
 from collections.abc import Callable
 
 
@@ -76,10 +77,12 @@ def _write(text: str) -> None:
 def _masked_secret_prompt_windows(prompt: str, *, mask: str) -> str:
     import msvcrt
 
+    win_msvcrt: Any = msvcrt
+
     def read_char() -> str:
-        ch = msvcrt.getwch()
+        ch = win_msvcrt.getwch()
         if ch in {"\x00", "\xe0"}:
-            msvcrt.getwch()
+            win_msvcrt.getwch()
             return "\x1b"
         return ch
 

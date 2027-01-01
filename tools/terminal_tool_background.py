@@ -143,7 +143,7 @@ def _register_completion_watcher(process_registry, proc_session, session_key) ->
         "notify_on_complete": True, "parent_session_id": proc_session.parent_session_id,
     }
     runner_ref = getattr(sys.modules.get("gateway.run"), "_gateway_runner_ref", None)
-    runner = runner_ref() if callable(runner_ref) else None
+    runner: Any = runner_ref() if callable(runner_ref) else None
     if runner is not None and runner.arm_process_watcher(watcher):
         return
     process_registry.pending_watchers.append(watcher)
@@ -186,7 +186,7 @@ def spawn_background_process(
             effective_pty=effective_pty, persist_on_release=persist_on_release,
             allow_cwd_fallback=not workdir,  # a named workdir is refused, never swapped for a parent
         )
-        result_data = {"output": "Background process started", "session_id": proc_session.id,
+        result_data: dict[str, Any] = {"output": "Background process started", "session_id": proc_session.id,
                        "pid": proc_session.pid, "exit_code": 0, "error": None}
         if persist_on_release:
             result_data["persist_on_release"] = True

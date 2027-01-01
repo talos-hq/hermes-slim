@@ -47,6 +47,7 @@ import sys
 from datetime import date, datetime
 
 from openpyxl import load_workbook
+from openpyxl.cell.cell import Cell
 from openpyxl.comments import Comment
 from openpyxl.styles import Protection
 from openpyxl.utils import get_column_letter, range_boundaries
@@ -95,6 +96,7 @@ def add_table(ws, spec):
 def table_append(ws, name, row_values):
     table = ws.tables[name]
     min_col, min_row, max_col, max_row = range_boundaries(table.ref)
+    assert min_col is not None and max_col is not None and max_row is not None
     new_row = max_row + 1
     for offset, value in enumerate(row_values):
         ws.cell(row=new_row, column=min_col + offset, value=value)
@@ -163,6 +165,7 @@ def main(argv=None):
         changes.append(f"copy {src}->{new}")
 
     ws = wb[args.sheet] if args.sheet else wb.active
+    assert ws is not None
 
     if args.list_tables:
         print(json.dumps({"ok": True, "sheet": ws.title,
@@ -219,6 +222,7 @@ def main(argv=None):
         coord, rest = spec.split("=", 1)
         url, _, text = rest.partition("|")
         cell = ws[coord]
+        assert isinstance(cell, Cell)
         cell.hyperlink = url
         cell.value = text or (cell.value if cell.value is not None else url)
         cell.style = "Hyperlink"
@@ -226,15 +230,22 @@ def main(argv=None):
     for spec in args.note:
         coord, rest = spec.split("=", 1)
         text, _, author = rest.partition("|")
-        ws[coord].comment = Comment(text, author or "xlsx-skill")
+        note_cell = ws[coord]
+        assert isinstance(note_cell, Cell)
+        note_cell.comment = Comment(text, author or "xlsx-skill")
         changes.append(f"note {coord}")
     for coord in args.clear_note:
-        ws[coord].comment = None
+        clear_cell = ws[coord]
+        assert isinstance(clear_cell, Cell)
+        clear_cell.comment = None
         changes.append(f"clear_note {coord}")
 
     if args.protect is not None:
         for rng in args.unlock:
-            for row in ws[rng]:
+            block = ws[rng]
+            assert isinstance(block, tuple)
+            for row in block:
+                assert isinstance(row, tuple)
                 for cell in row:
                     cell.protection = Protection(locked=False)
         if args.protect:

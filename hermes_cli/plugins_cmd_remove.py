@@ -11,7 +11,10 @@ import logging
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -144,7 +147,8 @@ def _remove_user_plugin(plugins_dir: Path, name: str, target: Path) -> dict[str,
     owned_mcp_servers: set[str] = set()
     try:
         discover_plugins()
-        owners_fn = getattr(get_plugin_manager(), "get_portable_mcp_server_plugins", None)
+        owners_fn: Callable[[], dict[str, str]] | None = getattr(
+            get_plugin_manager(), "get_portable_mcp_server_plugins", None)
         active_owners: dict[str, str] = owners_fn() if callable(owners_fn) else {}
         owned_mcp_servers = {srv for srv, owner in active_owners.items() if owner in aliases}
         # A disabled plugin is skipped by discover_plugins(); clear its declared servers only when no other active plugin owns them.

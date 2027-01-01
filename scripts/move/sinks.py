@@ -15,6 +15,7 @@ import ast
 import itertools
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 import libcst as cst
 from libcst.helpers import get_full_name_for_node
@@ -74,8 +75,8 @@ class _Pending:
     kind: str
     depth: int
     values: list
-    binding: object = None
-    table: object = None
+    binding: Any = None
+    table: Any = None
     loop: cst.CSTNode | None = None
 
 
@@ -187,8 +188,8 @@ def _ast_fromlist_names(call: ast.Call) -> bool:
 def _fromlist_names(call: cst.Call) -> bool:
     """``_ast_fromlist_names`` for a libcst call."""
     positional = [arg.value for arg in call.args if arg.keyword is None and not arg.star]
-    value = next((arg.value for arg in call.args if arg.keyword is not None and arg.keyword.value == "fromlist"),
-                 positional[3] if len(positional) > 3 else None)
+    value: Any = next((arg.value for arg in call.args if arg.keyword is not None and arg.keyword.value == "fromlist"),
+                      positional[3] if len(positional) > 3 else None)
     return isinstance(value, (cst.List, cst.Tuple)) and bool(value.elements)
 
 
@@ -264,45 +265,46 @@ class SinkFinder(cst.CSTVisitor):
         table are proven once the whole module is read (``leave_Module``)."""
         if expr is None or depth > 4:
             return
-        expr = self._unwrap(expr)
-        if isinstance(expr, STRINGS):
-            self._mark(expr, kind, table)
-            if kind in (MODULE, TARGET, SYS_MODULES, LOGGER) and isinstance(expr, cst.FormattedString):
-                self._feed_prefix(expr, depth)
-        elif isinstance(expr, cst.Name):
-            self.fed.add(id(expr))
-            self._feed_name(expr, kind, depth)
-        elif isinstance(expr, cst.Subscript) or (isinstance(expr, cst.Call) and _callee(expr)[0] == "get"):
-            self.fed.add(id(expr))
-            owner = expr.value if isinstance(expr, cst.Subscript) else expr.func.value
+        node: cst.BaseExpression = self._unwrap(expr)
+        if isinstance(node, STRINGS):
+            self._mark(node, kind, table)
+            if kind in (MODULE, TARGET, SYS_MODULES, LOGGER) and isinstance(node, cst.FormattedString):
+                self._feed_prefix(node, depth)
+        elif isinstance(node, cst.Name):
+            self.fed.add(id(node))
+            self._feed_name(node, kind, depth)
+        elif isinstance(node, cst.Subscript) or (isinstance(node, cst.Call) and _callee(node)[0] == "get"):
+            self.fed.add(id(node))
+            owner = node.value if isinstance(node, cst.Subscript) else node.func.value
             self._feed_table(owner, [], kind, depth, method="values")
-        elif isinstance(expr, cst.BinaryOperation) and isinstance(expr.operator, cst.Add) and kind == MODULE:
-            self.feed(expr.left, MODULE, True, depth + 1)
+        elif isinstance(node, cst.BinaryOperation) and isinstance(node.operator, cst.Add) and kind == MODULE:
+            self.feed(node.left, MODULE, True, depth + 1)
 
     def _feed_prefix(self, expr: cst.FormattedString, depth: int) -> None:
         """``f"{PACKAGE}.{name}"``: the name bound to PACKAGE is a package name."""
-        first = expr.parts[0] if expr.parts else None
-        second = expr.parts[1] if len(expr.parts) > 1 else None
+        first: Any = expr.parts[0] if expr.parts else None
+        second: Any = expr.parts[1] if len(expr.parts) > 1 else None
         if isinstance(first, cst.FormattedStringExpression) and isinstance(second, cst.FormattedStringText) \
                 and second.value.startswith("."):
             self.feed(first.expression, MODULE, True, depth + 1)
 
     def _feed_name(self, name: cst.Name, kind: str, depth: int) -> None:
         for referent in self._referents(name) or ():
-            node = getattr(referent, "node", None)
+            node: Any = getattr(referent, "node", None)
             if isinstance(node, cst.Param):
-                owner = self._parent(self._parent(node))
+                owner: Any = self._parent(self._parent(node))
                 if isinstance(owner, cst.FunctionDef):
                     self.param_sinks.setdefault(id(owner), {})[node.name.value] = kind
                 continue
             if not isinstance(node, cst.Name):
                 continue
             path, current = [], node
-            parent = self._parent(current)
+            parent: Any = self._parent(current)
             while isinstance(parent, cst.Element) and isinstance(self._parent(parent), (cst.Tuple, cst.List)):
-                container = self._parent(parent)
+                container: Any = self._parent(parent)
                 path.insert(0, list(container.elements).index(parent))
                 current, parent = container, self._parent(container)
+            assign: Any
             if isinstance(parent, cst.AssignTarget) and isinstance(assign := self._parent(parent), cst.Assign) \
                     and len(assign.targets) == 1:
                 self.pending.append(_Pending(kind, depth, list(self._pick(assign.value, path)), binding=referent))
@@ -327,8 +329,8 @@ class SinkFinder(cst.CSTVisitor):
         referents = list(self._referents(name) or ())
         if len(referents) != 1 or not isinstance(getattr(referents[0], "node", None), cst.Name):
             return None, None
-        target = self._parent(referents[0].node)
-        assign = self._parent(target) if isinstance(target, cst.AssignTarget) else None
+        target: Any = self._parent(referents[0].node)
+        assign: Any = self._parent(target) if isinstance(target, cst.AssignTarget) else None
         if not isinstance(assign, cst.Assign) or len(assign.targets) != 1:
             return None, None
         return assign.value, referents[0]
@@ -420,7 +422,7 @@ class SinkFinder(cst.CSTVisitor):
         return True
 
     def _table_use_feeds(self, use: cst.CSTNode) -> bool:
-        parent = self._parent(use)
+        parent: Any = self._parent(use)
         if isinstance(parent, (cst.For, cst.CompFor)) and parent.iter is use:
             return self._loop_feeds(parent)
         if isinstance(parent, cst.Subscript):
@@ -428,7 +430,7 @@ class SinkFinder(cst.CSTVisitor):
         if isinstance(parent, cst.Attribute) and isinstance(call := self._parent(parent), cst.Call):
             if parent.attr.value == "get":
                 return id(call) in self.fed
-            loop = self._parent(call)
+            loop: Any = self._parent(call)
             return isinstance(loop, (cst.For, cst.CompFor)) and loop.iter is call and self._loop_feeds(loop)
         return False
 
@@ -436,6 +438,7 @@ class SinkFinder(cst.CSTVisitor):
         """A use that feeds a sink, or one that only goes into a log line, a print or an assert message."""
         if id(node) in self.fed:
             return True
+        parent: Any
         child, parent = node, self._parent(node)
         for _ in range(6):
             if isinstance(parent, cst.Assert):
@@ -605,7 +608,7 @@ class SinkFinder(cst.CSTVisitor):
             return False
         for referent in self._referents(base) or ():
             bound = getattr(referent, "node", None)
-            loop = self._parent(bound) if isinstance(bound, cst.Name) else None
+            loop: Any = self._parent(bound) if isinstance(bound, cst.Name) else None
             if isinstance(loop, (cst.For, cst.CompFor)) and _records(loop.iter):
                 return True
         return False
@@ -616,7 +619,7 @@ class SinkFinder(cst.CSTVisitor):
             return False
         for referent in self._referents(node) or ():
             bound = getattr(referent, "node", None)
-            loop = self._parent(bound) if isinstance(bound, cst.Name) else None
+            loop: Any = self._parent(bound) if isinstance(bound, cst.Name) else None
             if isinstance(loop, (cst.For, cst.CompFor)) and loop.target is bound and _over_modules(loop.iter):
                 return True
         return False
@@ -668,14 +671,15 @@ class SinkFinder(cst.CSTVisitor):
             self._program_or_helper(node, name, owner, positional)
 
     def _program_or_helper(self, node, name, owner, positional) -> None:
-        first = positional[0] if positional else None
+        first: Any = positional[0] if positional else None
         if name in _CODE_CALLS and owner is None:
             self.feed(first, CODE)
         elif name in _PROCESS_CALLS and first is not None and not isinstance(first, (cst.List, cst.Tuple)):
             self.feed(first, COMMAND)
         elif name == "partial" and isinstance(first, (cst.Name, cst.Attribute)):
-            self._helper_call(node.args[1:], first.value if isinstance(first, cst.Name) else first.attr.value,
-                              first.value if isinstance(first, cst.Attribute) else None)
+            target: Any = first
+            self._helper_call(node.args[1:], target.value if isinstance(target, cst.Name) else target.attr.value,
+                              target.value if isinstance(target, cst.Attribute) else None)
         else:
             self._helper_call(node.args, name, owner)
 
@@ -714,7 +718,7 @@ class SinkFinder(cst.CSTVisitor):
                 and isinstance(old := key.evaluated_value, str) and (new := self.plan.new(old)) is not None):
             return False
         for referent in self._referents(value) or ():
-            node = getattr(referent, "node", None)
+            node: Any = getattr(referent, "node", None)
             if isinstance(node, cst.ImportFrom) and node.module is not None and not node.relative \
                     and not isinstance(node.names, cst.ImportStar):
                 package = get_full_name_for_node(node.module)
@@ -752,6 +756,7 @@ class SinkFinder(cst.CSTVisitor):
             return
         parts = first.evaluated_value.split(".")
         attributes, current = [], node
+        parent: Any
         while isinstance(parent := self._parent(current), cst.Attribute) and parent.value is current:
             attributes.append(parent)
             current = parent
@@ -841,7 +846,7 @@ class SinkFinder(cst.CSTVisitor):
         if not isinstance(rows, (cst.List, cst.Tuple)):
             return
         for row in rows.elements:
-            value = row.value
+            value: Any = row.value
             if isinstance(value, cst.Call) and _callee(value)[0] == "param":
                 value = cst.Tuple([cst.Element(a.value) for a in value.args if a.keyword is None])
                 if width == 1:
@@ -865,7 +870,7 @@ class SinkFinder(cst.CSTVisitor):
                     self._hold_or_feed(arg.value, sinks[name], hold[name])
 
 
-def _elements(node: cst.BaseExpression | None, method: str | None):
+def _elements(node: cst.BaseExpression, method: str | None):
     if isinstance(node, cst.Dict):
         for element in node.elements:
             if not isinstance(element, cst.DictElement):

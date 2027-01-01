@@ -13,7 +13,7 @@ import uuid
 from collections.abc import Callable, Iterable, Iterator
 from functools import partial
 from pathlib import Path
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
 
 from pm.elf import ElfError, runpath, set_runpath
 from pm.filesystem import long_root, native, remove_tree, retry_held
@@ -161,7 +161,10 @@ class Dmgbuild(BinaryPackage):
         return super().verify(entry, target) or self._binary_reason(entry / "python/bin/python3", entry, target)
 
 
-class _BionicDebArm:
+if TYPE_CHECKING:
+    from zipfile import ZipInfo
+    class _BionicDebArmHost(BinaryPackage, DebPackage): ...  # the two packages every bionic-arm package mixes into
+class _BionicDebArm(_BionicDebArmHost if TYPE_CHECKING else object):
     """Shared bionic-arm behavior for the termux tool packages: extract as a
     .deb on the bionic target (DebPackage's hardened ar+tar), as the binary
     package otherwise, and never host-exec-probe a bionic binary (it cannot
@@ -297,7 +300,7 @@ class Python(_BionicDebArm, BinaryPackage, DebPackage):
         if not reason and target == "linux-arm64-bionic":
             # An entry staged before the RUNPATH was rewritten fails here and restages once.
             try:
-                found = runpath(self.binary(entry, target))
+                found = runpath(cast(Path, self.binary(entry, target)))
             except (OSError, ElfError) as exc:
                 return f"{self.main_bin_rel} has no readable RUNPATH: {exc}"
             return "" if found == self._BIONIC_RUNPATH else f"{self.main_bin_rel} looks for libpython in {found}"
@@ -649,7 +652,7 @@ def _archive_sdist_revisions(archive, revisions: dict[tuple[str, ...], list],
                 for name, info in entries])
 
 
-def _plan_sdist_archive_seed(archive, members: list[tuple[tuple[str, ...], object]]) -> tuple[list[tuple[tuple[str, ...], object]], list[tuple[tuple[str, ...], object]]] | None:
+def _plan_sdist_archive_seed(archive, members: list[tuple[tuple[str, ...], ZipInfo]]) -> tuple[list[tuple[tuple[str, ...], ZipInfo]], list[tuple[tuple[str, ...], ZipInfo]]] | None:
     """Plan selective ``scope="sdists"`` extraction directly from ``uv-cache.hpkg``.
 
     The rules are ``_plan_sdist_seed``'s: each ``sdists-v*`` tree is judged on its own by
@@ -660,16 +663,14 @@ def _plan_sdist_archive_seed(archive, members: list[tuple[tuple[str, ...], objec
     for parts, info in members:
         if len(parts) >= 3 and parts[0].startswith("sdists-v") and parts[1] != "editable":
             trees.setdefault(parts[0], {}).setdefault(parts[:-1], []).append((parts[-1], info))
-
     referenced_buckets: set[str] = set()
     for revisions in trees.values():
         found = _sdist_tree_buckets(_archive_sdist_revisions(archive, revisions, present_buckets))
         if found is None:
             return None
         referenced_buckets |= found
-
-    bucket_members: list[tuple[tuple[str, ...], object]] = []
-    other_members: list[tuple[tuple[str, ...], object]] = []
+    bucket_members: list[tuple[tuple[str, ...], ZipInfo]] = []
+    other_members: list[tuple[tuple[str, ...], ZipInfo]] = []
     for parts, info in members:
         top = parts[0]
         if len(parts) == 1 and top in _SEED_MARKERS:
@@ -685,8 +686,8 @@ def _plan_sdist_archive_seed(archive, members: list[tuple[tuple[str, ...], objec
     return bucket_members, other_members
 
 
-def _validated_archive_members(archive) -> list[tuple[tuple[str, ...], object]]:
-    members: list[tuple[tuple[str, ...], object]] = []
+def _validated_archive_members(archive) -> list[tuple[tuple[str, ...], ZipInfo]]:
+    members: list[tuple[tuple[str, ...], ZipInfo]] = []
     for info in archive.infolist():
         if info.is_dir():
             continue
@@ -698,7 +699,7 @@ def _validated_archive_members(archive) -> list[tuple[tuple[str, ...], object]]:
     return members
 
 
-def _extract_archive_members(archive, members: list[tuple[tuple[str, ...], object]], seeded: Path) -> None:
+def _extract_archive_members(archive, members: list[tuple[tuple[str, ...], ZipInfo]], seeded: Path) -> None:
     for parts, info in members:
         _extract_seed_member(archive, info, seeded.joinpath(*parts))
 
@@ -1459,14 +1460,13 @@ def stage_python_vcruntime(package_name: str, store: Store, staged: Path, target
     """Copy target's vcruntime140.dll from the pinned Python entry into ``staged``."""
     from pm.install import _installed_location, _lockfile
     from pm.registry import get_package
-
     python = get_package("python")
     lockfile = _lockfile()
     # The staging store's own python first: a bundle build verified it there, whatever the runtime store holds.
     location = (_installed_location(python, lockfile, target, roots=(store.root,))
                 or _installed_location(python, lockfile, target))
     fact = location[0].get("python") if location is not None else None
-    if fact is None:
+    if location is None or fact is None:  # fact is None whenever location is
         raise InstallError(
             package_name,
             f"{target} {package_name} needs vcruntime140.dll from python, which is not installed",
@@ -1547,7 +1547,7 @@ class PySpy(BinaryPackage):
     def unpack(self, archive: Path, staged: Path, target: str) -> None:
         from zipfile import ZipFile
 
-        binary = self._rel(target)
+        binary: Any = self._rel(target)
         staged.mkdir(parents=True, exist_ok=True)
         with ZipFile(archive) as wheel:
             for suffix, name in ((f".data/scripts/{binary}", binary), (".dist-info/licenses/LICENSE", "LICENSE")):
@@ -1844,7 +1844,7 @@ class LlamaCpp(BinaryPackage):
         binary_rel is one path for every target. The libgomp .deb unpacks
         in its filesystem layout (usr/lib/<triplet>/); only the library
         itself moves beside llama-server."""
-        server = self.binary(staged, target).name
+        server = cast(Path, self.binary(staged, target)).name
         if not (staged / server).is_file():
             found = sorted(staged.rglob(server))
             if not found:
@@ -1866,7 +1866,7 @@ def _github_release_digests(repo: str, tag: str) -> dict[str, str]:
         return cached
     url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
     try:
-        release = _get_json(url)
+        release: Any = _get_json(url)
     except Exception:
         return {}
     digests = {}

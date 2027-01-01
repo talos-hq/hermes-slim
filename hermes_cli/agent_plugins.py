@@ -9,7 +9,7 @@ import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Mapping, Tuple
+from typing import Any, Callable, Dict, Mapping, Tuple
 from urllib.parse import urlsplit
 
 from agent.skill_utils import yaml_load
@@ -316,6 +316,7 @@ def _discover_skills(root: Path, diagnostics: list[AgentPluginDiagnostic]) -> tu
         skill_md = child / "SKILL.md"
         if not child.is_dir() or not skill_md.exists():
             continue
+        frontmatter: dict = {}  # read only when no error was set, and then the try below has assigned it
         if not _inside(skill_md, root) or not skill_md.is_file():
             error = "SKILL.md must be a regular in-root file"
         else:
@@ -475,8 +476,9 @@ def _discover_mcp(root: Path, data_root: Path, diagnostics: list[AgentPluginDiag
     except ValueError as exc:
         diagnostics.append(AgentPluginDiagnostic("mcp", str(exc)))
         return {}
-    translators = {"stdio": lambda server: _translate_stdio(server, root, data_root, create_data),
-                   "streamable-http": _translate_remote, "sse": _reject_sse}
+    translators: dict[str | None, Callable[[Any], dict[str, Any] | None]] = {
+        "stdio": lambda server: _translate_stdio(server, root, data_root, create_data),
+        "streamable-http": _translate_remote, "sse": _reject_sse}
     translated: dict[str, dict[str, Any]] = {}
     for name, server in servers.items():
         try:

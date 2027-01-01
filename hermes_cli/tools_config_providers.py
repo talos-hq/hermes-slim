@@ -56,6 +56,7 @@ def _plugin_provider_rows(
 
     rows: list[dict] = []
     for provider in providers:
+        name = None  # assigned by whichever branch below runs; pyright cannot see that they cover both
         if require_name:
             name = getattr(provider, "name", None)
             if not name or (skip_builtin and name.lower().strip() in builtin):
@@ -122,7 +123,7 @@ def web_provider_capabilities(backend: str) -> list:
 
 
 # TOOL_CATEGORIES[<key>]["name"] -> builder of plugin-registered picker rows.
-_PLUGIN_ROW_BUILDERS = {
+_PLUGIN_ROW_BUILDERS: dict[str | None, Callable[..., list]] = {
     "Image Generation": _plugin_image_gen_providers,
     "Video Generation": _plugin_video_gen_providers,
     "Web Search & Extract": _plugin_web_search_providers,
@@ -262,7 +263,7 @@ def _toolset_needs_configuration_prompt(ts_key: str, config: dict, *, force_fres
 
 def _any_plugin_provider_available(registry_module: str) -> bool:
     """True when any provider in the plugin registry reports ``is_available()``."""
-    registry = _plugin_registry(registry_module)
+    registry: Any = _plugin_registry(registry_module)
     try:
         for provider in registry.list_providers():
             try:
@@ -343,8 +344,10 @@ def _web_tier_matches(provider: dict, config: dict) -> bool:
     row_tier = provider.get("web_tier")
     if not row_tier:
         return True
-    web_cfg = config.get("web") if isinstance(config.get("web"), dict) else {}
-    tiers = web_cfg.get("provider_tier") if isinstance(web_cfg.get("provider_tier"), dict) else {}
+    web_value = config.get("web")
+    web_cfg = web_value if isinstance(web_value, dict) else {}
+    tier_value = web_cfg.get("provider_tier")
+    tiers = tier_value if isinstance(tier_value, dict) else {}
     configured = str(tiers.get(provider["web_backend"], "") or "").lower().strip()
     if configured in ("free", "paid"):
         return configured == row_tier
@@ -523,7 +526,8 @@ def _managed_image_catalog(config: dict):
     acct = get_nous_subscription_features(config).account_info
     pool_only = bool(acct and acct.logged_in and acct.paid_service_access is not True)
     return managed_image_catalog(
-        include_krea=not pool_only or acct.tool_gateway_entitled_for("krea"), include_portal=not pool_only)
+        include_krea=not pool_only or (acct is not None and acct.tool_gateway_entitled_for("krea")),
+        include_portal=not pool_only)
 
 
 # Per-backend model catalog (config_key = top-level config.yaml section, catalog_fn(config) -> ({model_id:
@@ -537,7 +541,7 @@ IMAGEGEN_BACKENDS: dict[str, dict[str, Any]] = {
 def _plugin_model_catalog(registry_module: str, plugin_name: str):
     """``(catalog_dict, default_model_id)`` for a plugin provider; ``catalog_dict`` is shaped like the legacy
     ``FAL_MODELS`` table so the picker path is shared. ``({}, None)`` if unregistered or no models."""
-    registry = _plugin_registry(registry_module)
+    registry: Any = _plugin_registry(registry_module)
     try:  # a missing registry / unknown provider surfaces as AttributeError here — same ({}, None) outcome
         provider = registry.get_provider(plugin_name)
         models = provider.list_models() or []

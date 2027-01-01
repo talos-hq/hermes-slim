@@ -58,8 +58,9 @@ def _managed_search_fallback(provider, original_error: str, query: str, limit: i
         return None
     logger.warning("web_search managed Perplexity failed (%s); serving this call from managed Firecrawl", (original_error or "")[:200])
     try:
-        from agent.web_search_registry import get_provider  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
-        resp: dict[str, Any] = get_provider("firecrawl").search(query, limit)
+        from agent.web_search_registry import get_provider
+        firecrawl: Any = get_provider("firecrawl")  # None when firecrawl is not registered; the except logs it
+        resp: dict[str, Any] = firecrawl.search(query, limit)
     except Exception as exc:
         resp = {"success": False, "error": str(exc)}
     if not resp.get("success"):

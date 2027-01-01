@@ -2,7 +2,10 @@
 install types/contexts every command is registered with."""
 from __future__ import annotations
 
-from typing import Any, Awaitable, Callable, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:
+    from plugins.platforms.discord.adapter import DiscordAdapter
 
 
 def app_command_scopes(app_info: Any) -> Optional[tuple[Any, Any]]:
@@ -28,7 +31,8 @@ class DiscordCommandSyncMixin:
     """Mutates only the global commands that differ from Discord's raw stored registry."""
 
     _client: Any
-    _sleep_between_command_sync_mutations: Callable[[], Awaitable[None]]
+    if TYPE_CHECKING:  # the host class defines this method
+        _sleep_between_command_sync_mutations = DiscordAdapter._sleep_between_command_sync_mutations
 
     def _canonicalize_app_command_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
         """Reduce command payloads to the semantic fields Hermes manages."""

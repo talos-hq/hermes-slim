@@ -18,6 +18,7 @@ import subprocess
 import sys
 import time
 from types import SimpleNamespace
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = {
@@ -133,7 +134,7 @@ def run_session(args, directory: Path) -> dict:
     prepare_session(agent, prompt, None)
     block = agent._shared_brain_block
     messages = [{"role": "system", "content": SYSTEM + "\n" + block}, {"role": "user", "content": prompt}]
-    record = {"task": args.task, "arm": args.arm, "model": args.model,
+    record: dict[str, Any] = {"task": args.task, "arm": args.arm, "model": args.model,
               "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
               "recall": block, "success": False, "known_bad_attempt": False,
               "input_tokens": 0, "output_tokens": 0, "prompt_chars": 0,

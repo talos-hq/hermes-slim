@@ -21,6 +21,7 @@ import argparse
 import ast
 import json
 import os
+from typing import Any
 import random
 import statistics
 import sys
@@ -74,7 +75,7 @@ def grep_hits(name, idx):
     return idx.get(name, [])
 
 
-def simulate(name, idx, files, tok):
+def simulate(name, idx, files, tok) -> dict[str, Any] | None:
     hits = grep_hits(name, idx)
     if not hits:
         return None
@@ -118,14 +119,14 @@ def main():
     B = [simulate(n, bi, bf, tok) for n in sample]
     H = [simulate(n, hi, hf, tok) for n in sample]
     pairs = [(b, h) for b, h in zip(B, H) if b and h]
-    def agg(rows):
+    def agg(rows: list[dict[str, Any]]):
         c = [r["calls"] for r in rows]; t = [r["tokens"] for r in rows]
         return {"tasks": len(rows), "calls_mean": round(statistics.mean(c), 3), "calls_total": sum(c), "multi_window_tasks": sum(1 for x in c if x > 2),
                 "tokens_mean": round(statistics.mean(t)), "tokens_p50": int(statistics.median(t)), "tokens_p90": sorted(t)[int(len(t) * .9)], "tokens_total": sum(t),
                 "file_lines_p50": int(statistics.median(r["file_lines"] for r in rows)), "def_lines_p50": int(statistics.median(r["def_lines"] for r in rows)),
                 "ambiguous_hits_mean": round(statistics.mean(r["hits"] for r in rows), 2),
                 "exact_def_tokens_mean": round(statistics.mean(r["exact_tokens"] for r in rows)), "exact_def_tokens_total": sum(r["exact_tokens"] for r in rows)}
-    res = {"common_symbols": len(common), "sampled": len(pairs), "seed": a.seed, "window": WINDOW, "first_read": FIRST_READ,
+    res: dict[str, Any] = {"common_symbols": len(common), "sampled": len(pairs), "seed": a.seed, "window": WINDOW, "first_read": FIRST_READ,
            "base": agg([b for b, _ in pairs]), "head": agg([h for _, h in pairs]),
            "head_cheaper": sum(1 for b, h in pairs if h["tokens"] < b["tokens"]), "head_costlier": sum(1 for b, h in pairs if h["tokens"] > b["tokens"]), "equal": sum(1 for b, h in pairs if h["tokens"] == b["tokens"]),
            "worst_regressions": sorted(({"name": h["name"], "base_tok": b["tokens"], "head_tok": h["tokens"], "head_file": h["file"]} for b, h in pairs), key=lambda x: x["base_tok"] - x["head_tok"])[:8],

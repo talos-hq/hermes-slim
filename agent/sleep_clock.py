@@ -11,6 +11,7 @@ from __future__ import annotations
 import sys
 import time
 from collections.abc import Callable
+from typing import Any
 
 _SLEEP_THRESHOLD_S = 5.0
 
@@ -20,7 +21,8 @@ def _windows_unbiased_clock() -> Callable[[], float] | None:
     try:
         import ctypes
 
-        query = ctypes.windll.kernel32.QueryUnbiasedInterruptTime
+        win_ctypes: Any = ctypes
+        query = win_ctypes.windll.kernel32.QueryUnbiasedInterruptTime
     except (AttributeError, OSError):
         return None
 

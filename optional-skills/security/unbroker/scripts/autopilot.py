@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import os
+from collections.abc import Mapping
 from pathlib import Path
 
 import brokers as brokers_mod
@@ -342,7 +343,7 @@ def _registry_one_shots(dossier: dict, registry_recs: list, residency: str,
 
 
 def next_actions(dossier: dict, brokers_list: list[dict], cfg: dict,
-                 ledger: dict | None = None, env: dict | None = None) -> dict:
+                 ledger: dict | None = None, env: Mapping[str, str] | None = None) -> dict:
     env = os.environ if env is None else env
     ledger = ledger or {}
     subject_id = dossier.get("subject_id", "")

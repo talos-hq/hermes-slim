@@ -11,6 +11,7 @@ dispatcher (a name in the user's config.yaml is more specific than a plugin).
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
 
 from agent.provider_registry import ProviderRegistry, lower_key
 from agent.tts_provider import TTSProvider
@@ -34,3 +35,8 @@ _registry: ProviderRegistry[TTSProvider] = ProviderRegistry(
     builtin_names=_BUILTIN_NAMES, on_builtin_collision=_warn_builtin_collision,
 )
 _registry.export(globals())
+if TYPE_CHECKING:  # export() above binds these at runtime
+    _providers, _scoped_providers, _lock = _registry._providers, _registry._scoped_providers, _registry._lock
+    register_provider, list_providers, get_provider = _registry.register, _registry.list_providers, _registry.get_provider
+    snapshot_registration, restore_registration = _registry.snapshot_registration, _registry.restore_registration
+    registry_generation, _reset_for_tests = _registry.registry_generation, _registry.reset_for_tests

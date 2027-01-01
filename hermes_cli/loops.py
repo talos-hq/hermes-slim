@@ -396,7 +396,8 @@ class LoopManager:
         stored row is still the one this manager read, so a stop, a replace or another driver's write since
         wins and this manager reloads instead of restoring the old loop. True when it wrote."""
         db = _get_session_db()
-        new = self._state.to_json()
+        state_view: Any = self._state
+        new = state_view.to_json()
         if db is None or self._raw is None:
             return False
         if _db_op("replace_meta", lambda: db.state_meta.replace(_meta_key(self.session_id), self._raw, new), False):

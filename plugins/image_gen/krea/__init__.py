@@ -410,6 +410,7 @@ def _submit_job(
     fail: ErrorFn,
 ) -> tuple[Optional[str], Optional[dict[str, Any]]]:
     """POST the generation request to the model's submit path; ``(job_id, None)`` or ``(None, error)``."""
+    submit_body: Any
     submit_body, failure = post_json(
         f"{base_url}{model_path}",
         headers=_headers(auth_token, managed=managed, json_body=True),
@@ -564,6 +565,7 @@ class KreaImageGenProvider(StaticImageGenProvider):
         # Managed gateway owns the shared Krea credential and meters per generation (token =
         # Nous access token); otherwise direct Krea with a BYO ``KREA_API_KEY``.
         managed = _resolve_managed_krea_gateway()
+        auth_token: Any
         if managed is not None:
             base_url = managed.gateway_origin.rstrip("/")
             auth_token = managed.nous_user_token
@@ -590,6 +592,7 @@ class KreaImageGenProvider(StaticImageGenProvider):
             return err
 
         # 1. Submit job.
+        job_id: Any
         job_id, err = _submit_job(
             base_url, auth_token, meta["path"], payload, managed is not None, model_id, fail)
         if err is not None:
@@ -610,6 +613,7 @@ class KreaImageGenProvider(StaticImageGenProvider):
             return fail("Krea returned non-dict job body", "invalid_response")
 
         # 3. Terminal — extract result.
+        result_image_url: Any
         result_image_url, err = _terminal_result_url(job, job_id, fail)
         if err is not None:
             return err

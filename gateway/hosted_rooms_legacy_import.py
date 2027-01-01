@@ -15,6 +15,7 @@ from contextlib import closing
 from pathlib import Path
 
 from gateway.hosted_rooms_common import clock, table_columns, table_exists
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +97,7 @@ def _copy_rows(target: sqlite3.Connection, source: Path, *, only: frozenset[str]
                 continue
             columns = [column for column, _ in pairs]
             rows = legacy.execute(f"SELECT {', '.join(expr for _, expr in pairs)} FROM {name}")
+            room_index: Any = None  # hosted_rooms always has the column
             if "room_id" in columns:
                 room_index = columns.index("room_id")
                 rows = (row for row in rows if str(row[room_index]) not in existing

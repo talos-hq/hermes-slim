@@ -357,8 +357,9 @@ def set_notes(slide, text, append=False):
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Edit a .pptx: replace text, update chart data, swap "
                     "images, duplicate/remove/reorder slides, backgrounds, "

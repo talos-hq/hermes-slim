@@ -99,8 +99,9 @@ class AppResolver:
 
     def locate(self, ctx: LookupContext | None = None) -> Resolution:
         d = self.definition
-        found = [hit for loc in d.locations for hit in _locator(loc.kind)(d, loc, ctx)]
-        kind: Kind = next((k for c, k in found if c.present), "missing")
+        found: list[_Hit] = [hit for loc in d.locations for hit in _locator(loc.kind)(d, loc, ctx)]
+        first_present: Kind | None = next((k for c, k in found if c.present), None)
+        kind: Kind = first_present if first_present is not None else "missing"  # every Kind is a non-empty string
         return Resolution(kind, tuple(c for c, _ in found))
 
     # ---- inspect: bounded file reads and in-process OS APIs -----------------------------
@@ -283,10 +284,11 @@ def _uninstall_values(entry: Any) -> dict[str, str]:
     """The uninstall entry's values that exist; any of them may be missing."""
     import winreg
 
+    win_winreg: Any = winreg
     values: dict[str, str] = {}
     for value_name in ("DisplayName", "DisplayVersion", "InstallLocation"):
         try:
-            values[value_name] = str(winreg.QueryValueEx(entry, value_name)[0])
+            values[value_name] = str(win_winreg.QueryValueEx(entry, value_name)[0])
         except OSError:
             continue
     return values
@@ -296,8 +298,9 @@ def _uninstall_entry(key: Any, index: int) -> dict[str, str]:
     """One child entry's values; an entry can vanish between EnumKey and OpenKey, which reads as no values."""
     import winreg
 
+    win_winreg: Any = winreg
     try:
-        with winreg.OpenKey(key, winreg.EnumKey(key, index)) as entry:
+        with win_winreg.OpenKey(key, win_winreg.EnumKey(key, index)) as entry:
             return _uninstall_values(entry)
     except OSError:
         return {}
@@ -307,15 +310,16 @@ def _uninstall_entries(display_name_prefix: str) -> Iterator[dict[str, str]]:
     """Each uninstall entry whose `DisplayName` starts with the prefix, machine-wide before per-user."""
     import winreg
 
+    win_winreg: Any = winreg
     roots = (
-        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
-        (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (win_winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (win_winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"),
+        (win_winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"),
     )
     for hive, root in roots:
         try:
-            with winreg.OpenKey(hive, root) as key:
-                count = winreg.QueryInfoKey(key)[0]
+            with win_winreg.OpenKey(hive, root) as key:
+                count = win_winreg.QueryInfoKey(key)[0]
                 for i in range(count):
                     values = _uninstall_entry(key, i)
                     if values.get("DisplayName", "").startswith(display_name_prefix):

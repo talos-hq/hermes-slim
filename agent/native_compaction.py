@@ -289,7 +289,7 @@ def prune_pre_checkpoint_items(
 
     pre = items[:first_cp]
     has_sources = isinstance(item_sources, list) and len(item_sources) == len(items)
-    pre_sources: list[Any] = item_sources[:first_cp] if has_sources else [None] * len(pre)
+    pre_sources: list[Any] = item_sources[:first_cp] if has_sources and item_sources is not None else [None] * len(pre)
 
     retained_reversed: list[dict[str, Any]] = []
     user_remaining = max(0, int(retained_user_token_budget))
@@ -344,10 +344,11 @@ def prune_pre_checkpoint_items(
                 retained_reversed.append(item)
                 user_remaining -= cost
             else:
+                head = None
                 if isinstance(content, str):
                     head = _head_within_budget(content, user_remaining)
                     keep = bool(head.strip())
-                elif parts_cost is not None:
+                elif parts_cost is not None and isinstance(content, list):
                     head = _truncate_input_text_parts(content, user_remaining)
                     keep = any(part["text"].strip() for part in head)
                 else:

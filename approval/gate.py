@@ -17,7 +17,7 @@ import importlib
 import logging
 import os
 import threading
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from utils import env_var_enabled, is_truthy_value
 from agent.i18n import t
@@ -123,7 +123,7 @@ def _denial_breaker_addendum(session_key: str) -> str:
 # Optional free-text reason supplied with an explicit deny (``/deny <reason>``) so the agent can adapt
 # instead of only hearing "denied". Ported from qwibitai/nanoclaw#2832.
 _gateway_queues: dict[str, list] = {}        # session_key → [_ApprovalEntry, …]
-_gateway_notify_cbs: dict[str, object] = {}  # session_key → callable(approval_data)
+_gateway_notify_cbs: dict[str, Callable[..., Any]] = {}  # session_key → callable(approval_data)
 
 
 def register_gateway_notify(session_key: str, cb) -> None:
@@ -384,7 +384,7 @@ def clear_session(session_key: str) -> None:
             pass
 
 
-def is_session_yolo_enabled(session_key: str) -> bool:
+def is_session_yolo_enabled(session_key: str | None) -> bool:
     """Return True when YOLO bypass is enabled for a specific session."""
     if not session_key:
         return False

@@ -124,6 +124,7 @@ class ActiveSessionRefusal(str):
     """Refusal message (a ``str``, so callers are untouched) with a machine-readable ``reason``."""
 
     reason: str
+    ledger_status: str | None
 
     def __new__(cls, message: str, reason: str) -> ActiveSessionRefusal:
         obj = super().__new__(cls, message)
@@ -293,7 +294,7 @@ def _read_entries(path: Path, *, strict: bool = False) -> list[dict[str, Any]]:
         raise invalid("contains invalid entries")
     seen_leases: set[str] = set()
     for entry in valid:
-        lease_id = entry.get("lease_id")
+        lease_id: Any = entry.get("lease_id")  # JSON read back: the validators below prove it is a str
         # (problem-if-True predicate, message fragment) — checked lazily, in
         # this order, so an unhashable lease id is reported before the dup check.
         for bad, what in (

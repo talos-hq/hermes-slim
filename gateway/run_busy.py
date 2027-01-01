@@ -29,6 +29,16 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_inbound_hooks import GatewayInboundHooksMixin
+    from gateway.run_inbound_transcription import GatewayInboundTranscriptionMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.slash_commands import GatewaySlashCommandsMixin
+    from gateway.slash_commands_goals import GatewayGoalCommandsMixin
+    from gateway.slash_commands_session import GatewaySessionCommandsMixin
 
 
 def approval_input_words(input_key: str) -> tuple[str, ...]:
@@ -104,6 +114,51 @@ def _same_chat_key_slots(
 
 class GatewayBusySessionMixin:
     """Busy-session queueing, slot claims, slash dispatch tables, destructive-slash confirmation."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _BUSY_QUEUE_MAX_PENDING = GatewayRunner._BUSY_QUEUE_MAX_PENDING
+        _BusySteerOutcome = GatewayRunner._BusySteerOutcome
+        _BUSY_REJECT_TEXT: dict[str, str]
+        _admit_bot_chain = GatewayAuthorizationMixin._admit_bot_chain
+        _admit_bot_message_for_source = GatewayRunner._admit_bot_message_for_source
+        _async_profile_scope_for_source = GatewayTurnMixin._async_profile_scope_for_source
+        _busy_input_mode: str
+        _busy_interrupt_text = GatewayInboundTranscriptionMixin._busy_interrupt_text
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _draining: bool
+        _effective_busy_input_mode = GatewayConfigLoadersMixin._effective_busy_input_mode
+        _effective_busy_text_mode = GatewayConfigLoadersMixin._effective_busy_text_mode
+        _handle_approve_command = GatewaySlashCommandsMixin._handle_approve_command
+        _handle_deny_command = GatewaySlashCommandsMixin._handle_deny_command
+        _handle_goal_command = GatewayGoalCommandsMixin._handle_goal_command
+        _handle_loop_command = GatewayGoalCommandsMixin._handle_loop_command
+        _handle_reset_command = GatewaySessionCommandsMixin._handle_reset_command
+        _hm_authority_admission = GatewayInboundMixin._hm_authority_admission
+        _hm_busy_plugin_command = GatewayInboundHooksMixin._hm_busy_plugin_command
+        _hm_quick_command = GatewayInboundHooksMixin._hm_quick_command
+        _hm_skill_slash_rewrite = GatewayInboundMixin._hm_skill_slash_rewrite
+        _interrupt_and_clear_session = GatewayAgentCacheMixin._interrupt_and_clear_session
+        _is_session_running = GatewayRunner._is_session_running
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _mute_drops = GatewaySlashCommandsMixin._mute_drops
+        _peek_session_state = GatewayRunner._peek_session_state
+        _pending_event_audio_paths = GatewayInboundTranscriptionMixin._pending_event_audio_paths
+        _pinned_channel_inputs = GatewayAgentCacheMixin._pinned_channel_inputs
+        _profile_scope_for_source = GatewayTurnMixin._profile_scope_for_source
+        _release_clarify_owning_turn = GatewayInboundMixin._release_clarify_owning_turn
+        _reply_anchor_for_event = staticmethod(GatewayRunner._reply_anchor_for_event)  # as run.py binds it
+        _restart_requested: bool
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _running_agent_count = GatewayRunner._running_agent_count
+        _running_agents = GatewayRunner._running_agents
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _session_state = GatewayRunner._session_state
+        _snapshot_running_agents = GatewayRunner._snapshot_running_agents
+        _status_action_gerund = GatewayRunner._status_action_gerund
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        _transcribe_and_echo_pending_voice = GatewayInboundTranscriptionMixin._transcribe_and_echo_pending_voice
+        _typed_command_prefix_for = GatewaySlashCommandsMixin._typed_command_prefix_for
+        config = GatewayRunner.config
 
     def _queue_during_drain_enabled(self, busy_input_mode: Optional[str] = None) -> bool:
         # "queue"/"steer" mean messages survive a restart (queued for the new process); "interrupt" drops.
@@ -223,7 +278,7 @@ class GatewayBusySessionMixin:
     ) -> tuple[Optional[MessageEvent], Optional[str]]:
         """Fold a leftover /steer (arrived after the last tool batch) into the post-turn drain:
         the next user turn when nothing else is pending, otherwise ahead of / behind it in the FIFO."""
-        leftover_steer = (result.get("pending_steer") or "").strip() if result else None
+        leftover_steer: Optional[str] = (result.get("pending_steer") or "").strip() if result else None
         if leftover_steer:
             if not pending and not pending_event:
                 pending = leftover_steer
@@ -267,8 +322,9 @@ class GatewayBusySessionMixin:
         event, or, with none (a late /steer, interrupt text), a carry-over event for its text
         (``_carry_over_event``): the turn's actor, and no producer, since it is the person's input."""
         from gateway.session_context import scoped_turn_actor
-        event = pending_event if pending_event is not None else self._carry_over_event(session_key, source, pending)
-        return scoped_turn_actor(event, self._session_state(session_key).turn)
+        key: Any = session_key  # None reaches the same two calls as before; only the checker's view differs
+        event = pending_event if pending_event is not None else self._carry_over_event(key, source, pending)
+        return scoped_turn_actor(event, self._session_state(key).turn)
 
     def _queue_depth(self, session_key: str, *, adapter: Any = None) -> int:
         """Total pending /queue items for a session — slot + overflow."""
@@ -335,10 +391,12 @@ class GatewayBusySessionMixin:
         if overflow:
             kept = [e for e in overflow if not self._is_goal_continuation_event(e)]
             removed += len(overflow) - len(kept)
-            self._peek_session_state(session_key).conversation.queued_events = kept
+            state = self._peek_session_state(session_key)
+            assert state is not None  # overflow exists only for a session that has state (same call chain)
+            state.conversation.queued_events = kept
         return removed
 
-    def _goal_still_active_for_session(self, session_id: str) -> bool:
+    def _goal_still_active_for_session(self, session_id: Optional[str]) -> bool:
         """Best-effort fresh DB check before running a queued continuation."""
         if not session_id:
             return False
@@ -544,7 +602,7 @@ class GatewayBusySessionMixin:
         }
         if (
             same_security_context
-            and not existing.reply_context_conflicts(event)  # one merged event keeps one reply
+            and existing is not None and not existing.reply_context_conflicts(event)  # one merged event keeps one reply
             and MessageType.PHOTO in merge_types
             and merge_types <= {MessageType.TEXT, MessageType.PHOTO}
         ):
@@ -610,7 +668,7 @@ class GatewayBusySessionMixin:
             redact_pii = bool((_load_gateway_config().get("privacy") or {}).get("redact_pii", False))
         if _should_redact_pii(source.platform, redact_pii):
             # Only the model-facing copy changes; event/source remain valid routing state.
-            hashers = {
+            hashers: dict[str, Any] = {
                 "user_id": _hash_sender_id, "user_id_alt": _hash_sender_id,
                 "chat_id": _hash_chat_id, "chat_id_alt": _hash_chat_id,
                 "parent_chat_id": _hash_chat_id,
@@ -1173,11 +1231,13 @@ class GatewayBusySessionMixin:
             if runtime_flag_args(event.get_command_args() or "") is not None:  # /model --runtime: its own reject text
                 target = self._BUSY_REJECT_TEXT["codex-runtime"]
         if kind == "special":
+            assert target is not None  # a special variant always names its method
             return await getattr(self, target)(event, quick_key, source)
         if kind == "plain":
             await _busy_accepted()
             async with self._async_profile_scope_for_source(source):
-                return await target(event)
+                plain_target: Any = target  # a plain command's handler is a bound callable
+                return await plain_target(event)
         return t(target) if target else t("gateway.busy.slash_rejected", command=cmd_def.name)
 
     def _busy_slash_route(self, cmd_def):
@@ -1435,7 +1495,7 @@ class GatewayBusySessionMixin:
         epoch_key = self._session_key_for_source(source)
         epoch = self._route_stop_epoch(epoch_key)
 
-        def rewrite():  # disk-bound skill scan and load, off the loop (#111091)
+        def rewrite() -> tuple[bool, Optional[str]]:  # disk-bound skill scan and load, off the loop (#111091)
             from agent.skill_bundles import resolve_bundle_command_key
             from agent.skill_commands import resolve_skill_command_key
             if resolve_bundle_command_key(command) is None and resolve_skill_command_key(command) is None:

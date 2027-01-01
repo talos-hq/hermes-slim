@@ -369,7 +369,7 @@ def _stored_clock(store: Any) -> Optional[Callable[[str], Any]]:
     """The store's clock read as a ``{"clock", "last_assistant_at", "generation"}`` mapping, or None."""
     reader: Any = getattr(store, "prompt_cache_clock", None)
     if callable(reader):
-        clock_reader = reader
+        clock_reader: Callable[[str], Any] = reader
         def read(session_id: str) -> dict[str, Any]:
             record = clock_reader(session_id)
             if record is None:
@@ -485,8 +485,8 @@ def _learn_silent_miss(agent: Any, usage: Any, *, model: str, provider: str, bas
             or previous.destination != _route_key(provider, base_url, model)
             or _agent_invalid_reason(agent, previous, _agent_generation(agent))):
         return
-    attempt = attempt or getattr(agent, "_prompt_cache_attempt", None) or {}
-    _learn(previous, provider, base_url, model, attempt, 0, 0, float(attempt.get("sent_at") or time.time()),
+    facts: dict[str, Any] = attempt or getattr(agent, "_prompt_cache_attempt", None) or {}
+    _learn(previous, provider, base_url, model, facts, 0, 0, float(facts.get("sent_at") or time.time()),
            upstream=upstream, session_id=str(getattr(agent, "session_id", "") or ""))
 
 
@@ -513,12 +513,12 @@ def record_cache_response(agent: Any, usage: Any, *, model: str, provider: str, 
     session_id, generation, mark, route = witness or (
         str(getattr(agent, "session_id", "") or ""), _agent_generation(agent), None, _display_route(agent))
     previous = _valid_previous(agent, generation)
-    attempt = moa_attempt or attempt or getattr(agent, "_prompt_cache_attempt", None) or {}
+    facts: dict[str, Any] = moa_attempt or attempt or getattr(agent, "_prompt_cache_attempt", None) or {}
     ctx = _Ctx(
         route_class=classify_route(provider=provider, base_url=base_url, api_mode=api_mode or "", model=model or "",
-                                   has_markers=attempt.get("marker_ttl") is not None,
-                                   retention=attempt.get("retention")),
-        requested_ttl=attempt.get("marker_ttl") or attempt.get("openai_ttl"), retention=attempt.get("retention"),
+                                   has_markers=facts.get("marker_ttl") is not None,
+                                   retention=facts.get("retention")),
+        requested_ttl=facts.get("marker_ttl") or facts.get("openai_ttl"), retention=facts.get("retention"),
         write_tiers=dict(getattr(usage, "cache_write_by_ttl", ()) or ()), write_tokens=write,
         ceiling=route_ttl_ceiling(provider, base_url),
     )
@@ -526,8 +526,8 @@ def record_cache_response(agent: Any, usage: Any, *, model: str, provider: str, 
     destination = _route_key(provider, base_url, model)
     if previous is not None and (previous.destination != destination or previous.route_class != ctx.route_class):
         previous = None
-    at = float(attempt.get("sent_at") or time.time())
-    _learn(previous, provider, base_url, model, attempt, read, write, at, upstream=upstream, session_id=session_id)
+    at = float(facts.get("sent_at") or time.time())
+    _learn(previous, provider, base_url, model, facts, read, write, at, upstream=upstream, session_id=session_id)
     coverage, carried = _fold_coverage(previous, verdict, ctx.route_class, at, read, write)
     guaranteed = _ends(coverage)[0]
     estimated = _estimated_end(coverage, base_url=base_url, retention=ctx.retention, at=at, previous=previous,
@@ -619,8 +619,10 @@ def event_from_json(raw: Any) -> Optional[CacheEvent]:
         if not isinstance(data, dict):
             return None
         # Saved by an earlier build: its per-vendor classes are the API spec they were sent on.
-        data["route_class"] = _LEGACY_CLASSES.get(data.get("route_class"), data.get("route_class"))
-        return CacheEvent(**{**data, "route": tuple(data["route"]), "destination": tuple(data["destination"])})
+        legacy_class = data.get("route_class")
+        data["route_class"] = None if legacy_class is None else _LEGACY_CLASSES.get(legacy_class, legacy_class)
+        fields: dict[str, Any] = {**data, "route": tuple(data["route"]), "destination": tuple(data["destination"])}
+        return CacheEvent(**fields)
     except (TypeError, ValueError, KeyError):  # a column written by a different build: no clock
         return None
 
@@ -816,8 +818,10 @@ def _cache_line(window: dict[str, Any], estimated: Any, now: Optional[float]) ->
         guaranteed = float(window["guaranteed_until"])
         return t("gateway.context.cache_warm", until=_clock(guaranteed), remaining=_duration(guaranteed - now), **facts)
     if not cache_certainly_cold(window, now=now):  # estimated is set: a warm window returned above
+        assert estimated is not None
         return t("gateway.context.cache_maybe_warm", until=_clock(estimated), remaining=_duration(float(estimated) - now),
                  **facts)
+    assert estimated is not None  # only a window with an estimated end can be certainly cold
     return t("gateway.context.cache_expired", ago=_duration(now - float(estimated)), **facts)
 
 

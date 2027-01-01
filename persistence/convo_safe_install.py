@@ -152,7 +152,8 @@ def install_convo_safe_wheel(
     has_one_way = bool(probe.get("has_one_way"))
     has_keybox = bool(probe.get("has_keybox_replay"))
     ok = installed and has_one_way and has_keybox
-    error = probe.get("error") if isinstance(probe.get("error"), str) else None
+    error = probe.get("error")
+    error = error if isinstance(error, str) else None
     if not ok and error is None:
         missing = []
         if not installed:
@@ -162,6 +163,7 @@ def install_convo_safe_wheel(
         if not has_keybox:
             missing.append("convo_safe.replay.open_bound_replay")
         error = "installed wheel is missing required APIs: " + ", ".join(missing)
+    version = probe.get("version")
     return ConvoSafeInstallResult(
         ok=ok,
         python=exe,
@@ -169,6 +171,6 @@ def install_convo_safe_wheel(
         installed=installed,
         has_one_way=has_one_way,
         has_keybox_replay=has_keybox,
-        version=probe.get("version") if isinstance(probe.get("version"), str) else None,
+        version=version if isinstance(version, str) else None,
         error=error,
     )

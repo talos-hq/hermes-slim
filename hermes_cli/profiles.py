@@ -886,8 +886,8 @@ def read_profile_meta(profile_dir: Path) -> dict:
     corrupt file on one profile must not break ``hermes profile list``."""
     def _read() -> dict:
         data = _load_yaml_dict(profile_dir / "profile.yaml") or {}
-        ui_meta = data.get("ui_meta") if isinstance(data.get("ui_meta"), dict) else {}
-        bots = ui_meta.get("hermes-bots") if isinstance(ui_meta.get("hermes-bots"), dict) else {}
+        ui_meta = m if isinstance(m := data.get("ui_meta"), dict) else {}
+        bots = b if isinstance(b := ui_meta.get("hermes-bots"), dict) else {}
         return {
             "description": str(data.get("description") or "").strip(),
             "description_auto": bool(data.get("description_auto", False)),
@@ -1022,8 +1022,7 @@ def list_profiles(*, lazy_skill_count: bool = False) -> list[ProfileInfo]:
 _STANDALONE_MEMO: dict[str, tuple[Optional[tuple], Optional[bool]]] = {}
 _STANDALONE_WARNED = False
 
-_STANDALONE_DEFAULT_WARNING = (
-    "gateway.standalone is ignored on the default profile: it is the host gateway")
+_STANDALONE_DEFAULT_WARNING = ("gateway.standalone is ignored on the default profile: it is the host gateway")
 
 
 def profile_is_standalone(home: Path) -> bool:
@@ -1211,11 +1210,12 @@ def _copytree_keep_junctions(src: Path, dst: Path, ignore, dirs_exist_ok: bool =
     shutil.copytree(src, dst, symlinks=True, dirs_exist_ok=dirs_exist_ok, ignore=_ignore)
     if junctions:
         import _winapi  # Windows-only stdlib module; only reachable once a junction was seen
-    for link, target in junctions.items():
-        try:
-            _winapi.CreateJunction(target, os.path.join(dst, os.path.relpath(link, src)))
-        except OSError as exc:
-            logger.warning("clone: skipped junction %s -> %s (%s)", link, target, exc)
+        winapi: Any = _winapi
+        for link, target in junctions.items():
+            try:
+                winapi.CreateJunction(target, os.path.join(dst, os.path.relpath(link, src)))
+            except OSError as exc:
+                logger.warning("clone: skipped junction %s -> %s (%s)", link, target, exc)
 
 
 def _clone_all_into(source_dir: Path, profile_dir: Path, canon: str) -> Optional[dict]:

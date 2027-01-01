@@ -518,7 +518,7 @@ def _ledgered_lineages(foreign: list[dict[str, Any]]) -> dict[str, str]:
     groups: dict[str, set[str]] = {sid: {sid} for sid in by_id}
     for row in foreign:
         parent = row.get("parent_session_id")
-        if parent in by_id and groups[parent] is not groups[row["id"]]:
+        if parent is not None and parent in by_id and groups[parent] is not groups[row["id"]]:
             merged = groups[parent] | groups[row["id"]]
             for sid in merged:
                 groups[sid] = merged

@@ -39,8 +39,21 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from utils import base_url_hostname
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from gateway.hooks import ProfileHookRegistries
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_inbound_transcription import GatewayInboundTranscriptionMixin
+    from gateway.run_notifications import GatewayNotificationsMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_topics import GatewayTopicThreadsMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_voice import GatewayVoiceMixin
+    from gateway.slash_commands_model import GatewayModelCommandsMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -57,6 +70,34 @@ def _acp_launch(runner, source) -> bool:
 
 
 class GatewayTurnPersistenceMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _clear_conversation_scope = GatewayAgentCacheMixin._clear_conversation_scope
+        _clear_restart_failure_count = GatewayShutdownMixin._clear_restart_failure_count
+        _deliver_media_from_response = GatewayNotificationsMixin._deliver_media_from_response
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _drain_watch_notifications = GatewayNotificationsMixin._drain_watch_notifications
+        _event_thread_metadata = GatewayTurnMixin._event_thread_metadata
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _hold_bot_chain_after_failure = GatewayAuthorizationMixin._hold_bot_chain_after_failure
+        _note_bot_reply = GatewayAuthorizationMixin._note_bot_reply
+        _overflow_queue = GatewayBusySessionMixin._overflow_queue
+        _pending_event_audio_paths = GatewayInboundTranscriptionMixin._pending_event_audio_paths
+        _pop_post_delivery_callback = GatewayTurnMixin._pop_post_delivery_callback
+        _rebind_turn_lease = GatewayAgentCacheMixin._rebind_turn_lease
+        _refresh_agent_cache_message_count = GatewayAgentCacheMixin._refresh_agent_cache_message_count
+        _reply_anchor_for_event = staticmethod(GatewayRunner._reply_anchor_for_event)  # as run.py binds it
+        _requeue_event_at_front = GatewayBusySessionMixin._requeue_event_at_front
+        _run_process_watcher = GatewayNotificationsMixin._run_process_watcher
+        _schedule_usage_limit_offer = GatewayModelCommandsMixin._schedule_usage_limit_offer
+        _send_voice_reply = GatewayVoiceMixin._send_voice_reply
+        _session_db = GatewayRunner._session_db
+        _session_state = GatewayRunner._session_state
+        _should_send_voice_reply = GatewayVoiceMixin._should_send_voice_reply
+        _silence_allowed_for_source = GatewayConfigLoadersMixin._silence_allowed_for_source
+        _sync_telegram_topic_binding = GatewayTopicThreadsMixin._sync_telegram_topic_binding
+        async_session_store = GatewayRunner.async_session_store
+        hooks: ProfileHookRegistries
+
     @staticmethod
     def _is_intentional_silence(agent_result, response) -> bool:
         try:
@@ -83,7 +124,7 @@ class GatewayTurnPersistenceMixin:
         try:
             entry = await store.lookup_by_session_key(session_key)
             token = entry.active_turn_token if entry is not None else None
-            if not isinstance(token, str):
+            if entry is None or not isinstance(token, str):
                 return
             history = await store.load_transcript(entry.session_id)
             # The agent may have saved its final before gateway session metadata was appended.
@@ -875,7 +916,8 @@ class GatewayTurnPersistenceMixin:
         except Exception:
             logger.debug("Failed to persist inbound user message after agent exception", exc_info=True)
         # Never expose raw exception types/messages to end users (info-leakage risk).
-        _hint_key = self._STATUS_HINTS.get(status_code)
+        status_key: Any = status_code
+        _hint_key: Any = self._STATUS_HINTS.get(status_key)
         status_hint = t(_hint_key) if _hint_key and status_code != 401 else ""
         if status_code == 401:
             from agent.turn_failure_copy import relogin_command_hint

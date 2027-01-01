@@ -21,6 +21,14 @@ from gateway.config import Platform
 from gateway.delivery import prime_revived_egress
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.session import SessionSource
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.session import SessionStore
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
 
 logger = logging.getLogger("gateway.run")
 
@@ -86,7 +94,8 @@ def wake_background_wait(authority, ref, *, person_input=False):
         return
     # On the gateway loop (``_schedule``, the drain stamping the wait): the ledger read runs in a
     # worker, never on the loop; the waiting turn polls the event, so a late set still ends it.
-    loop.run_in_executor(None, contextvars.copy_context().run, _wake_if_person_queued, authority, ref,
+    ctx_run: Any = contextvars.copy_context().run  # Context.run's ParamSpec does not take these args
+    loop.run_in_executor(None, ctx_run, _wake_if_person_queued, authority, ref,
                          wait).add_done_callback(_log_wake_failure)
 
 
@@ -95,7 +104,8 @@ def _wake_if_person_queued(authority, ref, wait):
     from gateway.session_persistence import authority_persistence
     from gateway.session_unattended_unknown import is_unattended
     rows = authority_persistence(authority).admissions.list(session_id=ref.session_id)
-    if any(row["status"] == "queued" and not is_unattended(row) for row in map(admission_row, rows)):
+    admission_rows: Any = map(admission_row, rows)  # lazy, as before; each mapped row is a record
+    if any(row["status"] == "queued" and not is_unattended(row) for row in admission_rows):
         wait.set()
 
 
@@ -119,7 +129,8 @@ def person_input_joined_turn(runner, session_key):
     except RuntimeError:
         _wake_joined_turn(runner, authority, session_key)
         return
-    loop.run_in_executor(None, contextvars.copy_context().run, _wake_joined_turn, runner, authority,
+    ctx_run: Any = contextvars.copy_context().run  # Context.run's ParamSpec does not take these args
+    loop.run_in_executor(None, ctx_run, _wake_joined_turn, runner, authority,
                          session_key).add_done_callback(_log_wake_failure)
 
 
@@ -137,6 +148,21 @@ def _wake_joined_turn(runner, authority, session_key):
 
 
 class GatewayPluginInjectionMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _active_profile_name = GatewayRunner._active_profile_name
+        _adapter_for_source = GatewayRunner._adapter_for_source
+        _adapters_for_profile = GatewayAuthorizationMixin._adapters_for_profile
+        _background_tasks: set
+        _canonicalize = GatewayAdapterLifecycleMixin._canonicalize
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _restored_source = GatewayAuthorizationMixin._restored_source
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        async_session_store = GatewayRunner.async_session_store
+        config = GatewayRunner.config
+        session_store: SessionStore
+
     def _install_plugin_message_injector(self) -> None:
         """Publish this live gateway's plugin message scheduler process-wide. Runs on the gateway
         loop at startup: its context is the one every plugin-triggered turn starts from."""
@@ -182,11 +208,12 @@ class GatewayPluginInjectionMixin:
             target = f"origin={source.platform.value}/{source.chat_id}"
             coro = self._dispatch_plugin_origin_injection(source=source, content=content, plugin_id=plugin_id)
         else:
-            if not self._plugin_session_key_admissible(session_key, plugin_home=plugin_home, plugin_id=plugin_id):
+            key_value: Any = session_key  # typed loosely for the checks below; the values are unchanged
+            if not self._plugin_session_key_admissible(key_value, plugin_home=plugin_home, plugin_id=plugin_id):
                 return False
-            target = f"session={session_key}"
+            target = f"session={key_value}"
             coro = self._dispatch_plugin_message_injection(
-                session_key=session_key, content=content, plugin_id=plugin_id, plugin_home=plugin_home,
+                session_key=key_value, content=content, plugin_id=plugin_id, plugin_home=plugin_home,
             )
         try:
             current_loop = asyncio.get_running_loop()
@@ -268,7 +295,9 @@ class GatewayPluginInjectionMixin:
         if entry is None or entry.origin is None:
             return True
         from gateway.session_identity import replace_source
-        source = replace_source(self._restored_source(entry))
+        restored = self._restored_source(entry)
+        assert restored is not None  # entry.origin is set here, so its restored source exists
+        source = replace_source(restored)
         if source.platform == Platform.LOCAL:
             return self._plugin_local_session(source, session_key, plugin_home=plugin_home,
                                               plugin_id=plugin_id) is not None
@@ -319,7 +348,9 @@ class GatewayPluginInjectionMixin:
             return False
 
         from gateway.session_identity import replace_source
-        source = replace_source(self._restored_source(entry))
+        restored = self._restored_source(entry)
+        assert restored is not None  # entry.origin is set here, so its restored source exists
+        source = replace_source(restored)
         if source.platform == Platform.LOCAL:
             return await self._dispatch_plugin_local_injection(source, entry, content=content, plugin_id=plugin_id,
                                                                plugin_home=plugin_home)

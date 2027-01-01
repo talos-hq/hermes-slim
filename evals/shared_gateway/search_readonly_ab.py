@@ -19,6 +19,7 @@ def child(repo, case, account):
     sys.path.insert(0, str(repo))
     from persistence.conversation.messages import NewMessage
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
     import tools.session_search_tool as search
     from tools.registry import registry
@@ -27,7 +28,7 @@ def child(repo, case, account):
     if case != 'empty':
         target.mkdir(parents=True, exist_ok=True)
         owner = open_persistence(profile_scope(home=target), eager=True)
-        owner.sessions.create(NewSession(session_id='probe-session', source='cli'))
+        owner.sessions.create(NewSession(session_id=SessionId('probe-session'), source='cli'))
         owner.messages.append('probe-session', NewMessage(role='user', content='owned probe marker'))
         owner.close()
     params = {} if case == 'empty' else {'session_id': 'probe-session'}

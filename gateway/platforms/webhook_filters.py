@@ -189,7 +189,7 @@ class WebhookRouteProcessor:
                 return False, None
         try:
             from terminal_backends.local import build_subprocess_env
-            popen_kwargs = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            popen_kwargs: dict[str, Any] = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
             result = subprocess.run(
                 [interpreter, str(path)], input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8", errors="replace",
                 timeout=self.script_timeout_seconds, cwd=str(path.parent), env=build_subprocess_env(), **popen_kwargs,

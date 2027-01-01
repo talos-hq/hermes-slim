@@ -8,6 +8,7 @@ import contextlib
 import os
 import re
 import shlex
+from typing import Any
 import subprocess
 import sys
 import time
@@ -318,7 +319,7 @@ def _try_restart_systemd_service(svc_name: str, cgroup_path: str | None = None) 
 
     Unknown scope tries system first, then user.
     """
-    scope = _extract_scope_from_cgroup(cgroup_path) if cgroup_path else None
+    scope: Any = _extract_scope_from_cgroup(cgroup_path) if cgroup_path else None
     system_cmd = ["systemctl", "restart", svc_name]
     user_cmd = ["systemctl", "--user", "restart", svc_name]
     candidates = {"user": [user_cmd], "system": [system_cmd]}.get(scope, [system_cmd, user_cmd])
@@ -1132,7 +1133,7 @@ def _attach_to_host_backend(args, headless_backend: bool) -> None:
 
 
 def _route_named_profile_dashboard(
-    args, _headless_backend: bool, _ssh_owner_nonce: str, _token_file: str) -> None:
+    args, _headless_backend: bool, _ssh_owner_nonce: str | None, _token_file: str | None) -> None:
     """Route a named-profile launch to the single MACHINE dashboard (per-request ``?profile=`` scoping
     makes one server per profile pure fragmentation).
 

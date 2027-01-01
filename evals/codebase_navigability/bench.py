@@ -77,7 +77,7 @@ def top_level_defs(src: str) -> dict[str, tuple[int, int, ast.AST]]:
         elif isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name):
             names = [n.target.id]
         start = n.lineno
-        if getattr(n, "decorator_list", None):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.decorator_list:
             start = min(d.lineno for d in n.decorator_list)
         for nm in names:
             out[nm] = (start, n.end_lineno, n)
@@ -136,6 +136,8 @@ def _reexports(src: str) -> dict[str, tuple[str, str]]:
                 out[a.asname or a.name] = (n.module, a.name)
         elif isinstance(n, ast.Assign) and any(isinstance(x, ast.Name) and x.id == "_PLUGIN_COMPAT_LAZY" for x in n.targets) and isinstance(n.value, ast.Dict):
             for k, v in zip(n.value.keys, n.value.values):
+                if k is None:  # a `**mapping` entry: literal_eval(None) raised into the except below
+                    continue
                 try:
                     out[ast.literal_eval(k)] = tuple(ast.literal_eval(v))
                 except Exception:

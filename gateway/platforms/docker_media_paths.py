@@ -179,6 +179,7 @@ def _hand_back_files(paths: list[str]) -> None:
     from terminal_backends.docker import find_docker
     from terminal_backends.docker_ownership import hand_back_media_file
     docker_exe = find_docker()
-    for path in paths if docker_exe else []:
-        if hand_back_media_file(docker_exe, path):
-            logger.info("Handed Docker sandbox MEDIA file %s back to the gateway user", Path(path).name)
+    if docker_exe:
+        for path in paths:
+            if hand_back_media_file(docker_exe, path):
+                logger.info("Handed Docker sandbox MEDIA file %s back to the gateway user", Path(path).name)

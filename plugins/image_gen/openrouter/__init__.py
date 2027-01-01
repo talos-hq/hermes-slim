@@ -712,6 +712,7 @@ class OpenRouterCompatImageProvider(ImageGenProvider):
             "messages": [{"role": "user", "content": content}],
             "image_config": {"aspect_ratio": _ASPECT_RATIOS.get(aspect, "1:1")},
         }
+        result: Any
         result, failure = post_json(
             f"{base_url}/chat/completions", headers=headers, payload=payload, timeout=_REQUEST_TIMEOUT,
             label=self._display)

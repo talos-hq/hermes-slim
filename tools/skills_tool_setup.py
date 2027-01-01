@@ -135,8 +135,8 @@ def _is_env_var_persisted(var_name: str, env_snapshot: dict[str, str]) -> bool:
     """
     if var_name in env_snapshot:
         return bool(env_snapshot[var_name])
+    from agent.secret_scope import UnscopedSecretError, get_secret  # health: allow PLC0415 -- was lazy here already; the except clause needs the name
     try:
-        from agent.secret_scope import UnscopedSecretError, get_secret
         return bool(get_secret(var_name))
     except UnscopedSecretError:
         return False

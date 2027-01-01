@@ -3,7 +3,7 @@
 from urllib.parse import urlparse
 
 
-def _parse_base_url(base_url: str):
+def _parse_base_url(base_url: str | None):
     """``urlparse`` that tolerates a bare ``host[:port][/path]`` (no scheme)."""
     raw = (base_url or "").strip()
     return urlparse(raw if "://" in raw else f"//{raw}") if raw else None
@@ -13,7 +13,7 @@ def _hostname_of(parsed) -> str:
     return (parsed.hostname or "").lower().rstrip(".") if parsed else ""
 
 
-def base_url_hostname(base_url: str) -> str:
+def base_url_hostname(base_url: str | None) -> str:
     """Lowercased hostname for a base URL, or ``""`` if absent.
 
     Compare exact hostnames against provider hosts instead of substring-matching the raw URL:
@@ -42,6 +42,7 @@ def base_url_origin(base_url: str) -> tuple[str, str, int]:
     hostname = _hostname_of(parsed)
     if not hostname:
         return ("", "", 0)
+    assert parsed is not None  # a non-empty hostname only comes from a parsed URL
     scheme = (parsed.scheme or "").lower()
     try:
         port = parsed.port
@@ -59,7 +60,7 @@ def same_base_url_origin(a: str, b: str) -> bool:
     return bool(origin[1]) and origin == base_url_origin(b)
 
 
-def base_url_host_matches(base_url: str, domain: str) -> bool:
+def base_url_host_matches(base_url: str | None, domain: str) -> bool:
     """True when the base URL's hostname is ``domain`` or a subdomain.
 
     Safer than ``domain in base_url`` (``evil.com/moonshot.ai`` / ``moonshot.ai.evil`` must not

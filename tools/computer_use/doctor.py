@@ -278,7 +278,7 @@ def _compose_fallback_report(binary: str, *, reason: str = "", timeout: float = 
             "overall": _overall_from(checks), "checks": checks,
             "fallback": True, "fallback_reason": reason or "health_report unavailable"}
 
-_TCC_CHECK_FIELDS = {"tcc_accessibility": "accessibility", "tcc_screen_recording": "screen_recording"}
+_TCC_CHECK_FIELDS: dict[str | None, str] = {"tcc_accessibility": "accessibility", "tcc_screen_recording": "screen_recording"}
 
 def _apply_stale_tcc_guard(report: Report) -> Report:
     """Append the stale-row recovery to every failed ``tcc_*`` check. Applied at the report seam so the driver's

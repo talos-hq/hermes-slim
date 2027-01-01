@@ -567,6 +567,7 @@ def read_prior_exit_label(profile_home: Path) -> str:
     ``container-boot.log``.  ``running`` is unclean: the old PID namespace is gone at container boot."""
     try:
         phase = (_read_json(get_lifecycle_sentinel_path(profile_home)) or {}).get("phase")
-        return {"exited": "clean", "running": "unclean"}.get(phase, "unknown")
+        states: dict[str | None, str] = {"exited": "clean", "running": "unclean"}
+        return states.get(phase, "unknown")
     except Exception:
         return "unknown"

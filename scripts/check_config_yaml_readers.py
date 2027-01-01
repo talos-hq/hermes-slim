@@ -149,7 +149,7 @@ class _Scanner:
         start = min([start, *(d.lineno for d in getattr(node, "decorator_list", ()))])
         return self._any_prefix[end] > self._any_prefix[start - 1]
 
-    def seg(self, node: ast.AST) -> str:
+    def seg(self, node: ast.expr) -> str:
         # ast.get_source_segment re-splits the whole file per call (quadratic on config.py).
         start, end = getattr(node, "lineno", None), getattr(node, "end_lineno", None)
         if start is None or end is None:
@@ -161,7 +161,7 @@ class _Scanner:
         mid = [self._bline(i) for i in range(start, end - 1)]
         return b"\n".join([self._bline(start - 1)[c0:], *mid, self._bline(end - 1)[:c1]]).decode("utf-8", "replace")
 
-    def is_config_path(self, node: ast.AST, names: set[str]) -> bool:
+    def is_config_path(self, node: ast.expr, names: set[str]) -> bool:
         if names:
             if isinstance(node, (ast.Name, ast.Attribute)) and self.seg(node) in names:
                 return True
@@ -206,7 +206,7 @@ class _Scanner:
         methods = (n for n in cls.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)))
         return {name for m in methods for name in self.config_names(m, inherited) if name.startswith("self.")}
 
-    def _bind(self, target: ast.AST, value: ast.AST, names: set[str]) -> None:
+    def _bind(self, target: ast.AST, value: ast.expr, names: set[str]) -> None:
         """Add *target* (a name, ``self.attr``, or an unpacked tuple element) when *value* is a config path."""
         if isinstance(target, (ast.Tuple, ast.List)):
             if isinstance(value, (ast.Tuple, ast.List)) and len(value.elts) == len(target.elts):

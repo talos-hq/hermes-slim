@@ -23,6 +23,7 @@ import time
 import uuid
 from datetime import datetime, timezone, UTC
 from pathlib import Path
+from typing import Any
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape
 
@@ -274,7 +275,8 @@ def _launch_elevated_gateway_command(command: str, extra_args: list[str] | None 
     params = subprocess.list2cmdline(args)
     cwd = project_root_str()
     try:
-        result = ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, cwd, 0)  # 0 = SW_HIDE
+        win_ctypes: Any = ctypes  # windll exists only on Windows; this call sits behind the _assert_windows gate
+        result = win_ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, params, cwd, 0)  # 0 = SW_HIDE
     except Exception as exc:
         print(f"⚠ Could not launch elevated gateway {command} prompt: {exc}")
         return False
@@ -394,8 +396,7 @@ def _launcher_settings(home: Path | None = None) -> tuple[str, str, str, str]:
     return (
         _preserve_hermes_home_path(get_python_path()),
         _stable_gateway_working_dir(PROJECT_ROOT, home),
-        hermes_home,
-        _profile_arg(hermes_home),
+        hermes_home, _profile_arg(hermes_home),
     )
 
 
@@ -414,8 +415,7 @@ def _build_gateway_cmd_script(python_path: str, working_dir: str, hermes_home: s
     pythonpath = ";".join([*_launcher_pythonpath_entries(extra_pythonpath), "%PYTHONPATH%"])
     program = logon_program(python_exe_path)
     lines = [
-        "@echo off",
-        f"rem {_TASK_DESCRIPTION}",
+        "@echo off", f"rem {_TASK_DESCRIPTION}",
         f"cd /d {_quote_cmd_script_arg(working_dir)}",
         f'set "HERMES_HOME={hermes_home}"',
         *[f'set "{k}={v}"' for k, v in _GATEWAY_ENV],
@@ -1179,7 +1179,7 @@ def _write_start_attestation(pids: list[int], via: str, home: Path | None = None
         path.parent.mkdir(parents=True, exist_ok=True)
         from hermes_cli.process_identity import _process_create_time
 
-        payload = {
+        payload: dict[str, object] = {
             "pids": [int(p) for p in pids], "via": via, "ts": datetime.now(UTC).isoformat(),
             "generation": uuid.uuid4().hex,
         }
@@ -1263,7 +1263,7 @@ def _attested_create_time(data: object, pid: int) -> float | None:
     """The process create time the marker bound ``pid`` to, or ``None`` (older marker / psutil silent)."""
     times = data.get("create_times") if isinstance(data, dict) else None
     value = times.get(str(pid)) if isinstance(times, dict) else None
-    return float(value) if type(value) in (int, float) else None
+    return float(value) if type(value) is int or type(value) is float else None
 
 
 def _attested_pid_exited_cleanly(pid: int, create_time: float | None = None, home: Path | None = None) -> bool:
@@ -1288,7 +1288,8 @@ def _attested_pid_exited_cleanly(pid: int, create_time: float | None = None, hom
             return True
         sentinel_birth = data.get("create_time")
         # A sentinel from a gateway older than the identity stamp cannot be told apart: PID-only rule.
-        if type(sentinel_birth) in (int, float) and abs(float(sentinel_birth) - create_time) > _CREATE_TIME_TOLERANCE_S:
+        if ((type(sentinel_birth) is int or type(sentinel_birth) is float)
+                and abs(float(sentinel_birth) - create_time) > _CREATE_TIME_TOLERANCE_S):
             return True
     return data.get("phase") == "exited" and data.get("pid") == pid
 
@@ -1325,7 +1326,7 @@ def attested_death_generation(current_pids: list[int], home: Path | None = None)
 def check_start_attestation(current_pids: list[int] | None = None) -> str | None:
     """Surface (once) a gateway that died after a ✓ was printed for it. Never raises. Gateway running
     or a clean-exit ledger record: clear silently; otherwise return a warning and consume the marker."""
-    data = _read_start_attestation()
+    data: Any = _read_start_attestation()  # non-empty attested PIDs come only from a dict payload
     if data is None:
         return None
     attested = _attested_pids_from(data)

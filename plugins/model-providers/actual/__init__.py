@@ -77,7 +77,8 @@ class ActualProfile(ProviderProfile):
             from hermes_cli.auth import resolve_api_key_provider_credentials
 
             base_url = resolve_api_key_provider_credentials("actual")["base_url"]
-        base_url = self.runtime_base_url(api_key=api_key or "", default=base_url, env_url="")
+        default_url: Any = base_url  # normalize_actual_base_url treats an absent URL as the default
+        base_url = self.runtime_base_url(api_key=api_key or "", default=default_url, env_url="")
         return super().fetch_models(api_key=api_key, base_url=base_url, timeout=timeout)
 
 

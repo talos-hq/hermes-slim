@@ -46,7 +46,7 @@ import logging
 import os
 import subprocess
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 import itertools
 
 logger = logging.getLogger(__name__)
@@ -110,7 +110,7 @@ _RETRY = ("Run {command} again from a regular terminal, outside any sandbox or t
 _RUN: dict = {"ran": False, "refused": None}
 
 
-def _refuse(argv: Sequence[str], cause: object, *, receipted: bool = False) -> CustodyRefused:
+def _refuse(argv: object, cause: object, *, receipted: bool = False) -> CustodyRefused:
     """The :class:`CustodyRefused` for ``argv``: logged, noted in the receipt (unless the caller
     already did) and kept as this run's first refusal."""
     argv = list(argv) if isinstance(argv, (list, tuple)) else [str(argv)]
@@ -283,7 +283,7 @@ def run(argv: Sequence[str], *, inherit_lock: bool = False, **kwargs) -> subproc
         except BaseException:
             proc.kill()
             raise
-        code = proc.poll()
+        code = proc.returncode  # communicate() has waited, so this is the exit code poll() would return
     if check and code:
         raise subprocess.CalledProcessError(code, proc.args, output=stdout, stderr=stderr)
     return subprocess.CompletedProcess(proc.args, code, stdout, stderr)
@@ -439,7 +439,7 @@ def _run_owner_watched(argv: Sequence[str], kwargs: dict, *, watch_owner: bool =
         finally:
             if dismiss is not None:
                 dismiss()
-        code = proc.poll()
+        code = proc.returncode  # communicate() has waited, so this is the exit code poll() would return
     if check and code:
         raise subprocess.CalledProcessError(code, proc.args, output=stdout, stderr=stderr)
     return subprocess.CompletedProcess(proc.args, code, stdout, stderr)
@@ -781,7 +781,9 @@ sys.exit(code if code >= 0 else 128 - code)
 
 
 @contextlib.contextmanager
-def contained_command(argv: Sequence[str], *, inherit_lock: bool = True, root=None):
+def contained_command(
+    argv: Sequence[str], *, inherit_lock: bool = True, root=None,
+) -> Iterator[tuple[list[str], dict[str, Any]]]:
     """``(argv, kwargs)`` for a checkout writer started by a runner that hides its Popen (the Node
     build in ``pm.progress.run_contained``). POSIX: the lock fd (this process's, or one it
     inherited for checkout ``root``), under a launcher that keeps the command in the caller's
@@ -833,7 +835,8 @@ def _inheritable_job_handle() -> int:
 
     try:
         job = update_tree_job()
-        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        win_ctypes: Any = ctypes
+        kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
         kernel32.GetCurrentProcess.restype = ctypes.c_void_p
         kernel32.DuplicateHandle.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                                              ctypes.POINTER(ctypes.c_void_p), ctypes.c_ulong, ctypes.c_int,
@@ -841,7 +844,8 @@ def _inheritable_job_handle() -> int:
         me, dup = kernel32.GetCurrentProcess(), ctypes.c_void_p()
         # DUPLICATE_SAME_ACCESS, inheritable
         if not kernel32.DuplicateHandle(me, job, me, ctypes.byref(dup), 0, True, 0x2):
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise win_ctypes.WinError(win_ctypes.get_last_error())
+        assert dup.value is not None  # DuplicateHandle succeeded, so it wrote the handle
         return int(dup.value)
     except OSError as exc:
         logger.warning("Could not hand the update's job to a build child: %s", exc)

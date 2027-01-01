@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Interrupt / steer / redirect session handlers (``methods_session`` split).
 
 Moved verbatim from ``tui_gateway/methods_session.py`` (file-line ratchet #68779): the
@@ -7,6 +8,34 @@ from the parent's ``register()`` via ``HandlerRegistry``.
 """
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import current_transport
+    import contextlib
+    import time
+    from .compute_host_bridge import _get_compute_host_supervisor, _session_uses_compute_host
+    from .methods_session import _str_param
+    from .methods_voice import (
+        _caller_transport,
+        _tts_stream_stop,
+        _voice_sid_lock,
+        _voice_wake_owner,
+        _wake_resume_if_owner,
+    )
+    from .server import _clear_pending, _err, _ok, _stdio_transport
+    from .session_auto_continue import (
+        _drop_queued_duplicates_of_inflight_user,
+        _enqueue_prompt,
+        _persist_queued_user_row,
+        _retire_turn_marker,
+        _session_compression_in_flight,
+    )
+    from .session_history import _clear_inflight_turn, _record_inflight_correction
+    from .session_lifecycle import _announce_cancelled_gateway_approvals, _interrupt_session_turn
+    from .session_registry import _sess_nowait
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -86,6 +115,7 @@ def _(rid, params: dict) -> dict:
         session, err = _sess_nowait(params, rid)
         if err:
             return err
+        assert session is not None  # _sess_nowait returns a session whenever err is None
         if expected := _str_param(params, "expected_hosted_task_id"):
             with session["history_lock"]:
                 task = session.get("_hosted_room_task")
@@ -173,6 +203,7 @@ def _correction_method(name: str, verb: str, accepted_status: str, supported, un
         session, err = _sess_nowait(params, rid)
         if err:
             return err
+        assert session is not None  # _sess_nowait returns a session whenever err is None
         _note_user_input(session)
         agent = session.get("agent")
         # Redirect during the turn-build window (running=True, agent None): queue for the next turn instead of

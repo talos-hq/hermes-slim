@@ -296,7 +296,7 @@ def _build_repos(
             continue
         lane_identity = _lane_key(placement["lane_key"])
         if lane_identity not in lanes:
-            group = dict(zip(_LANE_FIELDS, (placement[k] for k in _PLACEMENT_LANE_KEYS)))
+            group: dict[str, Any] = dict(zip(_LANE_FIELDS, (placement[k] for k in _PLACEMENT_LANE_KEYS)))
             group["sessions"] = []
             lanes[lane_identity] = (group, placement)
         lanes[lane_identity][0]["sessions"].append(session)
@@ -320,7 +320,7 @@ def _build_repos(
     _disambiguate_labels(repo_list)
     if unplaced:
         unplaced.sort(key=session_order_key, reverse=True)
-        lane = {
+        lane: dict[str, Any] = {
             "id": NO_PROJECT_ID, "label": NO_PROJECT_LABEL, "path": None, "isMain": False,
             "isKanban": False, "isGit": False, "sessions": unplaced if hydrate else []}
         if include_lane_counts:
@@ -444,7 +444,7 @@ def _home_project(
     homeless: list[dict], hydrate: bool, previews: list[dict], *, include_lane_counts: bool = False,
 ) -> dict:
     """The synthetic Home bucket: no folder => no repo/lane structure, one lane carries the rows."""
-    lane = {
+    lane: dict[str, Any] = {
         "id": NO_PROJECT_ID, "label": NO_PROJECT_LABEL, "path": None, "isMain": False,
         "isKanban": False, "sessions": homeless if hydrate else []}
     if include_lane_counts:

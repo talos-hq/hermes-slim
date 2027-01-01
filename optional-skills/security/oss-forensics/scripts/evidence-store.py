@@ -27,6 +27,7 @@ import os
 import datetime
 import hashlib
 import sys
+from typing import Any
 
 EVIDENCE_TYPES = [
     "git",           # Local git repository data (commits, reflog, fsck)
@@ -59,7 +60,8 @@ def _sha256(content: str) -> str:
 class EvidenceStore:
     def __init__(self, filepath: str):
         self.filepath = filepath
-        self.data = {
+        # Read back from JSON with mixed value types, so the store is typed as a JSON object.
+        self.data: dict[str, Any] = {
             "metadata": {
                 "version": "2.0",
                 "created_at": _now_iso(),

@@ -49,7 +49,7 @@ def process_rows(now: float | None = None) -> list:
     now = time.time() if now is None else now
     rows = []
     for entry in process_registry.list_sessions():
-        proc = process_registry.get(entry["session_id"])
+        proc = process_registry.get(str(entry["session_id"]))
         if proc is None:
             continue
         status = process_status(entry)

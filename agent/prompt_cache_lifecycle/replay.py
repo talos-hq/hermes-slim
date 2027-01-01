@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Callable, Optional
 
 #: Wires the warmer can replay a request on.
 WARMABLE_API_MODES = frozenset({"anthropic_messages", "chat_completions"})
@@ -108,7 +108,7 @@ def replay_cap_honoured(client: Any, api_kwargs: dict[str, Any], model: str, api
     cap is never warmed."""
     replay = bounded_chat_replay(api_kwargs, model) if api_mode == "chat_completions" else {**api_kwargs, "max_tokens": 1}
     cap = replay.get("max_completion_tokens", replay.get("max_tokens"))
-    effective = getattr(client, "effective_output_cap", None)
+    effective: Optional[Callable[..., int]] = getattr(client, "effective_output_cap", None)
     if callable(effective):
         return effective(**replay) <= cap
     return isinstance(client, _sdk_client_types(api_mode))

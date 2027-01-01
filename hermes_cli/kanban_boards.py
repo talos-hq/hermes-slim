@@ -6,7 +6,7 @@ Filesystem-only, so every action works before ``kanban init`` and must ignore th
 from __future__ import annotations
 
 import argparse
-from typing import Optional
+from typing import Any, Optional
 
 from hermes_cli import kanban_db as kb
 from hermes_cli import kanban_db_connect as kbc
@@ -76,8 +76,9 @@ def _cmd_boards_create(args: argparse.Namespace) -> int:
     if rc:
         return rc
     already = kb.board_exists(normed) and normed != kb.DEFAULT_BOARD
+    slug: Any = normed
     meta = kb.create_board(
-        normed, name=args.name, description=args.description, icon=args.icon, color=args.color,
+        slug, name=args.name, description=args.description, icon=args.icon, color=args.color,
         default_workdir=args.default_workdir,
     )
     print(f"Board {meta['slug']!r} {'already exists' if already else 'created'}.\n"
@@ -122,7 +123,8 @@ def _cmd_boards_switch(args: argparse.Namespace) -> int:
     # `current` at a dead slug (#43243).
     if kb.read_board_metadata(normed).get("archived"):
         return _err(f"kanban boards switch: board {normed!r} is archived.")
-    kb.set_current_board(normed)
+    board_view: Any = normed
+    kb.set_current_board(board_view)
     print(f"Active board is now {normed!r}.")
     return 0
 

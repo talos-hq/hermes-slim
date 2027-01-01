@@ -21,6 +21,7 @@ from agent.think_scrubber import THINK_TAG_NAMES
 from hermes_cli.banner import format_banner_version_label
 from rich.console import Console
 from rich.text import Text as _RichText
+from collections.abc import Callable
 from typing import Any
 
 def _cli():
@@ -503,7 +504,7 @@ def _record_output_history_entry(entry) -> None:
 class _PaintedLine(str):
     """A recorded output line tagged with the terminal ``width`` it was painted at: a terminal
     that does not reflow keeps the rows it wrapped into then, whatever the width is now."""
-    width = None
+    width: int | None = None
 
 
 def _painted_columns():
@@ -513,7 +514,10 @@ def _painted_columns():
     try:
         if app is not None:
             return app.output.get_size().columns
-        return os.get_terminal_size(sys.__stdout__.fileno()).columns
+        stdout = sys.__stdout__
+        if stdout is None:  # the AttributeError this raised before is caught below, same result
+            raise AttributeError("sys.__stdout__ is None")
+        return os.get_terminal_size(stdout.fileno()).columns
     except (AttributeError, OSError, ValueError):
         return None
 
@@ -631,7 +635,7 @@ def _output_history_lines() -> list[str]:
         lines = [entry]
         if callable(entry):
             try:
-                lines = entry()
+                lines: Any = entry()
             except Exception:
                 continue
             if isinstance(lines, str):
@@ -1035,8 +1039,8 @@ def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep
     right border. ``break_long_words`` hard-splits a word wider than the row (a URL or hash), for
     panels that never clip their rows."""
     width = max(8, width)
-    kw = (dict(replace_whitespace=False, drop_whitespace=False) if keep_ws
-          else dict(break_long_words=break_long_words, break_on_hyphens=False))
+    kw: dict[str, Any] = (dict(replace_whitespace=False, drop_whitespace=False) if keep_ws
+                          else dict(break_long_words=break_long_words, break_on_hyphens=False))
     rows = []
     for part in (text.expandtabs(4).splitlines() if keep_ws else [text]):
         # Wide characters, wide spaces (U+3000) included, take the cell path. Other whitespace never
@@ -1051,7 +1055,7 @@ def _wrap_panel_text(text: str, width: int, subsequent_indent: str = "", *, keep
     return rows or [""]
 
 
-_wrap_panel_text_keep_ws = functools.partial(_wrap_panel_text, keep_ws=True)
+_wrap_panel_text_keep_ws: Callable[..., list[str]] = functools.partial(_wrap_panel_text, keep_ws=True)
 
 
 def _append_panel_line(lines, border_style: str, content_style: str, text: str, box_width: int) -> None:

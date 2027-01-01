@@ -39,14 +39,14 @@ _FIX_YAML = (
     "file from {backups} over config.yaml.")
 
 
-def _yaml_error_location(exc: Exception) -> str:
+def _yaml_error_location(exc: BaseException) -> str:
     """``"line 12"`` from a PyYAML problem mark (1-based), else ``""``."""
     mark = getattr(exc, "problem_mark", None) or getattr(exc, "context_mark", None)
     line = getattr(mark, "line", None)
     return f"line {line + 1}" if isinstance(line, int) else ""
 
 
-def _yaml_error_details(exc: Exception) -> str:
+def _yaml_error_details(exc: BaseException) -> str:
     """Single-line ``Details:`` text: the PyYAML problem, or the exception's first line."""
     problem = getattr(exc, "problem", None)
     text = f"{problem}" if problem else str(exc).strip()
@@ -152,7 +152,7 @@ def _refuse_failed_read(config_path: Path, data: Any) -> None:
         config_path, "has a formatting error", exc, _FIX_YAML.format(backups=_backups_dir_display()))
 
 
-def _refuse_overwrite(config_path: Path, reason: str, exc: Exception, fix: str) -> RuntimeError:
+def _refuse_overwrite(config_path: Path, reason: str, exc: BaseException, fix: str) -> RuntimeError:
     """Error for a write that must not replace an existing config.yaml. Plain lead + ``Details:``."""
     where = _yaml_error_location(exc)
     at = f" ({where})" if where else ""

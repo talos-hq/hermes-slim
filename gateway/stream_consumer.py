@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 from agent.redact_phone_policy import redact_for_chat_egress as _redact_for_egress
 from gateway.platforms.base import BasePlatformAdapter as _BasePlatformAdapter
@@ -122,7 +122,7 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
         chat_id: str,
         config: Optional[StreamConsumerConfig] = None,
         metadata: Optional[dict] = None,
-        on_new_message: Optional[callable] = None,
+        on_new_message: Optional[Callable[..., Any]] = None,
         on_before_finalize: Optional[Callable[[], Any]] = None,
         initial_reply_to_id: Optional[str] = None,
         run_still_current: Optional[Callable[[], bool]] = None):
@@ -506,8 +506,8 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
         kept open across a prompt: the WeCom finalize ack only confirms server receipt, and
         after a long idle gap the client may stop tracking the stream."""
         _reason = self._boundary_reason or "Approval"
+        boundary_ok = True  # cannot raise; bound before ``try`` so ``finally`` always sees it
         try:
-            boundary_ok = True
             if self._native_stream_opened:
                 boundary_ok = await self._finalize_boundary_stream(_reason)
             if self._boundary_reopen:
@@ -557,7 +557,7 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
                      _reason, self.chat_id)
         return False
 
-    def on_delta(self, text: str) -> None:
+    def on_delta(self, text: Optional[str]) -> None:
         """Thread-safe callback from the agent's worker thread.  ``None`` signals a tool
         boundary: the current message is finalized and subsequent text goes out as a new
         message below any tool-progress messages."""
@@ -745,8 +745,8 @@ class GatewayStreamConsumer(StreamTransportMixin, StreamFallbackMixin, StreamThi
                 tick.got_flush = tick.got_segment_break = True
                 tick.flush_event = item[1]
                 return tick
-            else:
-                self._filter_and_accumulate(item)
+            else:  # the only other producer puts plain text deltas on the queue (put(text))
+                self._filter_and_accumulate(cast(str, item))
 
     def _adopt_recovered_reply(self, final_raw: str) -> bool:
         """Reconcile a marker-followed reply against its own prior segment, not older commentary."""

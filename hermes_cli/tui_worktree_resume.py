@@ -21,7 +21,7 @@ import subprocess
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -195,6 +195,7 @@ def _add_tree(repo_root: str, tree: Path, branch: str, env) -> Optional[str]:
     attempts = [(branch, [branch])] if _branch_exists(repo_root, branch) else [(branch, ["-b", branch, "HEAD"])]
     fresh = f"{branch}-{os.urandom(3).hex()}"
     attempts.append((fresh, ["-b", fresh, "HEAD"]))
+    result: Any = None  # the loop always runs at least once and binds it before any read below
     for name, args in attempts:
         result = _git(["worktree", "add", str(staging), *args], repo_root, timeout=120,
                       stdin=subprocess.DEVNULL, env=env)

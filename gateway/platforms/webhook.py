@@ -27,15 +27,18 @@ from collections import deque
 from datetime import datetime, timezone, UTC
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, List, Optional
+from enum import Enum, auto
+from typing import TYPE_CHECKING, Any, Deque, Dict, Final, List, Optional
 
 try:
     from aiohttp import web
 
     AIOHTTP_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+    web = None
 
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import secrets_match, timestamp_fresh
@@ -50,11 +53,19 @@ from gateway.response_filters import is_autonomous_silence_response
 from gateway.webhook_targets import is_dispatchable_target, is_known_platform as _is_known_platform
 from persistence import AuthorityRefusal
 
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+
 logger = logging.getLogger(__name__)
 
+
+class _ProfileRejected(Enum):
+    REJECTED = auto()
+
+
 # _resolve_request_profile sentinel: /p/<profile>/ names a profile this gateway does not serve (→ 404);
-# distinct from None (no prefix / default).
-_PROFILE_REJECTED = object()
+# distinct from None (no prefix / default). An enum member so the checker can narrow it with ``is``.
+_PROFILE_REJECTED: Final = _ProfileRejected.REJECTED
 _UNPARSEABLE = object()
 
 # ``None`` → aiohttp binds BOTH address families. "0.0.0.0" is IPv4-only (unreachable on IPv6-only
@@ -229,7 +240,7 @@ class WebhookAdapter(BasePlatformAdapter):
         self._delivery_info: dict[str, dict] = {}
         self._delivery_info_created: dict[str, float] = {}
         self._delivery_info_order: deque[tuple[float, str]] = deque()
-        self.gateway_runner = None  # set externally; needed for cross-platform delivery
+        self.gateway_runner: Optional[GatewayRunner] = None  # set externally; needed for cross-platform delivery
         # Idempotency is scoped to the authenticated route and routed profile: provider delivery
         # IDs are not globally unique across unrelated webhook endpoints.
         self._seen_deliveries: dict[_WebhookDeliveryIdentity, float] = {}
@@ -682,10 +693,14 @@ class WebhookAdapter(BasePlatformAdapter):
     async def _handle_webhook(self, request: web.Request) -> web.Response:
         """POST /webhooks/{route_name} — receive and process a webhook event."""
         route_name, route_config, profile, error_response = self._resolve_route(request)
-        if error_response is None:
-            raw_body, error_response = await self._read_authenticated_body(request, route_name, route_config)
         if error_response is not None:
             return error_response
+        # _resolve_route returns a route config whenever it returns no error response.
+        assert route_config is not None
+        raw_body, error_response = await self._read_authenticated_body(request, route_name, route_config)
+        if error_response is not None:
+            return error_response
+        assert raw_body is not None  # _read_authenticated_body returns a body whenever it returns no error
         headers = request.headers
         delivery_id = _header_delivery_id(headers)
         # A parked profile is retried, before any delivery id is recorded. The check resolves
@@ -849,7 +864,8 @@ class WebhookAdapter(BasePlatformAdapter):
                                        session_chat_id, reply)
             return "accepted"
         from gateway.session_authorities import active_authority, authority_for_profile_id
-        runner = self._message_handler.__self__
+        message_handler: Any = self._message_handler  # a bound method; __self__ is its runner
+        runner = message_handler.__self__
         authority = authority_for_profile_id(runner, receipt.ref.profile_id) or active_authority(runner)
         task = asyncio.create_task(self._finalize_delivery(event, authority, receipt))
         self._background_tasks.add(task)
@@ -1045,7 +1061,9 @@ class WebhookAdapter(BasePlatformAdapter):
         """The routed profile's own adapter, fail-closed. A ``/p/<profile>/`` route must never post as
         another profile's bot, and a bare (default-bound) route must not borrow a platform parked only on
         a secondary profile — both directions leaked before #65939."""
-        return self.gateway_runner._authorization_adapter(target_platform, profile)
+        runner = self.gateway_runner
+        assert runner is not None  # only reached from _deliver_cross_platform, which returns early without one
+        return runner._authorization_adapter(target_platform, profile)
 
     async def _deliver_cross_platform(self, platform_name: str, content: str, delivery: dict) -> SendResult:
         """Route response to another platform (telegram, discord, etc.)."""
@@ -1087,7 +1105,9 @@ class WebhookAdapter(BasePlatformAdapter):
     def _delivery_config(self, profile: Optional[str]):
         """Gateway config of the profile a delivery is bound to (call inside ``_profile_scope``)."""
         if not profile or not isinstance(profile, str):
-            return self.gateway_runner.config
+            runner = self.gateway_runner
+            assert runner is not None  # a delivery profile's config is read only with the runner wired up
+            return runner.config
         from gateway.config import load_gateway_config
         return load_gateway_config()
 

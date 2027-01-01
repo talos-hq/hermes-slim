@@ -33,6 +33,11 @@ logger = logging.getLogger("gateway.run")
 
 
 class GatewaySessionAgentMixin:
+    if TYPE_CHECKING:
+        # Declarations only: TurnRunner.__init__ (gateway/run_turn_runner.py) sets both.
+        _runner: GatewayRunner
+        _ctx: TurnContext
+
     # ── agent resolution (cache reuse vs fresh build) ───────────────────────────────────────
 
     @dataclasses.dataclass
@@ -93,7 +98,8 @@ class GatewaySessionAgentMixin:
         socket teardown while the idle sweeper waits on this lock). The turn rebuilds a fresh agent, so
         the caller does a SOFT release that keeps sandbox / browser / bg processes."""
         from gateway.run import _AGENT_PENDING_SENTINEL
-        evicted = self._runner._agent_cache.pop(self._ctx.session_key, None)
+        cache_key: Any = self._ctx.session_key
+        evicted = self._runner._agent_cache.pop(cache_key, None)
         agent = evicted[0] if isinstance(evicted, tuple) and evicted else None
         return agent if agent and agent is not _AGENT_PENDING_SENTINEL else None
 
@@ -233,6 +239,7 @@ class GatewaySessionAgentMixin:
         if found.reused and agent is not None and locked and getattr(agent, "_fallback_activated", False):
             # A cached agent already moved onto a fallback provider cannot serve a confirmed lock.
             found.evicted, found.reused, agent = agent, False, None
+            assert cache_lock is not None and cache is not None  # a reused agent came from this cache
             with cache_lock:
                 cache.pop(ctx.session_key, None)
         if found.reused and agent is not None:

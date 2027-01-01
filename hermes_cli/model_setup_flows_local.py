@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Any
 
 _POLL_S = 0.2
 _PAUSE_WAIT_S = 15.0
@@ -124,8 +125,8 @@ def _model_flow_local(config, current_model=""):
     from hermes_cli.setup import prompt_yes_no
     from hermes_cli.web_routers import local_models as lm
 
-    hw = lm.local_models_hardware()
-    status = lm.local_models_status()
+    hw: dict[str, Any] = lm.local_models_hardware()  # JSON-shaped status: mixed value types
+    status: dict[str, Any] = lm.local_models_status()
     gpu = f"{hw['gpu_name']} · " if hw.get("gpu_name") else ""
     print(f"  Machine:  {gpu}{hw.get('vram_label')} {'unified' if hw.get('uma') else 'GPU'} memory · "
           f"{lm._human_gb(hw.get('ram_total_bytes') or 0)} RAM")

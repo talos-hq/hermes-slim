@@ -19,6 +19,9 @@ _LockType = type(threading.Lock())
 class HostedRoomSessionError(RuntimeError):
     """Raised when an in-process session operation is rejected."""
 
+    # Set by the caller that knows the submit was refused before admission; read with getattr.
+    not_admitted: bool
+
     def __init__(self, method: str, code: int, message: str) -> None:
         super().__init__(f"{method} failed: {message}")
         self.method = method

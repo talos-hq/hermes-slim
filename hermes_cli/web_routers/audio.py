@@ -14,6 +14,7 @@ import threading
 import asyncio
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 from fastapi import APIRouter
@@ -552,8 +553,12 @@ async def transcribe_stream_ws(ws: WebSocket) -> None:
 
     def _open():
         from speech.transcription.streaming import open_streaming_session
+
+        def _on_partial(text: str) -> None:
+            loop.call_soon_threadsafe(partials.put_nowait, text)
+
         with grant_home_scope(grant), _config_profile_scope(profile):
-            return open_streaming_session(on_partial=lambda text: loop.call_soon_threadsafe(partials.put_nowait, text))
+            return open_streaming_session(on_partial=_on_partial)
 
     session = None
     with contextlib.suppress(Exception):

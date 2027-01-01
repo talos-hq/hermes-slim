@@ -91,6 +91,7 @@ def _diff_ansi() -> dict[str, str]:
     colors = {k: _fg(*rgb) for k, (_, rgb) in _DIFF_FG.items()} | {k: v[3] for k, v in _DIFF_BG.items()}
     try:
         skin = _get_skin()
+        assert skin is not None  # a missing skin was always suppressed below as AttributeError
         for key, (skin_key, fallback) in _DIFF_FG.items():
             h = skin.get_color(skin_key, "")
             colors[key] = _fg(*(_hex_rgb(h) if h and len(h) == 7 and h[0] == "#" else fallback))
@@ -487,7 +488,7 @@ _PREVIEW_BUILDERS = {
 }
 
 
-def build_tool_preview(tool_name: str, args: dict, max_len: int | None = None) -> str | None:
+def build_tool_preview(tool_name: str, args: dict | None, max_len: int | None = None) -> str | None:
     """Build a short preview of a tool call's primary argument for display.
 
     *max_len* ``None`` defers to the global ``_tool_preview_max_len``; ``0`` means unlimited.
@@ -871,14 +872,22 @@ class KawaiiSpinner:
         except Exception:
             return fallback
 
-    get_waiting_faces = classmethod(lambda cls: cls._skin_spinner_list("waiting_faces", cls.KAWAII_WAITING))
-    get_thinking_faces = classmethod(lambda cls: cls._skin_spinner_list("thinking_faces", cls.KAWAII_THINKING))
+    @classmethod
+    def get_waiting_faces(cls) -> list:
+        return cls._skin_spinner_list("waiting_faces", cls.KAWAII_WAITING)
+
+    @classmethod
+    def get_thinking_faces(cls) -> list:
+        return cls._skin_spinner_list("thinking_faces", cls.KAWAII_THINKING)
+
     @classmethod
     def _catalog_thinking_verbs(cls) -> list[str]:
         verbs = [v.strip() for v in t("display.thinking_verbs").split(",") if v.strip()]
         return verbs if verbs and verbs != ["display.thinking_verbs"] else cls.THINKING_VERBS
 
-    get_thinking_verbs = classmethod(lambda cls: cls._skin_spinner_list("thinking_verbs", cls._catalog_thinking_verbs()))
+    @classmethod
+    def get_thinking_verbs(cls) -> list:
+        return cls._skin_spinner_list("thinking_verbs", cls._catalog_thinking_verbs())
 
     def __init__(self, message: str = "", spinner_type: str = 'dots', print_fn=None):
         self.message = message

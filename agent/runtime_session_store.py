@@ -17,6 +17,7 @@ import queue
 import sys
 import threading
 import time
+from typing import Any
 from hermes_dir_acl import make_user_dir
 
 logger = logging.getLogger(__name__)
@@ -306,7 +307,7 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
                     self._reconcile_adopted(adopted)
             else:
                 reconciled = False
-                self.journal = {'scope': self.scope, 'next_sequence': 1, 'pending': []}
+                self.journal: dict[str, Any] = {'scope': self.scope, 'next_sequence': 1, 'pending': []}
                 self._save(self.journal)
             if self.journal['pending']:
                 self.retry_pending()
@@ -500,7 +501,7 @@ class RuntimeSessionStore(RuntimeSessionCompressionMixin, RuntimeSessionLifecycl
         # as the owner's (``on_contended``: a busy-database notice; the RPC try never raises it).
         from types import SimpleNamespace
         from persistence.authority.coordination import acquire_turn_lease_waiting
-        attempts = SimpleNamespace(try_acquire_turn_lease=lambda *, session_id, holder, ttl_seconds, patience_s:
+        attempts: Any = SimpleNamespace(try_acquire_turn_lease=lambda *, session_id, holder, ttl_seconds, patience_s:
                                    self.try_acquire_session_turn_lease(session_id, holder, ttl_seconds=ttl_seconds,
                                                                        patience_s=patience_s))
         return acquire_turn_lease_waiting(attempts, session_id=session_id, holder=holder,

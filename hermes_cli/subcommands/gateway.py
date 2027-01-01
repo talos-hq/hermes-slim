@@ -28,7 +28,7 @@ class _GatewayCommandParser(argparse.ArgumentParser):
         self.json_verb = json_verb
         super().__init__(*args, **kwargs)
 
-    def parse_known_args(self, args=None, namespace=None):
+    def parse_known_args(self, args=None, namespace=None):  # pyright: ignore[reportIncompatibleMethodOverride]  # typeshed overloads it
         parsed, unknown = super().parse_known_args(args, namespace)
         if self.json_verb and unknown:
             self.error("unknown arguments")
@@ -59,7 +59,7 @@ def _add_system_flag(parser: argparse.ArgumentParser) -> None:
 
 
 def build_gateway_parser(
-    subparsers, *, cmd_gateway: Callable, cmd_proxy: Callable, cmd_gateway_enroll: Callable
+    subparsers, *, cmd_gateway: Callable | None, cmd_proxy: Callable | None, cmd_gateway_enroll: Callable | None
 ) -> None:
     """Attach the ``gateway`` and ``proxy`` subcommands to ``subparsers``."""
     gateway_parser = subparsers.add_parser("gateway", help="Messaging gateway management",

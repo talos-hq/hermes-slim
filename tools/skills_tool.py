@@ -793,6 +793,7 @@ def skill_view(
         error, skill_dir, skill_md = locate_skill(name, local_category_name, roots)
         if error is not None:
             return error
+        assert skill_md is not None  # locate_skill sets skill_md whenever it returns no error
         try:  # read once — reused for platform check and main content
             content = _read_skill_text(skill_md)
         except Exception as e:

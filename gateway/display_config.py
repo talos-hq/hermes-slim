@@ -146,7 +146,7 @@ _TRUTHY = {"true", "1", "yes", "on"}
 _FALSY = {"false", "0", "no"}
 
 
-def _norm_tristate(on: str, off: str, choices: set, extra_truthy: set = frozenset()):
+def _norm_tristate(on: str, off: str, choices: set, extra_truthy: set | frozenset = frozenset()):
     """Normaliser for bool-or-keyword settings: bools/truthy tokens → *on*, falsy → *off*, a known
     choice → itself. An unrecognised value → ``None``: a typo must not fail open into *on* (#142368)."""
     def norm(value: Any) -> str | None:

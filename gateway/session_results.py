@@ -1,6 +1,7 @@
 """Exact execution results commit with settlement, before delivery/publication."""
 import re
 from contextvars import ContextVar
+from typing import Any
 
 execution_result: ContextVar[dict | None] = ContextVar("execution_result", default=None)
 
@@ -36,7 +37,7 @@ def record_terminal_failure(result):
 _INLINE_MEDIA = re.compile(r"data:[\w.+-]+/[\w.+-]+;base64,[A-Za-z0-9+/=\s]*")
 
 
-def _redacted(value):
+def _redacted(value: Any) -> Any:
     """The stored result is a state.db copy of the model's answer and history: redacted at this
     storage boundary like every transcript row (``security.redact_secrets``), except base64
     inline media. The live viewer prints the completion event, never this copy."""

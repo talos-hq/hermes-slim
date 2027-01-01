@@ -553,7 +553,7 @@ class SamplingHandler:
             )
         return resolved_model, None
 
-    def _build_llm_call(self, params, resolved_model: str) -> Callable[[], object]:
+    def _build_llm_call(self, params, resolved_model: str | None) -> Callable[[], object]:
         from agent.auxiliary_client import call_llm  # health: allow PLC0415 -- lazy auxiliary LLM client
 
         messages = self._convert_messages(params)

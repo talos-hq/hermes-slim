@@ -6,6 +6,7 @@ import contextvars
 import logging
 import os
 import threading
+from typing import Any
 
 from fastapi import FastAPI
 from hermes_cli.pty_session import run_reaper
@@ -178,7 +179,8 @@ async def standalone_lifespan(app: "FastAPI"):
         if session_relay is not None:
             await session_relay.stop()  # releases the gateway; one it auto-started idle-exits on its own
         try:
-            tui_gateway.server.clear_tui_message_injector()
+            tui_server_mod: Any = tui_gateway.server  # clear_tui_message_injector is bound in at runtime
+            tui_server_mod.clear_tui_message_injector()
         except Exception:
             logger.debug("TUI message injector clear skipped", exc_info=True)
         if hosted_room_start_thread is not None:

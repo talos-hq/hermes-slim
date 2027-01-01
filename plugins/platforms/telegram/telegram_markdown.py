@@ -2,6 +2,7 @@
 
 import bisect
 import re
+from typing import Any, Optional
 
 from gateway.platforms.helpers import convert_table_to_bullets as _wrap_markdown_tables
 from plugins.platforms.telegram.rich_code_regions import map_outside_code
@@ -95,7 +96,7 @@ def _pair_emphasis(text: str) -> list:
     return tokens
 
 
-def _star_token(text: str, start: int, end: int):
+def _star_token(text: str, start: int, end: int) -> Optional[list[Any]]:
     """The delimiter token for the ``*`` run text[start:end], or ``None`` when it is one escaped star."""
     slash = start
     while slash > 0 and text[slash - 1] == "\\":
@@ -282,6 +283,7 @@ def _render_emphasis(tokens: list, stash, escape) -> str:
         for kind in closes:
             depth[kind] -= 1
             if depth[kind] == 0:
+                assert group is not None  # a kind closes only while its depth is open, so a group exists
                 group.append(_EMPHASIS_MARK[kind])
         if group is not None and not any(depth.values()):
             parts.append(stash("".join(group)))

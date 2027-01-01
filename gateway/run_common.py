@@ -46,11 +46,12 @@ async def abort_startup_if_shutdown_requested(runner: Any, *, check: bool = True
     shutdown_event = getattr(runner, "_shutdown_event", None)
     if isinstance(shutdown_event, asyncio.Event) and shutdown_event.is_set():
         return True
-    stop = getattr(runner, "stop", None)
-    if callable(stop):
-        await stop(
+    stop: Any = getattr(runner, "stop", None)
+    if stop is not None and callable(stop):
+        stop_call: Any = stop(
             restart=bool(getattr(runner, "_restart_requested", False)),
             detached_restart=bool(getattr(runner, "_restart_detached", False)),
             service_restart=bool(getattr(runner, "_restart_via_service", False)),
         )
+        await stop_call
     return True

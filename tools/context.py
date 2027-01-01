@@ -63,7 +63,7 @@ import threading
 import time
 from collections.abc import Callable, Generator
 from dataclasses import dataclass
-from typing import Optional, TypedDict
+from typing import Any, Optional, TypedDict
 
 from utils import env_var_enabled
 
@@ -82,7 +82,7 @@ if _DEBUG_INTERRUPT:
 
 # Interrupted thread idents + optional user-safe cause (never the user's message text).
 _interrupted_threads: set[int] = set()
-_interrupt_reasons: dict[int, str] = {}
+_interrupt_reasons: dict[int | None, str] = {}
 # Threads asked to YIELD: hand a long-running foreground command to the background
 # instead of killing it, so a mid-turn user message is not parked behind it.
 _yield_threads: set[int] = set()
@@ -291,7 +291,7 @@ def require_host_feature(feature: str, what: str) -> None:
 
 # --- Worker threads ---
 
-def prompt_callback_accessors():
+def prompt_callback_accessors() -> tuple[tuple[Callable[[], Any], Callable[[Any], None]], ...]:
     """(getter, setter) pairs for every thread-local prompt callback a tool may need mid-dispatch
     (lazy: terminal_tool imports approval.gate at load, so a top-level import risks a cycle).
     Add a new per-thread prompt here — a callback missing from this table is silently absent on
@@ -352,7 +352,7 @@ def propagate_context_to_thread(target: Callable) -> Callable:
     """
     ctx = contextvars.copy_context()
     # (setter, parent callback) pairs; None when the callback API could not be captured.
-    installs = None
+    installs: tuple[tuple[Callable[[Any], None], Any], ...] | None = None
     try:
         installs = tuple((setter, getter()) for getter, setter in prompt_callback_accessors())
     except Exception:

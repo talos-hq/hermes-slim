@@ -228,7 +228,8 @@ def wrap_progress_callback(inner_cb, writer: LiveTranscriptWriter):
         if callable(getattr(inner_cb, "_flush", None)):
             inner_cb._flush()
 
-    _cb._flush = _flush
+    marked: Any = _cb
+    marked._flush = _flush
     return _cb
 
 

@@ -54,7 +54,7 @@ def _check_vault_available() -> bool:
     """Schema-gate: the vault rides with the browser. An empty vault still needs save_login so the
     agent can offer to remember a login the first time it meets a form; hiding the tool until an item
     exists meant nobody ever discovered the feature. Deferral keeps that presence nearly free."""
-    from agent.browser_page_registry import list_providers  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
+    from agent.browser_page_registry import list_providers
     from browser.session_cdp import get_cdp_override_raw
     from tools.browser_use_cli import browser_exec_available
     return bool(browser_exec_available() or get_cdp_override_raw() or list_providers())
@@ -497,7 +497,7 @@ def browser_vault_list() -> str:
             errors.append({"backend": backend.name, "error": str(exc)[:200]})
             continue
         for meta in metas:
-            entry = {"handle": meta.id, "backend": backend.name, "label": meta.label, "kind": meta.kind,
+            entry: dict[str, Any] = {"handle": meta.id, "backend": backend.name, "label": meta.label, "kind": meta.kind,
                      "origin": meta.origin, "available": meta.kind == "login" or bool(meta.origin)}
             if len(meta.allowed_origins) > 1:
                 entry["allowed_origins"] = list(meta.allowed_origins)
@@ -754,6 +754,7 @@ def browser_vault_fill(handle: str, task_id: Optional[str] = None, *, with_ident
     try:
         meta = backend.get_meta(handle) if backend is not None else None
     except UnlockRequired:
+        assert backend is not None  # get_meta only raises UnlockRequired when it was given a backend
         return json.dumps({"success": False, "error_type": "unlock_required",
                            "error": f"{backend.display_name} locked again; call browser_vault action=unlock."})
     if backend is None or meta is None:
@@ -876,7 +877,7 @@ def _trusted_typing_fill(supervisor: Any, task_id: str, type_fills: list[dict[st
     )
     from agent.vault_store import scrub_secret_from_text
 
-    last = {"failure": None, "document": None}  # the latest script's refusal, and its document
+    last: dict[str, Any] = {"failure": None, "document": None}  # the latest script's refusal, and its document
 
     def _abort(error_type: str, message: str) -> dict[str, Any]:
         # A script refused because the channel moved or a human took over names that cause, not the

@@ -24,6 +24,7 @@ from hermes_platform.resolver import system_tool
 
 
 class RuntimeStartError(RuntimeError):
+    state: RuntimeState  # annotation only, set in __init__
     def __init__(self, reason: str, state: RuntimeState = "inaccessible", *, detail: str | None = None):
         # ``reason`` is the stable code callers match on; ``detail`` is what the user reads.
         super().__init__(reason)

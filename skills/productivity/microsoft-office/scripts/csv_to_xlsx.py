@@ -69,6 +69,7 @@ def main(argv=None):
 
     wb = Workbook()
     ws = wb.active
+    assert ws is not None  # a new Workbook always has its first sheet
     ws.title = args.sheet_name
     for i, row in enumerate(rows):
         if args.no_infer or i == 0:

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session-scoped roster and bounded live transcript snapshots for shared clients.
 
 Async projection adapted from JoaoMarcos44's PR #70899; controls reuse the
@@ -5,6 +6,23 @@ existing subagent.steer RPC rather than introducing a second steering runtime.
 """
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from .methods_session import _str_param
+    from .methods_tools import _session_home_scope
+    from .server import (
+        _current_session_steer_authority,
+        _err,
+        _hermes_home,
+        _ok,
+        _profile_db,
+        _profile_home,
+        _served_profile_homes,
+    )
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method

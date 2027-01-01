@@ -14,7 +14,7 @@ import logging
 import time
 import uuid
 from contextlib import nullcontext, suppress
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
 from gateway.config import Platform
 from gateway.delivery import prime_revived_egress
@@ -24,6 +24,11 @@ from gateway.platforms.event import MessageEvent, MessageType
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_notifications import GatewayNotificationsMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_turn import GatewayTurnMixin
 
 # Log-record parity with the origin module.
 # A queued tick's admission commits right after its claim is saved; never release a claim younger than this.
@@ -34,6 +39,23 @@ logger = logging.getLogger("gateway.run")
 
 class GatewayGoalsMixin:
     """Goal/heartbeat continuation, post-turn hooks and loop-wakeup watcher methods for GatewayRunner."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _build_process_event_source = GatewayNotificationsMixin._build_process_event_source
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _enqueue_fifo = GatewayBusySessionMixin._enqueue_fifo
+        _is_session_running = GatewayRunner._is_session_running
+        _is_user_authorized_for_source = GatewayRunner._is_user_authorized_for_source
+        _profile_scope_for_source = GatewayTurnMixin._profile_scope_for_source
+        _queue_depth = GatewayBusySessionMixin._queue_depth
+        _restored_source = GatewayAuthorizationMixin._restored_source
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _running: bool
+        _running_agents = GatewayRunner._running_agents
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        async_session_store = GatewayRunner.async_session_store
+        config = GatewayRunner.config
 
     # ── /goal — persistent cross-turn goals (Ralph-style loop) ──────────
     def _goal_max_turns_from_config(self) -> int:
@@ -426,7 +448,8 @@ class GatewayGoalsMixin:
         # The turn's tick claim; an unnamed internal wake (no message id) is None and may complete the
         # tick, any other turn ("") never does while a claim is held.
         tick = loop_tick_id(event) or (None if is_internal and not getattr(event, "message_id", None) else "")
-        hooks = [("loop completion", functools.partial(self._post_turn_loop_completion, turn_id=tick))]
+        hooks: list[tuple[str, Callable[..., Awaitable[None]]]] = [
+            ("loop completion", functools.partial(self._post_turn_loop_completion, turn_id=tick))]
         if final_text.strip() and not failed:
             hooks.insert(0, ("goal continuation", self._post_turn_goal_continuation))
         for label, hook in hooks:
@@ -486,7 +509,7 @@ class GatewayGoalsMixin:
 
         mgr = await self._post_turn_manager(session_entry, "loop completion", "loops", _load)
         state = mgr.state if mgr is not None else None
-        if state is None or not state.awaiting_response:
+        if mgr is None or state is None or not state.awaiting_response:
             return
         if getattr(state, "queued_turn", "") and turn_id is not None and turn_id != state.queued_turn:
             return  # another turn (the reply the tick queued behind): only the tick's own turn completes it
@@ -567,7 +590,7 @@ class GatewayGoalsMixin:
         entry = store.lookup_by_session_id(sid) if store is not None else None
         if entry is None or entry.suspended:
             return None, None
-        if (source := self._restored_source(entry)) is None:  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+        if (source := self._restored_source(entry)) is None:  # GatewayRunner mixin
             return None, None
         row = (db := _get_session_db()) and db.sessions.get(SessionId(sid))
         if row is None or row.ended_at is not None or viewer_driven(active_authority(self), source.chat_id):
@@ -598,7 +621,7 @@ class GatewayGoalsMixin:
         if route.get("platform") and route.get("chat_id"):
             source, session_key = self._loop_route_source(route, route.get("profile") or profile)
         else:  # route-less: the classic CLI's, ours only once no viewer drives it and its chat is open
-            source, session_key = await self._run_in_executor_with_context(  # ty: ignore[missing-attribute]  # GatewayRunner mixin
+            source, session_key = await self._run_in_executor_with_context(  # GatewayRunner mixin
                 self._orphaned_loop_source, sid, profile)
         if source is None:
             return

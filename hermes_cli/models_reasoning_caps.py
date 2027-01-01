@@ -92,7 +92,7 @@ def _load_reasoning_caps_disk(url: str) -> tuple[Optional[Caps], float]:
     """Return ``(caps, age_seconds)`` for *url*, or ``(None, 0.0)``."""
     entry = _read_reasoning_caps_disk().get(url)
     caps = entry.get("caps") if isinstance(entry, dict) else None
-    if not isinstance(caps, dict) or not caps:
+    if not isinstance(entry, dict) or not isinstance(caps, dict) or not caps:
         return None, 0.0
     try:
         age = max(0.0, time.time() - float(entry.get("ts") or 0))

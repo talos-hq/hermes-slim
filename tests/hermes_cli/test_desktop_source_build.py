@@ -64,3 +64,10 @@ def test_skip_build_source_checks_artifacts_without_provisioning(desktop_source)
     (electron / "package.json").write_text('{}')
     main_desktop.cmd_gui(Namespace(source=True, skip_build=True, build_only=True))
     assert acquired == []
+
+
+def test_a_desktop_build_without_pnpm_says_so(tmp_path):
+    from hermes_cli.main_desktop import build_prepared_desktop
+
+    with pytest.raises(RuntimeError, match="pnpm was not found"):
+        build_prepared_desktop(tmp_path / "apps/desktop", source_mode=True, pnpm=None, env={"PATH": ""})

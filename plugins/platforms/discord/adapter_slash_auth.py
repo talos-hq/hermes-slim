@@ -1,20 +1,26 @@
 """Slash-command authorization verdict for the Discord adapter: the on_message gates, side-effect free."""
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Optional, Tuple
 
 try:
     import discord
 except ImportError:  # the adapter does not start without discord.py
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     discord = None
+
+if TYPE_CHECKING:
+    from plugins.platforms.discord.adapter import DiscordAdapter
 
 
 class DiscordSlashAuthMixin:
-    _get_parent_channel_id: Callable[[Any], Optional[str]]
-    _discord_channel_keys_from_channel: Callable[..., set]
-    _get_allowed_channels: Callable[[], set]
-    _get_ignored_channels: Callable[[], set]
-    _is_allowed_user: Callable[..., bool]
+    if TYPE_CHECKING:  # host methods: the aliases keep DiscordAdapter's real signatures
+        _get_parent_channel_id = DiscordAdapter._get_parent_channel_id
+        _discord_channel_keys_from_channel = DiscordAdapter._discord_channel_keys_from_channel
+        _get_allowed_channels = DiscordAdapter._get_allowed_channels
+        _get_ignored_channels = DiscordAdapter._get_ignored_channels
+        _is_allowed_user = DiscordAdapter._is_allowed_user
     _refresh_live_gates: Callable[[], None]
 
     # ── Slash command authorization ─────────────────────────────────────

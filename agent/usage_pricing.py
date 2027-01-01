@@ -285,6 +285,8 @@ _SNAPSHOTS: tuple[tuple[str, Optional[str], str, dict], ...] = (
 )
 
 _OFFICIAL_DOCS_PRICING: dict[tuple[str, str], PricingEntry] = {}
+# Loop names pre-bound so the `del` below is provably defined (the literal tuples are never empty).
+_provider = _url = _version = _rows = _models = _rates = _entry = _model = None
 for _provider, _url, _version, _rows in _SNAPSHOTS:
     for _models, _rates in _rows.items():
         _entry = _snap(*_rates, version=_version, url=_url)
@@ -328,6 +330,7 @@ for _slug, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _writ
 del _slug, _inp, _out, _read, _write, _inp_above, _out_above, _read_above, _write_above
 
 # https://developers.openai.com/api/docs/models/gpt-6.2-astra (and gpt-6.2-sol).
+_slug = _inp = _out = _read = _write = None
 for _slug, (_inp, _out, _read, _write) in {
     "gpt-6.2-astra": ("8.00", "40.00", "0.40", "10.00"),
     "gpt-6.2-sol": ("2.00", "10.00", "0.10", "2.50"),
@@ -398,6 +401,7 @@ del _BEDROCK_URL, _ANTHROPIC_URL, _GOOGLE_URL, _OPUS, _SONNET, _OPUS_5_5, _FABLE
 # picker variants are the same model with the suffix stripped on the wire.
 # The direct Gemini provider emits preview IDs for two models; key the snapshot
 # by both the documented stable name and the emitted ID.
+_provider = _alias = _canonical = None
 for _provider, _alias, _canonical in (
     *(("openai", f"{m}-{suffix}", m)
        for m in ("gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol")

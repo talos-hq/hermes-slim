@@ -75,7 +75,7 @@ _MARKERS = (
     ("_reset_from", SessionLineageKind.RESET),
 )
 _MARKER_OF_KIND = {kind: key for key, kind in _MARKERS}
-_TITLE_SOURCES = {source.value: source for source in TitleSource}
+_TITLE_SOURCES: dict[str | None, TitleSource] = {source.value: source for source in TitleSource}  # None looks up to None
 _TITLE_HELD = re.compile(r"Title '(?P<title>.*)' is already in use by session (?P<holder>.+)", re.DOTALL)
 _CANONICAL_TITLE_LOCKED = "This is the bot's canonical Bot Chat"
 # The content hash a listing row's ``tool_names`` holds when the row was read without the prompt-store join.
@@ -489,7 +489,8 @@ class SQLiteSessionRepository:
         with refusals(holder, session_id):
             row, conflict = holder._execute_write(_atomic)
             if conflict is None:
-                return session_record(row)
+                done_row: Any = row  # the row is None only with a conflict, which is handled below
+                return session_record(done_row)
             code, message = conflict
             if code == "title":
                 with _title_refusals(session_id):

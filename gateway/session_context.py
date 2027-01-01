@@ -8,6 +8,7 @@ other's routing ids.  ``get_session_env`` is a drop-in for ``os.getenv``.
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from collections.abc import Callable
 from typing import Any, Iterator
 
 # "Never set here" (falls back to os.environ for CLI/cron) vs "" = explicitly cleared (no fallback).
@@ -238,7 +239,7 @@ def bound_webhook_delivery_platforms() -> tuple[str, ...] | None:
     """``MessageEvent.webhook_delivery_platforms`` of the turn this context runs, ``None`` with no
     turn bound or for a turn no webhook route produced."""
     event = _SESSION_TURN_EVENT.get()
-    reader = getattr(event, "webhook_delivery_platforms", None)
+    reader: Callable[[], tuple[str, ...] | None] | None = getattr(event, "webhook_delivery_platforms", None)
     return reader() if callable(reader) else None
 
 

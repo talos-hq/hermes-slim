@@ -204,7 +204,7 @@ def render_report(needs: dict[str, dict[str, Any]] | None, verdict: dict[str, An
     """Per-job lines plus ::error:: annotations for the failed set."""
     lines: list[str] = []
     for name in sorted(needs or {}):
-        result = (needs[name] or {}).get("result", "unknown")
+        result = ((needs or {})[name] or {}).get("result", "unknown")
         icon = {"success": "✅", "skipped": "⏭️"}.get(result, "❌")
         lines.append(f"{icon} {name}: {result}")
     if verdict["failed"]:
@@ -214,7 +214,7 @@ def render_report(needs: dict[str, dict[str, Any]] | None, verdict: dict[str, An
 
 
 def main(argv: list[str] | None = None, fetch: Callable[[str], Any] = _github_get) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument(
         "--release",
         action="store_true",

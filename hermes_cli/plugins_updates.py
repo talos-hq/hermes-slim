@@ -102,6 +102,7 @@ def check_local_provenance(prov: Provenance) -> CheckResult:
         result.reason = "no provenance; not auto-updatable"
         return result
     if prov.klass is ProvenanceClass.DRIFT:
+        assert prov.row is not None  # plugins_provenance classifies DRIFT only for a sidecar row
         result.reason = (
             f"provenance drift — sidecar records {prov.row.get('source')!r} "
             "but the dir has no .git; reinstall from the recorded source"
@@ -233,6 +234,7 @@ def check_provenanced(
         # version, so `current` reports the installed version, not the
         # recorded revision sha.
         result.current = installed_version
+        assert result.latest is not None  # parse_feed_yml rejects a feed without a version string
         result.update_available = _version_is_newer(result.latest, installed_version)
         if result.update_available is None:
             result.reason = (

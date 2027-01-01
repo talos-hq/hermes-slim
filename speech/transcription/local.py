@@ -157,7 +157,7 @@ def _get_idle_unload_seconds(local_cfg: dict[str, Any]) -> int:
     return max(_config_number(local_cfg, "unload_after_idle_seconds", 0, int), 0)
 
 
-def _hub_cache_miss_error() -> type:
+def _hub_cache_miss_error() -> type[BaseException]:
     """Exception faster-whisper raises for a model missing from the local Hub cache.
 
     ``huggingface_hub`` is an optional dependency (it arrives with faster-whisper); when it is
@@ -318,6 +318,7 @@ def _transcribe_local_command(
             prepared_input, prep_error = _prepare_local_audio(file_path, output_dir)
             if prep_error:
                 return _error_result(prep_error)
+            assert prepared_input is not None  # _prepare_local_audio returns a path whenever it returns no error
             command = command_template.format(
                 input_path=shlex.quote(prepared_input), output_dir=shlex.quote(output_dir),
                 language=shlex.quote(language), model=shlex.quote(normalized_model))

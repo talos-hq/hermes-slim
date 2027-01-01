@@ -1,5 +1,10 @@
 """Author classification and fresh membership checks for owner-held durable native inputs."""
 import asyncio
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.discord.adapter import DiscordAdapter, commands
+    from typing import Optional
 
 
 def is_automated_message(message) -> bool:
@@ -11,6 +16,11 @@ def is_automated_message(message) -> bool:
 
 
 class DiscordAuthorizationMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _client: Optional[commands.Bot]
+        _gate_csv_set = DiscordAdapter._gate_csv_set
+        _gate_raw = DiscordAdapter._gate_raw
+
     async def reauthorize_native_roles(self, source):
         from plugins.platforms.discord.adapter import _read_dm_role_auth_guild
         from gateway.config import Platform, PlatformConfig, load_gateway_config

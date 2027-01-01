@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session flush / reaping / orphan sweep / cross-backend heartbeat: exit-flush signal handlers, idle + LRU
 eviction (compacting a cache-expiry-due chat before release), the cache-expiry compaction ticker, orphaned
 session-row sweep, backend heartbeat refresher. Bodies are rebound onto server.py's
@@ -18,6 +19,56 @@ from typing import Any, Callable
 from tui_gateway._env import env_float
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import FanoutTransport
+    from utils import is_truthy_value
+    import atexit
+    import os
+    from .compute_host_bridge import _session_uses_compute_host
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        _EXIT_FLUSH_BUDGET_S,
+        _INCREMENTAL_FLUSH_INTERVAL_S,
+        _SESSION_TTL_S,
+        _WS_ORPHAN_REAP_GRACE_S,
+        _current_profile_name,
+        _detached_ws_transport,
+        _get_db,
+        _load_cfg,
+        _sessions,
+        _sessions_lock,
+    )
+    from .session_compression import (
+        CompressionBusy,
+        CompressionLockHeld,
+        _compress_session_history,
+        _manual_compress_turn,
+        _sync_session_key_after_compress,
+    )
+    from .session_lifecycle import (
+        SessionNotOwned,
+        _close_session_by_id,
+        _close_sessions_for_transport,
+        _interrupt_session_turn,
+        _own_live_lease_ids,
+        _pending_ws_reaps,
+        _reap_stale_deferred_leases,
+        _release_active_session_slot,
+        _schedule_ws_orphan_reap,
+        _session_has_active_delegations,
+        _session_holds_transcript_claim,
+        _ws_session_is_detached,
+    )
+    from .session_notifications import (
+        _session_owns_live_wakeup_schedule,
+        _session_owns_pending_process_notification,
+    )
+    from .session_registry import _session_pending_kind
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 # ── Flush-on-kill + periodic incremental flush ───────────────────────────
@@ -38,7 +89,7 @@ def _flush_session_messages(session: dict | None) -> bool:
 
     See #13121.
     """
-    agent = session.get("agent") if session else None
+    agent: Any = session.get("agent") if session else None
     snapshot = getattr(agent, "_session_messages", None) if hasattr(agent, "_persist_session") else None
     if not snapshot:
         return False
@@ -493,6 +544,7 @@ def _sweep_orphaned_session_rows() -> list[str]:
                 candidates += [getattr(session.get("agent"), "session_id", None), session.get("session_key")]
             live_ids.update(str(c) for c in candidates if c)
     with _persistence_for(db) as persistence:
+        assert persistence is not None
         swept = list(persistence.maintenance.sweep_orphaned_sessions(
             max_idle_seconds=_SESSION_TTL_S, sources=_ORPHAN_SWEEP_SOURCES,
             exclude_ids=tuple(sorted(live_ids)), exclude_pinned=True))
@@ -527,9 +579,10 @@ def _backend_id_for_this_process() -> str:
 def _gateway_started_at() -> float:
     """Wall-clock time this process started (first-call time is a good-enough proxy: the heartbeat refresher
     runs after the gateway is fully wired up)."""
+    marker: Any = _gateway_started_at  # a function attribute; the checker does not model it
     if getattr(_gateway_started_at, "_t", None) is None:
-        _gateway_started_at._t = time.time()
-    return _gateway_started_at._t
+        marker._t = time.time()
+    return marker._t
 
 
 def _refresh_backend_heartbeat() -> None:
@@ -539,7 +592,8 @@ def _refresh_backend_heartbeat() -> None:
         return
     try:
         with _persistence_for(db) as persistence:
-            persistence.maintenance.register_backend_heartbeat(
+            store: Any = persistence
+            store.maintenance.register_backend_heartbeat(
                 backend_id=_backend_id_for_this_process(), pid=os.getpid(), started_at=_gateway_started_at(),
                 profile=_current_profile_name(), host=_reaper_hostname())
     except Exception:
@@ -576,7 +630,8 @@ def _start_backend_heartbeat_refresher() -> None:
         with contextlib.suppress(Exception):
             if (db := _get_db()) is not None:
                 with _persistence_for(db) as persistence:
-                    persistence.maintenance.clear_backend_heartbeat(_backend_id_for_this_process())
+                    store: Any = persistence
+                    store.maintenance.clear_backend_heartbeat(_backend_id_for_this_process())
 
     atexit.register(_atexit_clear)
     threading.Thread(target=_loop, name="hermes-gateway-heartbeat", daemon=True).start()

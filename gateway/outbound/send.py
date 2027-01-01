@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+from typing import Any
 
 
 logger = logging.getLogger(__name__)
@@ -336,6 +337,7 @@ def _not_configured_error(platform_name, platform, entry):
             state = ((record or {}).get("platforms") or {}).get(platform_name, {}).get("state")
             if state != "connected" or "present" in dotenv_state or not runtime_status_pid_is_live(record):
                 continue
+            assert record is not None  # a None record has no state, so it continued above
             msg += f" A gateway (pid {record.get('pid')}) running from {gw_home} has {platform_name} connected"
             msg += (f", so its credentials live only in that process's environment; add {names} to {env_path}."
                     if gw_home is home else
@@ -407,7 +409,7 @@ def _describe_media_for_mirror(media_files):
     return f"[Sent {kind} attachment]"
 
 
-def _maybe_skip_cron_duplicate_send(platform_name: str, chat_id: str, thread_id: str | None):
+def _maybe_skip_cron_duplicate_send(platform_name: str, chat_id: str | None, thread_id: str | None):
     """Skip redundant cron send_message calls when the scheduler will auto-deliver there."""
     from gateway.session_context import get_session_env
     auto_platform = get_session_env("HERMES_CRON_AUTO_DELIVER_PLATFORM", "").strip().lower()
@@ -515,7 +517,8 @@ async def _send_via_adapter(platform, pconfig, chat_id, chunk, *, thread_id=None
                     adapter, chat_id, chunk, media_files, thread_id=thread_id, metadata=metadata,
                     force_document=force_document)
             else:
-                make_coro = lambda: adapter.send(chat_id=chat_id, content=chunk, metadata=metadata)
+                send_adapter: Any = adapter
+                make_coro = lambda: send_adapter.send(chat_id=chat_id, content=chunk, metadata=metadata)
             result = await _dispatch_on_gateway_loop(
                 runner, make_coro, f"send_message: failed to schedule{' media send' if media_files else ''} on gateway loop")
         except asyncio.CancelledError:
@@ -606,6 +609,7 @@ async def _send_plugin_standalone(platform_name, pconfig, chat_id, message, chun
     sender, err = _plugin_standalone_sender(platform_name, label=policy.label or None)
     if err:
         return err
+    assert sender is not None  # no error means a sender; the calls below would fail on None anyway
     extra = {"force_document": force_document} if policy.forward_force_document else {}
     first_only = {"mentions": mentions} if mentions else {}
     empty_media = [] if policy.empty_list_between_chunks else None
@@ -683,8 +687,11 @@ async def _send_to_platform(platform, pconfig, chat_id, message, thread_id=None,
     # Telegram's plugin sender chunks internally on the *formatted* text (escaping inflates length).
     if platform == Platform.TELEGRAM:
         sender, err = _plugin_standalone_sender(platform_name)
-        return err or await sender(pconfig, chat_id, message, thread_id=thread_id, media_files=media_files,
-                                   force_document=force_document, **_optional_sender_kwargs(sender, notify=notify))
+        if err:
+            return err
+        assert sender is not None  # the plugin lookup returns a sender whenever it returns no error
+        return await sender(pconfig, chat_id, message, thread_id=thread_id, media_files=media_files,
+                            force_document=force_document, **_optional_sender_kwargs(sender, notify=notify))
     from gateway.platforms.base import BasePlatformAdapter
     max_len = _platform_max_length(platform)
     chunks = BasePlatformAdapter.truncate_message(message, max_len) if max_len else [message]

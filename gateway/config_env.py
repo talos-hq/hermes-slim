@@ -442,7 +442,8 @@ def builtin_platform_status(platform_id: str, yaml_cfg: dict) -> Optional[tuple[
 def _platform_layers(yaml_cfg: dict, names: set) -> tuple[dict, dict]:
     """*yaml_cfg*'s platform blocks for *names* only, as the loader's two inputs: the root layer
     (``platforms.<id>`` and top-level ``<id>:``) and the ``gateway:`` layer."""
-    gateway_section = yaml_cfg.get("gateway") if isinstance(yaml_cfg.get("gateway"), dict) else {}
+    gateway_raw = yaml_cfg.get("gateway")
+    gateway_section = gateway_raw if isinstance(gateway_raw, dict) else {}
     top = {"platforms": _only_keys(yaml_cfg.get("platforms"), names), **_only_keys(yaml_cfg, names)}
     nested = {"platforms": _only_keys(gateway_section.get("platforms"), names), **_only_keys(gateway_section, names)}
     return top, nested

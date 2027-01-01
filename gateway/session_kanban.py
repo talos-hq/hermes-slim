@@ -7,6 +7,7 @@ import threading
 import json
 from pathlib import Path
 import sqlite3
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -34,7 +35,8 @@ def build_kanban_policy(connection, params, config):
                     or task.current_run_id != params['run_id'] or run['task_id'] != task.id
                     or task.claim_lock != params['claim_lock'] or run['claim_lock'] != task.claim_lock):
                 raise AuthorityRefusal('stale_kanban_claim')
-            if Path(resolve_profile_env(task.assignee)).resolve() != Path(authority.profile_id).resolve():
+            assignee: Any = task.assignee
+            if Path(resolve_profile_env(assignee)).resolve() != Path(authority.profile_id).resolve():
                 raise AuthorityRefusal('profile_mismatch')
             bound = conn.execute("SELECT payload FROM task_events WHERE task_id=? AND run_id=? AND kind='owner_admitted' ORDER BY id DESC LIMIT 1",
                                  (task.id, task.current_run_id)).fetchone()
@@ -120,7 +122,8 @@ async def run_task(connection, params):
     import os
     import psutil
     from hermes_cli.process_identity import worker_birth
-    context = json.loads(policy.kanban_json)
+    kanban_json: Any = policy.kanban_json
+    context = json.loads(kanban_json)
 
     def admit_claim():
         # The Kanban DB is the cross-profile dispatch bus (busy_timeout up to 120 s): the claim

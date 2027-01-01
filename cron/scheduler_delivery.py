@@ -326,7 +326,7 @@ def _seed_cron_session(
 
 def _seed_cron_thread_session(
     job: dict, adapter, platform_name: str, chat_id: str, thread_id: str, mirror_text: str,
-    chat_name: Optional[str] = None, is_dm: bool = False, scope_id: Optional[str] = None,
+    chat_name: Optional[str] = None, is_dm: bool | None = False, scope_id: Optional[str] = None,
 ) -> None:
     """Seed the freshly-opened cron thread's session with the brief (never raises), else the
     user's in-thread reply resolves to a transcript without it. Threads are participant-shared
@@ -361,7 +361,7 @@ def _seed_cron_thread_session(
 
 
 def _seed_cron_channel_session(
-    job: dict, adapter, platform_name: str, chat_id: str, mirror_text: str, *, is_dm: bool,
+    job: dict, adapter, platform_name: str, chat_id: str, mirror_text: str, *, is_dm: bool | None,
     user_id: Optional[str], chat_name: Optional[str] = None, scope_id: Optional[str] = None,
 ) -> bool:
     """Seed the FLAT (thread_id=None) session for an ``in_channel`` delivery; True on success.
@@ -848,9 +848,9 @@ def _deliver_to_bot_chat(job: dict, content: str, profile: str, *,
                 return park(job, key, content, home, target, for_failure=for_failure, why="target profile not running")
             if owner is None:
                 return f"bot-chat delivery to profile '{profile_label}' unverified: no canonical Bot Chat"
+            failure_kwargs: dict[str, Any] = {"notification_category": "diagnostic"} if for_failure else {}
             try:  # A failure notice rides as ``diagnostic`` so the target's reply stays muted.
-                receipt = deliver_to_live_owner(home, owner, message, delivery_id=key,
-                    **({"notification_category": "diagnostic"} if for_failure else {}))
+                receipt = deliver_to_live_owner(home, owner, message, delivery_id=key, **failure_kwargs)
             except Exception as exc:
                 if (why := deferrable_failure(exc)) is None:
                     raise  # possibly admitted: keeps the unverified outcome
@@ -1323,7 +1323,7 @@ def _live_route_metadata(t: _TargetDelivery) -> tuple[Optional[str], dict, dict]
         # thread routing key (#80483).
         if route_thread_id and _named_dm_topic(t) is None:
             route_metadata["thread_id"] = route_thread_id
-        media_metadata = {"notify": t.notify_delivery}
+        media_metadata: dict[str, Any] = {"notify": t.notify_delivery}
         if thread_id:
             media_metadata["thread_id"] = thread_id
 
@@ -1718,7 +1718,8 @@ def _prepare_target_delivery(
     resolved, resolve_err = _resolve_target_transport(
         job, platform, platform_name, target, adapters, config)
     if resolved is None:
-        _note_target_error(job, resolve_err, delivery_errors)
+        error_text: Any = resolve_err  # _resolve_target_transport returns its error whenever it returns no transport
+        _note_target_error(job, error_text, delivery_errors)
         return None
     transport, pconfig, runtime_adapter, target_adapters = resolved
 
@@ -1764,8 +1765,7 @@ def _prepare_target_delivery(
         and (not thread_id or (
             origin_target and _origin_thread_is(job, thread_id) and _fresh_thread_overrides_origin_topic(pconfig)))
     ):
-        opened_thread_id = _open_continuable_cron_thread(
-            job, runtime_adapter, chat_id, loop) or None
+        opened_thread_id = _open_continuable_cron_thread(job, runtime_adapter, chat_id, loop) or None
         if opened_thread_id:
             thread_id = opened_thread_id
     return _TargetDelivery(

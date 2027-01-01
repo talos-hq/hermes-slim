@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("agent.conversation_compression")
@@ -115,7 +115,7 @@ def _session_was_rotated_by_compression(session_db: Any, session_id: str, store:
     if store is not None:
         record = store.sessions.get(session_id)
         return bool(record and record.ended_at is not None and record.end_reason == "compression")
-    getter = getattr(type(session_db), "get_session", None)
+    getter: Optional[Callable[..., Optional[dict[str, Any]]]] = getattr(type(session_db), "get_session", None)
     if not callable(getter):
         return False
     session = getter(session_db, session_id)
@@ -156,7 +156,7 @@ def _reopen_orphaned_parent(session_db: Any, session_id: str, store: Any = None)
 def _parent_deliberately_ended(session_db: Any, session_id: str, store: Any = None) -> bool:
     """True when the parent row was ended by a non-automatic reason. Fails OPEN: an
     unreadable row must not turn a cheap guard into a new way to lose compression."""
-    reader = getattr(session_db, "get_session", None)
+    reader: Optional[Callable[..., Optional[dict[str, Any]]]] = getattr(session_db, "get_session", None)
     if store is None and not callable(reader):
         return False
     try:

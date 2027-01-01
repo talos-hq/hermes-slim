@@ -120,7 +120,11 @@ class LoopCapConfig:
         """Build config from the ``tool_loop_guardrails.loop_caps`` section."""
         if not isinstance(data, Mapping):
             return cls()
-        return cls(**{f.name: _int_at_least(data.get(f.name), f.default, 0) for f in fields(cls)})
+        kwargs: dict[str, int] = {}
+        for f in fields(cls):
+            default: Any = f.default  # every field here has a default; MISSING is not reachable
+            kwargs[f.name] = _int_at_least(data.get(f.name), default, 0)
+        return cls(**kwargs)
 
 
 @dataclass(frozen=True)
@@ -159,7 +163,7 @@ class ToolCallGuardrailConfig:
             nested = section.get(key, data.get(name)) if isinstance(section, Mapping) else data.get(name)
             return _int_at_least(nested, getattr(d, name), 1)
 
-        thresholds = {name: threshold(name, *src) for name, src in _THRESHOLD_SOURCES.items()}
+        thresholds: dict[str, Any] = {name: threshold(name, *src) for name, src in _THRESHOLD_SOURCES.items()}
         return cls(loop_caps=LoopCapConfig.from_mapping(data.get("loop_caps")), **flags, **thresholds)
 
 

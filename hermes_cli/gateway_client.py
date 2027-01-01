@@ -206,6 +206,7 @@ class GatewayClient:
         return self
 
     async def __aexit__(self, *exc):
+        assert self.reader is not None  # __aenter__ always creates it before the block ends
         self.reader.cancel()
         with suppress(asyncio.CancelledError):
             await self.reader

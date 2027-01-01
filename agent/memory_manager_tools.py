@@ -4,7 +4,7 @@ tools are exposed on an agent's tool surface, and the injection of their schemas
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -83,7 +83,7 @@ def inject_memory_provider_tools(agent: Any) -> int:
             )
         return 0
 
-    get_schemas = getattr(memory_manager, "get_all_tool_schemas", None)
+    get_schemas: Optional[Callable[[], list[Any]]] = getattr(memory_manager, "get_all_tool_schemas", None)
     if not callable(get_schemas):
         return 0
 

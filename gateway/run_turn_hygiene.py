@@ -34,12 +34,36 @@ from utils import base_url_hostname
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_topics import GatewayTopicThreadsMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
 
 
 class GatewayTurnHygieneMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _HygieneAttempt = GatewayRunner._HygieneAttempt
+        _HygieneSettings = GatewayRunner._HygieneSettings
+        _cleanup_agent_resources_off_loop = GatewayShutdownMixin._cleanup_agent_resources_off_loop
+        _defer_agent_cleanup_until_future_done = GatewayShutdownMixin._defer_agent_cleanup_until_future_done
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _event_thread_metadata = GatewayTurnMixin._event_thread_metadata
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _rebind_turn_lease = GatewayAgentCacheMixin._rebind_turn_lease
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _session_has_compression_in_flight = GatewayBusySessionMixin._session_has_compression_in_flight
+        _sync_telegram_topic_binding = GatewayTopicThreadsMixin._sync_telegram_topic_binding
+        _track_deferred_agent_worker = GatewayShutdownMixin._track_deferred_agent_worker
+        async_session_store = GatewayRunner.async_session_store
+        persistence = GatewayRuntimeInitMixin.persistence
+
     @dataclasses.dataclass
     class _HygienePlan:
         """Hygiene pre-check outcome for one turn."""
@@ -147,11 +171,11 @@ class GatewayTurnHygieneMixin:
             # custom_providers per-model context_length fallback (as in run_agent.py); needs base_url.
             if hs.config_context_length is None and hs.base_url:
                 with suppress(TypeError, ValueError):
+                    from hermes_cli.config import (
+                        get_compatible_custom_providers as _gw_gcp,
+                        get_custom_provider_context_length as _gw_gccl,
+                    )
                     try:
-                        from hermes_cli.config import (
-                            get_compatible_custom_providers as _gw_gcp,
-                            get_custom_provider_context_length as _gw_gccl,
-                        )
                         _hyg_custom_providers = _gw_gcp(hs.data)
                     except Exception:
                         _hyg_custom_providers = hs.data.get("custom_providers")
@@ -679,7 +703,8 @@ class GatewayTurnHygieneMixin:
         from agent.prompt_caching import refresh_auto_cache_ttl
         from run_agent import AIAgent
         try:
-            _hyg_record = await self.persistence.aio.sessions.get(session_entry.session_id)
+            hyg_store: Any = self.persistence
+            _hyg_record = await hyg_store.aio.sessions.get(session_entry.session_id)
             _hyg_session_row = {"system_prompt": _hyg_record.system_prompt} if _hyg_record is not None else None
         except Exception as exc:
             _hyg_session_row = None

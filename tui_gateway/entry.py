@@ -14,13 +14,19 @@ import threading
 import time
 import traceback
 from contextlib import suppress
+from typing import TYPE_CHECKING, Any
 
 from tui_gateway._env import env_float
 from tui_gateway._stdin_recovery import handle_spurious_eof
 
 from tui_gateway import server
 from tui_gateway.event_replay import replay_epoch
-from tui_gateway.server import _CRASH_LOG, _err, dispatch, resolve_skin, write_json
+from tui_gateway.server import _CRASH_LOG, _err, write_json
+if TYPE_CHECKING:
+    from tui_gateway.change_watcher import resolve_skin
+    from tui_gateway.rpc_dispatch import dispatch
+else:
+    from tui_gateway.server import dispatch, resolve_skin
 from tui_gateway.transport import TeeTransport
 
 logger = logging.getLogger(__name__)
@@ -103,7 +109,7 @@ def _shutdown_grace_seconds() -> float:
     return value if value > 0 else _DEFAULT_SHUTDOWN_GRACE_S
 
 
-def _mcp_startup_call(name: str, *args, default=None, log=None, **kwargs):
+def _mcp_startup_call(name: str, *args, default=None, log=None, **kwargs) -> Any:
     """Call ``hermes_cli.mcp_startup.<name>`` (lazy import); ``default`` on any failure,
     optionally logged as ``(level, message)``."""
     try:
@@ -157,7 +163,8 @@ def _log_signal(signum: int, frame) -> None:
             f.write("main-thread stack at signal delivery:\n")
             traceback.print_stack(frame, file=f)
         # All live threads — the signal may have come from a background writer.
-        for tid, th in threading._active.items():
+        threads: Any = threading  # _active is a private CPython table, absent from the stubs
+        for tid, th in threads._active.items():
             f.write(f"\n--- thread {th.name} (id={tid}) ---\n")
             f.write("".join(traceback.format_stack(sys._current_frames().get(tid))))
 

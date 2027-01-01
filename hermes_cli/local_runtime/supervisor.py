@@ -10,6 +10,7 @@ token, generous budget, reasoning_content scanned); always dial 127.0.0.1 — re
 from __future__ import annotations
 
 from contextlib import suppress
+from typing import TYPE_CHECKING, Any
 from functools import lru_cache
 import json
 import logging
@@ -28,6 +29,9 @@ from hermes_cli.local_runtime.binaries import runtimes_root
 from hermes_cli.local_runtime.endpoint import child_query
 from hermes_cli.local_runtime.processes import server_child_env, spawn_server
 from hermes_cli.process_identity import release_process_group_once_empty, stop_owned_group_survivors
+
+if TYPE_CHECKING:  # psutil is imported lazily at runtime; the annotations only need its type
+    import psutil
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +283,7 @@ class LlamaServerSupervisor:
         from gateway.status import get_process_start_time
         from utils import atomic_json_write
 
+        assert self.proc is not None  # _write_state runs only for a spawned server (no except below)
         proc = psutil.Process(self.proc.pid)
         # create_time stays for runtimes that predate start_time.
         self._state = {"base_url": self.base_url, "api_key": self.api_key,
@@ -364,7 +369,7 @@ class LlamaServerSupervisor:
                 self._log_handle = None
 
     @staticmethod
-    def _terminate_tree(proc: subprocess.Popen, *, verified_root: bool = False) -> None:
+    def _terminate_tree(proc: subprocess.Popen | psutil.Process, *, verified_root: bool = False) -> None:
         """Terminate the router AND its model children.
 
         Each child holds gigabytes of VRAM; terminating only the router (TerminateProcess on
@@ -379,8 +384,9 @@ class LlamaServerSupervisor:
             timeouts += (psutil.TimeoutExpired,)
             if verified_root:
                 # Recovery retains the birth identity; never rebuild it from a PID.
-                children = proc.children(recursive=True)
-                if not proc.is_running():
+                psutil_proc: Any = proc  # the verified_root callers pass a psutil.Process, not a Popen
+                children = psutil_proc.children(recursive=True)
+                if not psutil_proc.is_running():
                     raise psutil.NoSuchProcess(proc.pid)
             else:
                 with suppress(psutil.Error):

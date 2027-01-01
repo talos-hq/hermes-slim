@@ -70,6 +70,7 @@ def _is_other_profile(profile: Optional[str]) -> bool:
     """True when ``profile`` names a profile other than this process's own."""
     if _is_current_profile(profile):
         return False
+    assert profile is not None  # None and "" are the current profile, handled above
     try:
         target = _resolve_profile_dir(profile.strip())
     except HTTPException:
@@ -247,6 +248,7 @@ def _config_profile_scope(profile: Optional[str], *, named: bool = False):
     if not named and _is_current_profile(profile):
         profile_dir = get_hermes_home() if get_hermes_home_override() else None
     else:
+        assert profile is not None  # named=True paths always pass a profile name
         profile_dir = _resolve_profile_dir(profile.strip())
     scoped = None if profile_dir is None or profile_dir.resolve() == process_home.resolve() else profile_dir
     if scoped is not None:
@@ -404,6 +406,7 @@ def _installed_hub_identifiers(profile: Optional[str] = None) -> dict:
         if _is_current_profile(profile):
             lock = HubLockFile()
         else:
+            assert profile is not None  # None and "" are the current profile, handled above
             profile_dir = _resolve_profile_dir(profile.strip())
             lock = HubLockFile(profile_dir / "skills" / ".hub" / "lock.json")
         keys = ("name", "trust_level", "scan_verdict")

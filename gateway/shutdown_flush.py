@@ -502,7 +502,7 @@ def _resolve_payload_session(session_resolver, source_key, payload: dict[str, An
     stops here and keeps the file for the next boot, or a transient read error on the slot key
     would land the message in whichever other conversation the derived key names.
     """
-    keys = [session_key]
+    keys: list[object] = [session_key]
     source = payload.get("source")
     if callable(source_key) and isinstance(source, dict):
         try:

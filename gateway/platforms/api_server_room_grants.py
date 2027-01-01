@@ -5,14 +5,16 @@ from __future__ import annotations
 import sqlite3
 import time
 import uuid
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from persistence import STORE_FAILURES
 
 try:
     from aiohttp import web
 except ImportError:
-    web = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    web = None
 
 
 class RoomGrantReauthorizationRequired(ValueError):

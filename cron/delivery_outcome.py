@@ -202,7 +202,7 @@ def record_delivery_result(
             uncertain=uncertain)
         # The payload keeps the run's execution id (an Inbox failure lane files into that run's
         # session); the queue key is the notice's own.
-        notice_job = dict(job, failure_deliver=lane, _failure_incident_id=incident_id)
+        notice_job: dict[str, object] = dict(job, failure_deliver=lane, _failure_incident_id=incident_id)
         if built:
             # Bare platforms this code put in the lane would each resolve as a mirror-eligible
             # "home" target the user never addressed, so that notice never mirrors into chat

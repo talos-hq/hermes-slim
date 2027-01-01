@@ -83,4 +83,5 @@ def read_image_provenance(marker_path: Optional[Path] = None) -> Optional[ImageP
         optional = {name: _optional_string(payload, name) for name in ("image", "version", "revision")}
     except TypeError as exc:
         return _invalid(path, f"invalid_{exc.args[0]}")
-    return ImageProvenance(IMAGE_PROVENANCE_SCHEMA, "image", manager.strip(), marker_path=str(path), **optional)
+    return ImageProvenance(IMAGE_PROVENANCE_SCHEMA, "image", manager.strip(), marker_path=str(path),
+                           image=optional["image"], version=optional["version"], revision=optional["revision"])

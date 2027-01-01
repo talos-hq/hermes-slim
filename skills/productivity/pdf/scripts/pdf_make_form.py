@@ -31,12 +31,15 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from typing import Any
 
 
 def _reconfigure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(encoding="utf-8")
         except Exception:
             pass
 
@@ -70,7 +73,7 @@ def build_form(spec: dict, out_path: str) -> int:
         c.setTitle(str(spec["title"]))
     if spec.get("author"):
         c.setAuthor(str(spec["author"]))
-    form = c.acroForm
+    form: Any = c.acroForm
     created = []
 
     for pageno in range(1, page_count + 1):

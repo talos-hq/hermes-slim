@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -41,6 +42,7 @@ def main():
         tree = ast.parse(source)
         mapping = next(n.value for n in tree.body if isinstance(n, ast.Assign)
                        and any(isinstance(t, ast.Name) and t.id == "PLATFORM_HINTS" for t in n.targets))
+        assert isinstance(mapping, ast.Dict)
         base_hint = next(ast.literal_eval(value) for key, value in zip(mapping.keys, mapping.values)
                          if isinstance(key, ast.Constant) and key.value == "desktop")
         prompt_builder.PLATFORM_HINTS["desktop"] = base_hint
@@ -48,7 +50,7 @@ def main():
         prompt_builder.PLATFORM_HINTS["desktop"] = fixed_hint
         after = build_system_prompt(agent)
         assert before.replace(base_hint, fixed_hint) == after
-        result = {"base": sys.argv[1], "tokenizers": {}}
+        result: dict[str, Any] = {"base": sys.argv[1], "tokenizers": {}}
         for name in ("cl100k_base", "o200k_base"):
             enc = tiktoken.get_encoding(name)
             counts = [len(enc.encode(s)) for s in (base_hint, fixed_hint, before, after)]

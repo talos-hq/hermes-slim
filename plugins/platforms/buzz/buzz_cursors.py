@@ -13,6 +13,14 @@ _CURSOR_STATE_FILENAME = "channel-cursors.json"
 
 
 class BuzzCursorMixin:
+    # Host attributes (BuzzAdapter.__init__ sets them). Annotations only: no runtime effect.
+    _self_pubkey: str
+    relay_url: str
+    _channel_state: dict[str, dict]
+    _cursor_write_lock: asyncio.Lock
+    _cursor_snapshots: int
+    _cursor_written: int
+
     @staticmethod
     def _cursor_path() -> Path:
         from hermes_constants import get_hermes_home

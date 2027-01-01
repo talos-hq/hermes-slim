@@ -8,6 +8,7 @@ import shutil
 import sys
 from datetime import datetime, timezone, UTC
 from pathlib import Path
+from collections.abc import Callable
 from typing import Any, Dict, List, Optional
 
 from rich.console import Console
@@ -709,8 +710,9 @@ def _scan_source_for_install(bundle, meta, identifier: str, matched_source) -> t
         return (upstream_repo or "community",
                 bundle_trust if bundle_trust in {"trusted", "community"} else "trusted")
     candidate = getattr(bundle, "identifier", "") or getattr(meta, "identifier", "") or identifier
-    source_id = getattr(matched_source, "source_id", None)
-    return _untrusted_scan_source(candidate, source_id() if callable(source_id) else ""), None
+    source_id: Any = getattr(matched_source, "source_id", None)
+    fallback: Any = source_id() if callable(source_id) else ""
+    return _untrusted_scan_source(candidate, fallback), None
 
 
 def _scan_quarantined(c: Console, q_path: Path, bundle, meta, identifier: str, matched_source=None):
@@ -1190,6 +1192,8 @@ def do_audit(name: Optional[str] = None, console: Optional[Console] = None,
         _print_error(c, f"'{name}' is not a hub-installed skill.")
         return
     c.print(f"\n[bold]Auditing {len(targets)} skill(s)...[/]\n")
+    ast_scan_path: Any = None  # bound by the import below whenever ``deep`` is set; read only then
+    format_ast_report: Any = None
     if deep:
         from tools.skills_ast_audit import ast_scan_path, format_ast_report
     for entry in targets:
@@ -1620,7 +1624,7 @@ def _tap_cli(args) -> None:
 
 # `hermes skills <action>` -> handler(args). Lambdas late-bind the do_* names so
 # tests that patch("hermes_cli.skills_hub.do_install") still intercept.
-_CLI_ACTIONS = {
+_CLI_ACTIONS: dict[str | None, Callable[[Any], object]] = {
     "browse": lambda a: do_browse(page=a.page, page_size=a.size, source=a.source),
     "search": lambda a: do_search(a.query, source=a.source, limit=a.limit,
                                   as_json=getattr(a, "json", False)),
@@ -1688,9 +1692,9 @@ def _slash_search(args, c):
     while i < len(args):
         flag, value = args[i], args[i + 1] if i + 1 < len(args) else None
         takes_value = flag in ("--source", "--limit") and value is not None
-        if flag == "--source" and takes_value:
+        if flag == "--source" and value is not None:
             source = value
-        elif flag == "--limit" and takes_value:
+        elif flag == "--limit" and value is not None:
             limit = _int_or(value, limit)
         elif flag == "--json":
             as_json = True

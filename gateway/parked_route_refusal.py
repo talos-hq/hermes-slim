@@ -51,7 +51,8 @@ class _RetryableIngress:
         self.open, self.refused = True, False
 
 
-_retryable_ingress = contextvars.ContextVar('parked_route_retryable_ingress', default=None)
+_retryable_ingress: "contextvars.ContextVar[_RetryableIngress | None]" = contextvars.ContextVar(
+    'parked_route_retryable_ingress', default=None)
 
 
 @contextmanager

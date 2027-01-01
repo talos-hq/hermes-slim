@@ -35,6 +35,7 @@ from gateway.shutdown_watchdog import (
 from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 if TYPE_CHECKING:
+    from gateway._mixin_hosts import GatewayStartupMixinHost  # noqa: TC004 -- the base is `object` at runtime
     from gateway.status_report.reporter import StatusReporter
 
 # Log-record parity with the origin module.
@@ -90,8 +91,11 @@ def _own_policy_envs(platform) -> Optional[tuple]:
     return (*own, authz_field(platform.value, "allow_all_env", entry))
 
 
-class GatewayStartupMixin:
+class GatewayStartupMixin(GatewayStartupMixinHost if TYPE_CHECKING else object):
     """Startup sequence, resume/restore and handoff methods for GatewayRunner."""
+    if TYPE_CHECKING:  # host members (gateway/run_runtime_init.py, gateway/run_adapters_recovery.py), for the checker only
+        _failed_platforms: dict[Platform, dict[str, Any]]
+        _profile_adapters: dict[str, dict[Platform, BasePlatformAdapter]]
 
     @staticmethod
     def _log_agent_budget() -> None:
@@ -394,7 +398,7 @@ class GatewayStartupMixin:
             # a disconnected bot's retry budget because another bot on that platform is online.
             _profile_adapters = getattr(self, "_profile_adapters", None) or {}
             _pval = lambda p: getattr(p, "value", str(p))
-            _deliverable_targets = {(_pval(p), "default") for p in self.adapters}
+            _deliverable_targets: set[tuple[str, str | None]] = {(_pval(p), "default") for p in self.adapters}
             # Legacy rows (no adapter_profile) are unambiguous only without multiplexing; else fail closed.
             if not _profile_adapters:
                 _deliverable_targets.update((_pval(p), None) for p in self.adapters)
@@ -550,7 +554,7 @@ class GatewayStartupMixin:
         if adapter is None:
             from gateway.delivery_ledger import is_flood_error
 
-            last_error = row.get("last_error")
+            last_error: Any = row.get("last_error")
             await self._release_runtime_claim_quiet(
                 row["obligation_id"], "failed to release undispatched runtime obligation %s",
                 error=last_error if is_flood_error(last_error) else "send_path_degraded",
@@ -650,7 +654,7 @@ class GatewayStartupMixin:
             # Already being resumed (e.g. scheduled at startup, still in-flight) — no second turn.
             if self._is_session_running(entry.session_key):
                 continue
-            source = self._restored_source(entry)
+            source: Any = self._restored_source(entry)
             adapter = self._delivery_adapter_for(source)
             if adapter is None:
                 logger.debug(
@@ -1834,7 +1838,7 @@ class GatewayStartupMixin:
         )
         is_thread = bool(new_thread_id) and not is_telegram_private_chat
         chat_type = "thread" if is_thread else "dm"
-        scope_id = None
+        scope_id: Any = None
         if platform == Platform.TELEGRAM and not is_telegram_private_chat:
             # The Telegram adapter keys forum-topic replies ``group:<chat>:<topic>`` (never
             # ``thread``); bind the handoff on the same slot.

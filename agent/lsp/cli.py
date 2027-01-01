@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
-from typing import Optional
+from typing import Any, Optional
 
 _STATUS_MARKERS = {"installed": "✓", "missing": "·", "manual-only": "?"}
 
@@ -98,7 +98,7 @@ def _cmd_status(emit_json: bool) -> int:
     from agent.lsp.servers import UNTRUSTED_SAFE_SERVERS
     servers = _all_servers()
     svc = get_service()
-    info = svc.get_status() if svc is not None else {"enabled": False}
+    info: dict[str, Any] = svc.get_status() if svc is not None else {"enabled": False}
     if emit_json:
         import json
         registry = [{"server_id": s.server_id, "extensions": list(s.extensions), "description": s.description,

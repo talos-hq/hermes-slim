@@ -53,7 +53,8 @@ def parse_exact_service_tier(raw: Any) -> str:
 
 def service_tier_word(tier: Any) -> str:
     """The user-facing word for a stored tier (``priority`` -> ``fast``, None/"" -> ``normal``)."""
-    return {"priority": "fast", None: "normal", "": "normal"}.get(tier, tier)
+    words: dict[Any, str] = {"priority": "fast", None: "normal", "": "normal"}
+    return words[tier] if tier in words else tier
 
 
 def begin_turn(agent: Any, conversation_history: Any) -> None:

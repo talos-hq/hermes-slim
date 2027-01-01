@@ -20,6 +20,19 @@ class ProcessTerminationMixin:
     """The subclass supplies ``_host_pid_is_ours``, ``_is_host_pid_alive``,
     ``_detached_host_fate`` and ``_daemon_term_grace_seconds``. See ProcessRegistry."""
 
+    if TYPE_CHECKING:
+        # Subclass methods, with the real signatures from ProcessRegistry.
+        @classmethod
+        def _host_pid_is_ours(cls, pid: Optional[int], expected_start: Optional[int]) -> bool: ...
+
+        @staticmethod
+        def _is_host_pid_alive(pid: Optional[int]) -> bool: ...
+
+        def _detached_host_fate(self, pid: Optional[int], expected_start: Optional[int]) -> str: ...
+
+        @staticmethod
+        def _daemon_term_grace_seconds() -> float: ...
+
     @staticmethod
     def _proc_alive(proc) -> bool:
         """True if a psutil.Process is running and not a zombie (already dead, just unreaped)."""
@@ -79,7 +92,7 @@ class ProcessTerminationMixin:
         # Let self-managing parents (notably Chromium/Electron) shut down their
         # tree before touching children. Killing their zygotes first can turn a
         # graceful browser shutdown into a crash dump.
-        with suppress(gone):
+        with suppress(*gone):
             parent.terminate()
 
         grace = cls._daemon_term_grace_seconds()
@@ -100,7 +113,7 @@ class ProcessTerminationMixin:
             proc for proc in descendants if cls._proc_alive(proc)
         ]
         for proc in remaining:
-            with suppress(gone):
+            with suppress(*gone):
                 proc.terminate()
 
         # Preserve the existing SIGKILL escalation semantics for every owned
@@ -119,12 +132,12 @@ class ProcessTerminationMixin:
         # running its script through both grace windows and can spawn children the first
         # snapshot never saw. Re-snapshot while it is still alive: once it is SIGKILLed
         # they reparent to init and nothing can find them again.
-        with suppress(gone):
+        with suppress(*gone):
             if cls._proc_alive(parent):
                 known = {proc.pid for proc in targets}
                 targets.extend(p for p in parent.children(recursive=True) if p.pid not in known)
         for proc in targets:
-            with suppress(gone):
+            with suppress(*gone):
                 if cls._proc_alive(proc):
                     proc.kill()  # SIGKILL on POSIX
                     logger.info("Escalated to SIGKILL for pid %d (ignored SIGTERM within %.1fs grace)", proc.pid, grace)
@@ -161,7 +174,7 @@ class ProcessTerminationMixin:
             time.sleep(0.05)
 
     def _probe_survivors(self, session: "ProcessSession") -> list[int]:
-        survivors: list[int] = []
+        survivors: list[int | None] = []
         proc = getattr(session, "process", None)
         if proc is not None:
             try:

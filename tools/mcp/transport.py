@@ -1289,7 +1289,7 @@ def _packaged_npx_entry(command: str, args: list) -> Optional[tuple]:
     return node, [str(manifest.parent / bin_field), *rest[1:]]
 
 
-def _interpolate_env_vars(value):
+def _interpolate_env_vars(value: Any) -> Any:
     """Recursively resolve ``${VAR}`` / Cursor ``${env:VAR}`` placeholders and context vars. Env
     refs resolve from the active profile's secret scope when multiplexing (the routed profile's
     value, not another profile's in ``os.environ``). Unset (or empty) vars keep the literal placeholder;

@@ -1515,6 +1515,8 @@ def _run_foreground(
             logger.error("Execution failed after %d retries - Command: %s - Error: %s: %s - Task: %s, Backend: %s",
                          max_retries, _safe_command_preview(command), type(e).__name__, e, eff, env_type)
             return _error_json(_redact_terminal_error_text(f"Command execution failed: {type(e).__name__}: {e}"))
+    else:  # max_retries is a constant >= 0: every pass breaks or returns, so the loop never exhausts
+        raise RuntimeError("terminal retry loop exhausted without a result")
 
     if result.get("yielded_session_id"):  # handed to the background: no exit status yet
         return json.dumps({

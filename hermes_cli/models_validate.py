@@ -360,7 +360,7 @@ def _validate_custom(req: _Request) -> dict[str, Any]:
 
     # Probe with the auth shape the api_mode expects.
     anthropic_style = req.api_mode == "anthropic_messages"
-    probe_kwargs = {"api_mode": req.api_mode} if anthropic_style else {}
+    probe_kwargs: dict[str, Any] = {"api_mode": req.api_mode} if anthropic_style else {}
     probe = _m.probe_api_models(req.api_key, req.base_url, request_headers=req.headers, **probe_kwargs)
     api_models = probe.get("models")
     if api_models is not None:

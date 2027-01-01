@@ -15,6 +15,7 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, replace
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,7 @@ _CACHE_TTL_S = 300
 _CACHE_MAX = 128
 
 
-def _get_json(url: str) -> object:
+def _get_json(url: str) -> Any:
     now = time.monotonic()
     hit = _CACHE.get(url)
     if hit and now - hit[0] < _CACHE_TTL_S:

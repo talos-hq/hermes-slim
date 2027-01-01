@@ -171,12 +171,14 @@ def _section_tail_pad(
     if index == last_index - 1:
         last_rel, last_candidate = section[last_index]
         last_size = last_candidate.stat().st_size
+        assert zf.fp is not None  # the archive is open for writing here
         projected = zf.fp.tell() + _zip_entry_span(rel, file_size) + _zip_entry_span(last_rel, last_size)
         rem = (_MSIX_BLOCK_BYTES - (projected % _MSIX_BLOCK_BYTES)) % _MSIX_BLOCK_BYTES
         if _header_holds_pad(rem, last_size):
             return b""
         return _zip_pad_extra((rem + (_MSIX_BLOCK_BYTES if rem < 4 else 0)) // 2)
     if index == last_index:
+        assert zf.fp is not None  # the archive is open for writing here
         projected = zf.fp.tell() + _zip_entry_span(rel, file_size)
         rem = (_MSIX_BLOCK_BYTES - (projected % _MSIX_BLOCK_BYTES)) % _MSIX_BLOCK_BYTES
         if _header_holds_pad(rem, file_size):
@@ -416,7 +418,13 @@ def prune_staged_store(store_dir: Path, names: list[str]) -> None:
     facts = Facts(store_dir / "facts.json", strict=True)
     facts.retain({package.name for package in walk(names)})
     # No other checkout shares a build's store: only the selected pins are live here.
-    facts.drop_dead_pins(lambda name, row: row["entry"] == facts.get(name)["entry"])
+    def _live(name: str, row: dict) -> bool:
+        entry = row["entry"]
+        fact = facts.get(name)
+        assert fact is not None  # drop_dead_pins only visits names this store's facts hold
+        return entry == fact["entry"]
+
+    facts.drop_dead_pins(_live)
     keep = facts.entries_in_use()
     for entry in store_dir.iterdir():
         if entry.is_dir() and not entry.name.startswith(".") and entry.name not in keep:

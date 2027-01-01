@@ -151,7 +151,7 @@ def merge_snapshot_auth_preserving_live_single_use_grants(
                 # Stable id + a current row is the only local proof of which credential identity
                 # replaced it. Current non-OAuth state wins as a unit; current OAuth state keeps
                 # the snapshot metadata while substituting its authoritative token generation.
-                if live_row is None or row_id in consumed_ids:
+                if live_row is None or row_id is None or row_id in consumed_ids:
                     continue
                 consumed_ids.add(row_id)
                 if live_is_grant:
@@ -167,8 +167,8 @@ def merge_snapshot_auth_preserving_live_single_use_grants(
                     merged_snapshot.append(copy.deepcopy(live_row))
                 continue
 
-            if live_is_grant:
-                if row_id in consumed_ids:
+            if live_is_grant and live_row is not None:  # a grant row is a dict, so live_row is set
+                if row_id is None or row_id in consumed_ids:
                     continue
                 consumed_ids.add(row_id)
                 # The historical row changed auth shape but still claims a live OAuth row's stable
@@ -672,6 +672,7 @@ class _HealPass:
             self.root_changed = self.summary["adopted"] = True
 
     def _adopt_root_singleton(self, row: dict[str, Any]) -> None:
+        assert self.root_singleton_row is not None  # both callers test it first
         merged = _adopt_if_fresher(self.root_singleton_row, row)
         if merged is not None:
             self.root_singleton_row = merged

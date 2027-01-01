@@ -18,13 +18,14 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from agent.runtime_cwd import process_cwd
 from agent.turn_lineage import mark_turn_child_env
 from hermes_constants import get_process_hermes_home
 from hermes_constants_scratch import subtree_touched_since, written_since
 from terminal_backends.environment import BaseEnvironment, _SHELL_ENV_NAME_RE
-from terminal_backends.environment_output import _pipe_stdin
+from terminal_backends.environment_output import ProcessHandle, _pipe_stdin
 from hermes_cli._subprocess_compat import windows_hide_flags
 from hermes_cli.process_identity import own_process_groups, release_process_groups
 from gateway import systemd_scope
@@ -1075,7 +1076,7 @@ def _stop_foreground_scope_unit(proc) -> None:
 
 @dataclass
 class _PendingPosixGroupKill:
-    proc: object
+    proc: ProcessHandle
     pgid: int
     expected_start: object
     descendants: list
@@ -1495,6 +1496,7 @@ class LocalEnvironment(BaseEnvironment):
                 return _posix(candidate)
         try:
             cache_dir = _default_terminal_temp_dir()
+            assert cache_dir is not None  # unresolvable: the except below falls back to the system temp dir
             cache_dir.mkdir(parents=True, exist_ok=True)
             resolved = str(cache_dir)
             if resolved.startswith("/") and os.access(resolved, os.W_OK | os.X_OK):
@@ -1599,23 +1601,24 @@ class LocalEnvironment(BaseEnvironment):
             for fd in (secret_fd, source_fd, restore_fd):
                 if fd >= 0:
                     os.close(fd)  # the child holds its copy; the reader sees EOF once it is gone
-        proc._hermes_command_file = command_file
-        proc._hermes_secret_reader = secret_reader
+        marked: Any = proc
+        marked._hermes_command_file = command_file
+        marked._hermes_secret_reader = secret_reader
         if not _IS_WINDOWS:
             # The command dies with this process however it dies: a SIGKILLed / OOM-killed host left a
             # running `npm run dev` or `sleep` on init. Released once the wait returns (see below).
             own_process_groups([proc.pid])
             # start_new_session: the group is the leader's pid by construction (a getpgid read-back
             # fails on macOS once a fast `cmd &` wrapper has exited, losing the group).
-            proc._hermes_owned_pgid = proc._hermes_pgid = proc.pid
+            marked._hermes_owned_pgid = marked._hermes_pgid = proc.pid
             # Record the group leader's start-time fingerprint so _kill_process can
             # detect PID/PGID recycling before signalling the group (#43044). The
             # psutil fallback in get_process_start_time captures a baseline on every
             # platform, macOS included.
             from gateway.status import get_process_start_time
-            proc._hermes_pgid_start = get_process_start_time(proc.pid)
+            marked._hermes_pgid_start = get_process_start_time(proc.pid)
         if scope_unit:
-            proc._hermes_scope_unit = scope_unit
+            marked._hermes_scope_unit = scope_unit
         if stdin_data is not None:
             _pipe_stdin(proc, stdin_data)
         return proc
@@ -1654,7 +1657,8 @@ class LocalEnvironment(BaseEnvironment):
             # spawn_owned starts a new session, so the group is the leader's pid by construction.
             # Never read back with getpgid: a leader that already exited (a fast `cmd &; exit`) has
             # no pgid on macOS, and the stop could then never reach the descendants it left behind.
-            proc._hermes_pgid = proc._hermes_owned_pgid = proc.pid
+            marked: Any = proc
+            marked._hermes_pgid = marked._hermes_owned_pgid = proc.pid
         return proc
 
     def _start_graceful_kill(self, proc):
@@ -1698,7 +1702,8 @@ class LocalEnvironment(BaseEnvironment):
         if _IS_WINDOWS:  # already a forced tree kill
             return self._kill_process(proc)
         with contextlib.suppress(OSError):
-            pgid = getattr(proc, "_hermes_pgid", None) or os.getpgid(proc.pid)
+            posix_proc: Any = proc  # ProcessHandle omits pid; the POSIX handle here is a Popen
+            pgid = getattr(proc, "_hermes_pgid", None) or os.getpgid(posix_proc.pid)
             # PID-reuse guard (#43044): never SIGKILL a group whose leader's start time
             # no longer matches the spawn-time baseline — the PGID may have been recycled
             # onto an unrelated process group. Comparison is drift-tolerant (#117505);
@@ -1709,7 +1714,7 @@ class LocalEnvironment(BaseEnvironment):
             proc.kill()
         unit = getattr(proc, "_hermes_scope_unit", None)
         systemctl = shutil.which("systemctl") if unit else None
-        if systemctl:
+        if systemctl and unit:
             # A setsid escapee lives in the scope, not the gateway cgroup, so the gateway
             # unit's KillMode no longer reaps it. Fire-and-forget: no wait before os._exit().
             with contextlib.suppress(OSError):

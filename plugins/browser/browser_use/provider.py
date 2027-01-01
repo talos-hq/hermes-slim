@@ -134,7 +134,7 @@ class BrowserUseBrowserProvider(CloudBrowserProvider):
         if managed_mode:
             headers["X-Idempotency-Key"] = _get_or_create_pending_create_key(task_id)
         # Short gateway sessions: billing authorization must not default to a long Browser-Use timeout.
-        payload = (
+        payload: dict[str, object] = (
             {"timeout": _DEFAULT_MANAGED_TIMEOUT_MINUTES, "proxyCountryCode": _DEFAULT_MANAGED_PROXY_COUNTRY_CODE}
             if managed_mode else {})
         # Managed mode propagates network errors raw (retry with the preserved key); direct wraps them.

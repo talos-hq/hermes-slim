@@ -379,6 +379,13 @@ class LineAdapter(BasePlatformAdapter):
     """LINE Messaging API gateway adapter (no message editing → REQUIRES_EDIT_FINALIZE stays False)."""
     # Answers /p/<profile>/... on the default listener for a served secondary (shared_ingress).
     serves_profile_prefix: bool = True
+    # Set from the LINE config / env in __init__ via setattr, and by shared_ingress on a multiplex secondary.
+    pending_text: str
+    button_label: str
+    delivered_text: str
+    interrupted_text: str
+    expired_text: str
+    _shared_ingress_base: str
 
     def __init__(self, config, **kwargs):
         super().__init__(config=config, platform=Platform("line"))
@@ -717,7 +724,8 @@ class LineAdapter(BasePlatformAdapter):
                 return
             msg = build_postback_button_message(self.pending_text, self.button_label, rid)
             try:
-                await self._client.reply(token, [msg])
+                client: Any = self._client  # the closure outlives the outer None check; the handler logs
+                await client.reply(token, [msg])
                 logger.info("LINE: sent slow-LLM postback button for chat %s (rid=%s)", chat_id, rid)
             except Exception as exc:
                 logger.warning("LINE: postback button send failed: %s", exc)
@@ -729,7 +737,8 @@ class LineAdapter(BasePlatformAdapter):
         finally:
             await cancel_task(post_task)
 
-    async def interrupt_session_activity(self, session_key: str, chat_id: str) -> None:
+    async def interrupt_session_activity(self, session_key: str, chat_id: str,
+                                         metadata: Optional[dict[str, Any]] = None) -> None:
         """Resolve any orphan PENDING postback so the button doesn't loop."""
         await super().interrupt_session_activity(session_key, chat_id)
         rid = self._pending_buttons.pop(chat_id, None)
@@ -820,11 +829,13 @@ class LineAdapter(BasePlatformAdapter):
         return web.FileResponse(path, headers={"Content-Type": content_type})
 
     async def send_image_file(
-        self, chat_id: str, image_path: str, caption: Optional[str] = None, metadata: Optional[dict[str, Any]] = None
+        self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+        metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
     ) -> SendResult:
         path, err = self._check_media_file("image", image_path)
         if err:
             return err
+        assert path is not None
         url = self._serve_file(path)
         if not url.lower().startswith("https://"):
             return SendResult(success=False, error=f"LINE image URL must be HTTPS: {url}")
@@ -832,21 +843,24 @@ class LineAdapter(BasePlatformAdapter):
         return await self._send_messages(chat_id, msgs + ([_text_message(caption)] if caption else []))
 
     async def send_voice(
-        self, chat_id: str, audio_path: str, duration_ms: int = 1000, metadata: Optional[dict[str, Any]] = None,
-        **kwargs: Any,
+        self, chat_id: str, audio_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+        metadata: Optional[dict[str, Any]] = None, *, duration_ms: int = 1000, **kwargs: Any,
     ) -> SendResult:
         path, err = self._check_media_file("audio", audio_path)
         if err:
             return err
+        assert path is not None
         msg = {"type": "audio", "originalContentUrl": self._serve_file(path), "duration": int(duration_ms)}
         return await self._send_messages(chat_id, [msg])
 
     async def send_video(
-        self, chat_id: str, video_path: str, preview_path: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+        metadata: Optional[dict[str, Any]] = None, *, preview_path: Optional[str] = None, **kwargs: Any,
+    ) -> SendResult:
         path, err = self._check_media_file("video", video_path)
         if err:
             return err
+        assert path is not None
         # LINE requires previewImageUrl: use the supplied preview, else a stdlib 1×1 PNG.
         # Use one if supplied, otherwise write a stdlib 1×1 PNG to /tmp and serve it. PR #8398.
         if preview_path and Path(preview_path).is_file():
@@ -862,7 +876,7 @@ class LineAdapter(BasePlatformAdapter):
                 _unlink_quietly(tmp.name)
                 raise
         msg = {"type": "video", "originalContentUrl": self._serve_file(path), "previewImageUrl": preview_url}
-        return await self._send_messages(chat_id, [msg])
+        return await self._send_messages(chat_id, [msg] + ([_text_message(caption)] if caption else []))
 
     async def _send_messages(
         self, chat_id: str, messages: list[dict[str, Any]], *, force_push: bool = False, text: bool = False

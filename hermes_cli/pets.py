@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from typing import Any, Callable
 
 from utils import is_truthy_value
 
@@ -294,14 +295,15 @@ def _set_enabled(enabled: bool) -> None:
     _update_pet_config(enabled=enabled)
 
 
-def set_pet_scale(value: float | str) -> tuple[float, str | None]:
+def set_pet_scale(value: float | str | None) -> tuple[float, str | None]:
     """Set ``display.pet.scale`` (clamped). Returns ``(applied, error)``; *error* is set (and
     nothing written) only when *value* isn't a number. Single write path behind ``/pet scale``
     and the desktop slider."""
     from agent.pet.constants import clamp_scale
 
     try:
-        scale = clamp_scale(float(value))
+        raw_value: Any = value  # None and non-numbers raise here; the except below reports them
+        scale = clamp_scale(float(raw_value))
     except (TypeError, ValueError):
         return 0.0, f"not a number: {value!r} — try a value like 0.5"
 
@@ -383,7 +385,7 @@ def _interactive_pick(pets) -> str:
 # ── argparse wiring ───────────────────────────────────────────────────────
 
 # (name, help, handler, [((flags...), add_argument kwargs), ...]) — registration order is menu order.
-_SUBCOMMANDS = (
+_SUBCOMMANDS: tuple[tuple[str, str, Callable[..., Any], tuple[tuple[tuple[str, ...], dict[str, Any]], ...]], ...] = (
     ("list", "Browse the petdex gallery", _cmd_list, (
         (("query",), dict(nargs="?", default="", help="Filter by slug/name substring")),
         (("--installed",), dict(action="store_true", help="Only show installed pets")),

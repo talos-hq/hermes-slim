@@ -17,6 +17,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 from urllib.parse import parse_qs
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +31,7 @@ class Wire:
         wire = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
+            def log_message(self, format, *args):
                 pass
 
             def do_POST(self):
@@ -85,7 +86,8 @@ async def setup(url):
     runner.session_store = SessionStore(Path(os.environ['HERMES_HOME']) / 'sessions', GatewayConfig())
     runner._profile_adapters = {}
     runner._running = True
-    adapter = TelegramAdapter(PlatformConfig(enabled=True, token='123456:fixture', extra={}))
+    # Annotated Any: the probe attaches gateway_runner, which the adapter does not declare.
+    adapter: Any = TelegramAdapter(PlatformConfig(enabled=True, token='123456:fixture', extra={}))
     adapter._bot = Bot('123456:fixture', base_url=url)
     await adapter._bot.initialize()
     runner.adapters = {Platform.TELEGRAM: adapter}
@@ -122,7 +124,7 @@ async def cleanup(runner, adapter):
     await adapter._bot.shutdown()
 
 
-async def scenario(wire, mode):
+async def scenario(wire, mode) -> dict[str, Any]:
     from gateway import delivery_ledger as dl
     from gateway.config import Platform
     runner, adapter = await setup(wire.url)

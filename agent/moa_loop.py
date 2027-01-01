@@ -464,7 +464,11 @@ def _run_reference(
     a failed reference becomes a labelled ``[failed: …]`` note. Runs in a thread pool."""
     label = _slot_label(slot)
     runtime = _slot_runtime(slot)
-    trace_fields = {"model": slot.get("model"), "provider": runtime.get("provider") or slot.get("provider"), "temperature": temperature}
+    trace_fields: dict[str, Any] = {
+        "model": slot.get("model"),
+        "provider": runtime.get("provider") or slot.get("provider"),
+        "temperature": temperature,
+    }
     # The advisory view already stripped the agent's system prompt; this is the only one.
     messages = [{"role": "system", "content": _REFERENCE_SYSTEM_PROMPT}, *ref_messages]
     try:
@@ -878,7 +882,9 @@ def _reference_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def _extract_text(response: Any) -> str:
     """Assistant text of a completed response: transport-normalized, else ``choices[0]``."""
     with contextlib.suppress(Exception):
-        text = (get_transport("chat_completions").normalize_response(response).content or "").strip()
+        transport = get_transport("chat_completions")
+        assert transport is not None  # a missing transport was always suppressed here as AttributeError
+        text = (transport.normalize_response(response).content or "").strip()
         if text:
             return text
     try:
@@ -1539,12 +1545,18 @@ class MoAChatCompletions:
         return self._call_prepared_aggregator(prepared_request, api_kwargs)
 
 
+class _MoAChat:
+    """The ``client.chat`` namespace: carries ``completions`` only."""
+
+    completions: MoAChatCompletions
+
+
 class MoAClient:
     """OpenAI-client-shaped wrapper: ``client.chat.completions`` is a ``MoAChatCompletions``;
     the accounting/trace surface below is delegated to that facade."""
 
     def __init__(self, preset_name: str, reference_callback: Any = None, agent: Any = None):
-        self.chat = type("_MoAChat", (), {})()
+        self.chat = _MoAChat()
         self.chat.completions = MoAChatCompletions(preset_name, reference_callback=reference_callback, agent=agent)
 
     def consume_reference_usage(self) -> Any:

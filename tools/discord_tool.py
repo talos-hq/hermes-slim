@@ -653,12 +653,16 @@ discord_admin_handler = functools.partial(
 for _name, _actions, _handler in (
     ("discord", _CORE_ACTIONS, discord_core), ("discord_admin", _ADMIN_ACTIONS, discord_admin_handler),
 ):
+    def _dispatch(args, _h=_handler, **kw):
+        call_args: dict[str, Any] = {"action": "", **args}
+        return _h(**call_args)
+
     _static_schema = _build_schema(list(_actions), caps={"detected": False}, tool_name=_name)
     assert _static_schema is not None
     registry.register(
         name=_name,
         toolset=_name,
         schema=_static_schema,
-        handler=lambda args, _h=_handler, **kw: _h(**{"action": "", **args}),
+        handler=_dispatch,
         check_fn=check_discord_tool_requirements,
         requires_env=["DISCORD_BOT_TOKEN"])

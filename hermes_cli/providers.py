@@ -253,7 +253,7 @@ def _get_overlay(canonical: str) -> tuple[Optional[HermesOverlay], str]:
     return HermesOverlay(**prof.provider_overlay), _LABEL_OVERRIDES.get(canonical, prof.display_name or canonical)
 
 
-def is_actual_route(provider: str = "", base_url: str = "") -> bool:
+def is_actual_route(provider: str | None = "", base_url: str = "") -> bool:
     """Identify Actual by provider/alias or its hosted endpoint, including custom routes."""
     return (
         normalize_provider(provider or "") == "actual"
@@ -404,7 +404,7 @@ def is_routing_aggregator(provider: str) -> bool:
     return is_aggregator(provider_norm)
 
 
-def is_official_openai_host(base_url: str) -> bool:
+def is_official_openai_host(base_url: str | None) -> bool:
     """True when *base_url* points at OpenAI's official API host family. Hostname-parsed matching
     only — never substring — so lookalike hosts (``api.openai.com.attacker.test``) and path-segment
     spoofs (``proxy.test/api.openai.com/v1``) are rejected; a genuine ``*.api.openai.com``
@@ -457,7 +457,7 @@ def host_mandated_api_mode(base_url: str = "") -> Optional[str]:
     return None
 
 
-def nous_api_mode(model: str = "") -> str:
+def nous_api_mode(model: Optional[str] = "") -> str:
     """Wire protocol for a Nous Portal model. Portal serves its ``anthropic/*`` catalog on a native
     Messages route alongside OpenAI-compatible chat/completions for everything else.
 
@@ -547,7 +547,7 @@ def resolve_user_provider(name: str, user_config: dict[str, Any]) -> Optional[Pr
                       entry.get("transport", "openai_chat") or "openai_chat")
 
 
-def custom_provider_slug(display_name: str, provider_key: str = "") -> str:
+def custom_provider_slug(display_name: str | None, provider_key: str | None = "") -> str:
     """Stable ``custom:`` identity for a configured provider: keyed ``providers:`` entries use their
     config key (survives display-name changes); legacy ``custom_providers:`` entries have no key,
     so their normalized display name is the identity."""

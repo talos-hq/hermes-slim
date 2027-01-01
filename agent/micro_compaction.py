@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from agent.compaction_events import publish_micro
 from agent.context_compressor_telemetry import _safe_int
@@ -17,6 +17,13 @@ from agent.conversation_compression_scaffolding import is_user_role_scaffolding
 from session_rules.turns import _content_text_for_contains, record_absorbed_message
 from agent.message_metadata import data_use_requirement, stamp_data_use, typed_ask_text
 from agent.model_metadata import estimate_messages_tokens_rough, estimate_tokens_rough
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.context_compressor import ContextCompressor
+    from agent.context_compressor_durable import DurableStateMixin
+    from agent.context_compressor_summary import SummaryDispatchMixin
+    from agent.context_compressor_window import CompactionWindowMixin
 
 # Log name parity with the origin module.
 logger = logging.getLogger("agent.context_compressor")
@@ -43,6 +50,29 @@ def _is_micro_marker(entry: Any) -> bool:
 
 class MicroCompactionMixin:
     """Rolling micro-compaction; host must be a ``ContextCompressor``."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _align_boundary_forward = ContextCompressor._align_boundary_forward
+        _apply_summary_route = SummaryDispatchMixin._apply_summary_route
+        _find_tail_cut_by_tokens = ContextCompressor._find_tail_cut_by_tokens
+        _is_context_summary_message = ContextCompressor._is_context_summary_message
+        _is_real_user_turn = ContextCompressor._is_real_user_turn
+        _micro_compact_defrag_threshold_tokens: int
+        _micro_compact_enabled: bool
+        _micro_compact_every_n_turns: int
+        _micro_compact_passes: int
+        _micro_compact_tokens_saved_total: int
+        _protect_head_size = CompactionWindowMixin._protect_head_size
+        _resolved_context_length: int | None
+        _serialize_for_summary = ContextCompressor._serialize_for_summary
+        _store_interface = DurableStateMixin._store_interface
+        _threshold_tokens: int | None
+        api_key: str
+        base_url = ContextCompressor.base_url
+        max_summary_tokens = ContextCompressor.max_summary_tokens
+        model = ContextCompressor.model
+        provider = ContextCompressor.provider
+        summary_model = ContextCompressor.summary_model
 
     def _resolve_compact_cursor(self, messages: list[dict[str, Any]], head_end: int, tail_start: int) -> int:
         """Index of the first message not yet absorbed into the rolling summary: the in-memory
@@ -135,7 +165,7 @@ class MicroCompactionMixin:
         from the transcript this call cannot see."""
         from agent.auxiliary_client import aux_interrupt_protection, call_llm
 
-        call_kwargs = {
+        call_kwargs: dict[str, Any] = {
             "task": "compression",
             "messages": self._build_micro_summary_prompt(
                 self._micro_compact_rolling_summary, exchange_text, getattr(self, "_micro_language_ref", "")),
@@ -300,7 +330,7 @@ class MicroCompactionMixin:
             ):
                 # Stale generation: undo the in-place rewrite so the finalizer never persists it.
                 self._micro_compact_rolling_summary = _pre_summary
-                if _marker is not None:
+                if _marker is not None and _pre_marker is not None:
                     _marker.clear()
                     _marker.update(_pre_marker)
                 _telemetry("stale_generation", messages, tokens_after=_tokens_before)
@@ -400,8 +430,10 @@ class MicroCompactionMixin:
             # synchronous /models probe on first access (#32221) — telemetry must never be the thing that
             # blocks a turn. Unresolved simply reports null.
             threshold = self._threshold_tokens
-            has_occupancy = threshold and tokens_after is not None and threshold > 0
-            occupancy = round(tokens_after / threshold * 100, 1) if has_occupancy else None
+            occupancy = (
+                round(tokens_after / threshold * 100, 1) if threshold and tokens_after is not None and threshold > 0
+                else None
+            )
             payload = {
                 "event": "micro_compaction", "session_id": getattr(self, "_session_id", "") or "", "outcome": outcome,
                 "messages_before": messages_before, "messages_after": messages_after,
@@ -433,9 +465,10 @@ class MicroCompactionMixin:
         """
         session_db, session_id = getattr(self, "_session_db", None), getattr(self, "_session_id", "")
         store = self._store_interface()
-        watermark_of = getattr(session_db, "get_active_message_watermark", None)
+        watermark_of: Callable[[str], int | None] | None = getattr(session_db, "get_active_message_watermark", None)
         if not session_id or (store is None and not callable(watermark_of)):
             return None, None
+        watermark: int | None
         try:
             if store is not None:
                 watermark = int(store.messages.active_watermark(session_id).last_active or 0)

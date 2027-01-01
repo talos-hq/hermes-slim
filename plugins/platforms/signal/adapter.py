@@ -240,10 +240,10 @@ class SignalAdapter(BasePlatformAdapter):
         # Tighter keepalive so idle CLOSE_WAIT drains promptly.
         # See #18451.
         from gateway.platforms._http_client_limits import platform_httpx_limits
-        self.client = httpx.AsyncClient(timeout=30.0, limits=platform_httpx_limits())
+        self.client = client = httpx.AsyncClient(timeout=30.0, limits=platform_httpx_limits())
         try:
             try:
-                resp = await self.client.get(f"{self.http_url}/api/v1/check", timeout=10.0)
+                resp = await client.get(f"{self.http_url}/api/v1/check", timeout=10.0)
             except Exception as e:
                 logger.error("Signal: cannot reach signal-cli at %s: %s", self.http_url, e)
                 return False
@@ -301,6 +301,7 @@ class SignalAdapter(BasePlatformAdapter):
         while self._running:
             try:
                 logger.debug("Signal SSE: connecting to %s", url)
+                assert self.client is not None  # connect() sets it; disconnect() clears _running first
                 async with self.client.stream("GET", url, headers={"Accept": "text/event-stream"},
                                               timeout=None) as response:
                     self._sse_response = response
@@ -339,6 +340,7 @@ class SignalAdapter(BasePlatformAdapter):
                 continue
             logger.warning("Signal: SSE idle for %.0fs, checking daemon health", elapsed)
             try:
+                assert self.client is not None  # connect() sets it; disconnect() clears _running first
                 resp = await self.client.get(f"{self.http_url}/api/v1/check", timeout=10.0)
             except Exception as e:
                 logger.warning("Signal: health check error: %s, forcing reconnect", e)
@@ -628,7 +630,7 @@ class SignalAdapter(BasePlatformAdapter):
                 return None
             result = data.get("result")
             if isinstance(result, dict) and raise_on_rate_limit:
-                for r in result.get("results") if isinstance(result.get("results"), list) else ():
+                for r in result["results"] if isinstance(result.get("results"), list) else ():
                     if isinstance(r, dict) and r.get("type") == "RATE_LIMIT_FAILURE":
                         raise SignalRateLimitError("Rate limit exceeded for recipient",
                                                    retry_after=r.get("retryAfterSeconds"))
@@ -796,7 +798,7 @@ class SignalAdapter(BasePlatformAdapter):
         logger.info("Signal send_multiple_images: received %d image(s) for %s — scheduler state: %s", len(images),
                     chat_id[:30], scheduler.state())
         await self._stop_typing_indicator(chat_id)
-        attachments: list[str] = []
+        attachments: list[Any] = []  # paths: a None path always comes with a reason
         skipped = {"download": 0, "missing": 0, "oversize": 0}
         for image_url, _alt_text in images:
             file_path, reason, detail = await self._resolve_image_path(image_url)
@@ -873,7 +875,9 @@ class SignalAdapter(BasePlatformAdapter):
         except Exception as e:
             logger.warning("Signal: failed to send pacing notice: %s", e)
 
-    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None,
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         **kwargs) -> SendResult:
         """Send an image. Supports http(s):// and file:// URLs."""
         await self._stop_typing_indicator(chat_id)
         file_path, reason, detail = await self._resolve_image_path(image_url)
@@ -883,7 +887,7 @@ class SignalAdapter(BasePlatformAdapter):
             return SendResult(success=False, error={
                 "download": str(detail), "missing": "Image file not found",
                 "oversize": f"Image too large ({detail} bytes)"}[reason])
-        return await self._send_file(chat_id, file_path, caption, "RPC send with attachment failed")
+        return await self._send_file(chat_id, str(file_path), caption, "RPC send with attachment failed")
 
     async def _send_file(self, chat_id: str, file_path: str, caption: Optional[str], fail_error: str) -> SendResult:
         """Send one local file as a Signal attachment via the ``send`` RPC."""
@@ -904,18 +908,21 @@ class SignalAdapter(BasePlatformAdapter):
             return SendResult(success=False, error=f"{media_label} too large ({file_size} bytes)")
         return await self._send_file(chat_id, file_path, caption, f"RPC send {media_label.lower()} failed")
 
-    async def send_document(self, chat_id, file_path, caption=None, filename=None, **kwargs) -> SendResult:
+    async def send_document(self, chat_id, file_path, caption=None, file_name=None, reply_to=None, metadata=None,
+                            **kwargs) -> SendResult:
         return await self._send_attachment(chat_id, file_path, "File", caption)
 
-    async def send_image_file(self, chat_id, image_path, caption=None, reply_to=None, **kwargs) -> SendResult:
+    async def send_image_file(self, chat_id, image_path, caption=None, reply_to=None, metadata=None,
+                              **kwargs) -> SendResult:
         """Native Signal attachment for the gateway MEDIA: delivery path."""
         return await self._send_attachment(chat_id, image_path, "Image", caption)
 
-    async def send_voice(self, chat_id, audio_path, caption=None, reply_to=None, **kwargs) -> SendResult:
+    async def send_voice(self, chat_id, audio_path, caption=None, reply_to=None, metadata=None,
+                         **kwargs) -> SendResult:
         """Audio attachment — Signal has no distinct voice-message API."""
         return await self._send_attachment(chat_id, audio_path, "Audio", caption)
 
-    async def send_video(self, chat_id, video_path, caption=None, reply_to=None, **kwargs) -> SendResult:
+    async def send_video(self, chat_id, video_path, caption=None, reply_to=None, metadata=None, **kwargs) -> SendResult:
         return await self._send_attachment(chat_id, video_path, "Video", caption)
 
     async def _stop_typing_indicator(self, chat_id: str) -> None:
@@ -960,7 +967,7 @@ class SignalAdapter(BasePlatformAdapter):
         ok = isinstance(raw, dict) and raw.get("sender") and raw.get("timestamp_ms")
         return (raw["sender"], raw["timestamp_ms"]) if ok else None
 
-    def _reactions_enabled(self, event: MessageEvent = None) -> bool:
+    def _reactions_enabled(self, event: Optional[MessageEvent] = None) -> bool:
         """SIGNAL_REACTIONS env gate, then the DM allowlist and the gateway's own authorization check:
         reactions fire before run.py's auth gate, so an unauthorized contact's 👀 would otherwise reveal
         a listening bot. The default "*" allowlist defers to GATEWAY_ALLOWED_USERS / pairing."""
@@ -968,7 +975,7 @@ class SignalAdapter(BasePlatformAdapter):
             return False
         source = getattr(event, "source", None)
         sender = getattr(source, "user_id", None)
-        if not sender:
+        if source is None or not sender:  # no source means no sender, so this is the same early return
             return True
         if "*" not in self.dm_allow_from and sender not in self.dm_allow_from:
             return False

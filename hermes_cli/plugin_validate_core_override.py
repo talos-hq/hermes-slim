@@ -58,7 +58,7 @@ def _python_files(plugin_dir: Path) -> Iterable[tuple[Path, Path]]:
         yield path, rel
 
 
-def _runtime_files(plugin_dir: Path, files: dict[Path, ast.AST], local: set[str]) -> set[Path]:
+def _runtime_files(plugin_dir: Path, files: dict[Path, ast.Module], local: set[str]) -> set[Path]:
     """The import closure of what Hermes loads: ``__init__.py`` (``register``) and ``dashboard/*.py``
     (dashboard plugin API). Benchmarks, CI and smoke scripts shipped beside them never run inside
     Hermes, so a stub they install into ``sys.modules`` is not a runtime override."""
@@ -137,7 +137,8 @@ _CONTAINER_DISPLAYS = (ast.Dict, ast.List, ast.Set, ast.DictComp, ast.ListComp, 
 _NAMESPACE_ESCAPES = frozenset({
     "globals", "locals", "vars", "exec", "eval", "builtins", "__builtins__", "__dict__", "__setattr__",
     "__globals__", "_getframe", "currentframe", "f_locals", "f_globals", "ctypes"})
-_TYPE_PARAMS = tuple(getattr(ast, n) for n in ("TypeVar", "ParamSpec", "TypeVarTuple") if hasattr(ast, n))
+_TYPE_PARAMS: tuple[type[ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple], ...] = tuple(
+    getattr(ast, n) for n in ("TypeVar", "ParamSpec", "TypeVarTuple") if hasattr(ast, n))
 
 # Methods that change a list / dict / set in place.
 _MUTATORS = frozenset({
@@ -332,7 +333,7 @@ class _Analysis:
                        if h not in hits]
 
 
-def _def_time_parts(func: ast.AST) -> list[ast.AST]:
+def _def_time_parts(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.expr]:
     """What a ``def`` statement evaluates in the enclosing scope: decorators, defaults, annotations."""
     args = func.args
     parts = [*func.decorator_list, *args.defaults, *(d for d in args.kw_defaults if d is not None)]
@@ -386,7 +387,8 @@ class _Scope:
     """One function scope: its own nodes, the names it binds, and what it declares
     ``global`` / ``nonlocal`` (bindings that land in the module or the enclosing function)."""
 
-    def __init__(self, func: ast.AST, is_method: bool, parent: ast.AST | None):
+    def __init__(self, func: ast.FunctionDef | ast.AsyncFunctionDef, is_method: bool,
+                 parent: ast.FunctionDef | ast.AsyncFunctionDef | None):
         self.func, self.is_method, self.parent = func, is_method, parent
         self.nodes = [n for stmt in func.body for n in _walk_scope(stmt)]
         args = func.args
@@ -424,7 +426,7 @@ def _scopes(tree: ast.AST) -> list[_Scope]:
 class _Module:
     """One parsed plugin file: its module-scope nodes and function scopes, built once per run."""
 
-    def __init__(self, rel: Path, tree: ast.AST):
+    def __init__(self, rel: Path, tree: ast.Module):
         self.rel, self.tree = rel, tree
         self.nodes = [n for stmt in tree.body for n in _walk_scope(stmt)]
         self.scopes = _scopes(tree)
@@ -438,6 +440,7 @@ class _Module:
         the module and one bound to a ``nonlocal`` name taints the enclosing function."""
         to_module: set[str] = set()
         to_func: dict = {}
+        module, taints = set(), {}  # always rebound by the loop below; only here for the checker
         for _ in range(4):
             module = analysis.scope_taint(self.nodes, to_module, calls)
             taints: dict = {}
@@ -575,7 +578,7 @@ def _summarise_helpers(analysis: _Analysis, modules: list[_Module]) -> None:
 def core_override_findings(plugin_dir: Path) -> list[str]:
     """``["<target> (<rel>:<line>)", ...]`` for every runtime rebind of Hermes core in the plugin."""
     plugin_dir = Path(plugin_dir)
-    parsed: dict[Path, ast.AST] = {}
+    parsed: dict[Path, ast.Module] = {}
     for path, rel in _python_files(plugin_dir):
         try:
             parsed[rel] = ast.parse(path.read_text(encoding="utf-8-sig", errors="replace"))
@@ -597,7 +600,7 @@ def core_override_findings(plugin_dir: Path) -> list[str]:
     _vet_containers(analysis, modules)
     _summarise_helpers(analysis, modules)
 
-    findings: list[str] = []
+    findings: list[tuple[str, int, str]] = []
     for module in modules:
         _enter_module(analysis, module)
         module_taint, taints = module.taints(analysis)

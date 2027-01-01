@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 from urllib.parse import unquote, urlparse
 
 from acp.schema import (
@@ -15,7 +15,7 @@ from acp.schema import (
 
 logger = logging.getLogger("acp_adapter.server")
 
-PromptBlock = (
+PromptBlock: TypeAlias = (
     TextContentBlock | ImageContentBlock | AudioContentBlock | ResourceContentBlock | EmbeddedResourceContentBlock
 )
 

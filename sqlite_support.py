@@ -71,6 +71,7 @@ def _on_disk_journal_mode(conn: sqlite3.Connection) -> Optional[str]:
     """Read the journal mode from the DB header; ``None`` if undeterminable (new DB, or PRAGMA failed) ->
     callers take their fail-closed "refuse to downgrade" branch. ``disk i/o error`` can be transient on
     virtualized block devices (XFS on cloud hosts), so it is retried a few times first."""
+    last_exc: Optional[sqlite3.OperationalError] = None
     for _ in range(4):
         try:
             row = conn.execute("PRAGMA journal_mode").fetchone()
@@ -386,7 +387,7 @@ def apply_wal_with_fallback(conn: sqlite3.Connection, *, db_label: str = "state.
                 return "delete"
         configured = resolve_journal_mode()
     finally:
-        if acquired:
+        if acquired and config_lock is not None:
             config_lock.release()
 
     # Vulnerable SQLite: never enable WAL on non-WAL files (configured mode resolved first so an explicit DELETE
@@ -444,7 +445,7 @@ def _enable_wal(conn: sqlite3.Connection, db_label: str, require_wal: bool, curr
     upgrading_existing_db = current_mode is not None and current_mode != "wal" and _database_has_content(conn)
 
     def _wal_activated() -> str:
-        if upgrading_existing_db:
+        if upgrading_existing_db and current_mode is not None:
             _log_journal_mode_upgrade_once(db_label, current_mode)
         _apply_wal_companions(conn)
         return "wal"
@@ -792,7 +793,7 @@ def apply_database_pragmas(conn: sqlite3.Connection, *, db_label: str = "state.d
         _apply_synchronous_pragma(conn, raw_synchronous, db_label=db_label)
 
 
-def _version_tuple(parts: Iterable[object]) -> tuple[int, int, int]:
+def _version_tuple(parts: Iterable[int]) -> tuple[int, int, int]:
     values = [int(part) for part in parts]
     values.extend([0] * (3 - len(values)))
     return (values[0], values[1], values[2])

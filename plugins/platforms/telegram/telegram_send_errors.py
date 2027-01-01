@@ -10,6 +10,11 @@ page) arrives as a ``NetworkError`` chained to the failed parse of that body.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any, overload
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import SendResult
+
 REFUSED = "refused"  # Telegram answered with a refusal (BadRequest, Forbidden, InvalidToken)
 FLOOD = "flood"  # a flood wait: answered, nothing posted, ``retry_after`` says when
 UNSENT = "unsent"  # connect/pool failure: the request never left
@@ -119,6 +124,10 @@ def classify_send_exception(adapter, e: Exception):
     return maybe_delivered_result(e, safe_error, error_kind=classify_send_error(e))
 
 
+@overload
+def explain_username_chat_not_found(result: dict[str, Any], chat_id: object) -> dict[str, Any]: ...
+@overload
+def explain_username_chat_not_found(result: SendResult, chat_id: object) -> SendResult: ...
 def explain_username_chat_not_found(result, chat_id):
     """The Bot API resolves ``@username`` only for public channels and supergroups, so a home channel
     set to a person's handle answers every send with a bare "Chat not found" (#95121). ``result`` is a

@@ -125,6 +125,7 @@ def build_nous_credits_snapshot(account_info, *, cta: bool = True) -> Optional[A
         windows: list[AccountUsageWindow] = []
         details: list[str] = []
         uw = getattr(account_info, "usage_window", None)
+        window_lines: list[str] = []  # only read under `if windows`, which needs uw
         if uw is not None:
             windows, window_lines = _usage_window_rows(
                 getattr(uw, "gauges", None), paused_reason=getattr(uw, "paused_reason", None),

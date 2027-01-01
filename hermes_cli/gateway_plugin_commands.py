@@ -17,6 +17,7 @@ import logging
 import queue
 import threading
 import uuid
+from typing import Any
 
 from hermes_cli.commands import registered_command_key, resolve_command
 from hermes_cli.gateway_client import GatewayClientError
@@ -374,13 +375,13 @@ def run(cli, name, arg):
         return True
     if reply is STOPPED:
         return True
-    reply = reply or {}
-    if reply.get("type", "exec") != "exec":  # it lost the plugin since lookup: a refusal or skill reply
+    reply_view: Any = reply or {}
+    if reply_view.get("type", "exec") != "exec":  # it lost the plugin since lookup: a refusal or skill reply
         if _dropped(cli, connection, name):
             return GONE
         _cprint(_GONE_LINE.format(name))
         return True
-    output = str(reply.get("output") or "")
+    output = str(reply_view.get("output") or "")
     if output:
         _cprint(output)
     return True

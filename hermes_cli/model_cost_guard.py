@@ -93,6 +93,7 @@ def expensive_model_warning(
         try:
             from agent.models_dev import get_model_info
 
+            assert provider is not None  # _known_models_dev_provider() is None for a None provider
             input_cost, output_cost, source = _pricing_from_model_info(get_model_info(provider, model))
         except Exception:
             pass

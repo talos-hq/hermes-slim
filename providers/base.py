@@ -14,7 +14,7 @@ from __future__ import annotations
 import logging
 import threading
 from dataclasses import KW_ONLY, dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, Required, TypedDict
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, Required, TypedDict, cast
 
 if TYPE_CHECKING:
     from agent.account_usage import AccountUsageSnapshot
@@ -41,6 +41,7 @@ class PKCESession(Protocol):
 
     def submit_code(self, raw_code_or_url: str) -> Mapping[str, Any]:
         """Exchange a pasted callback URL (``?code=...&state=...``) or bare code for token fields."""
+        ...
 
     def close(self) -> None:
         """Release the loopback listener; idempotent."""
@@ -133,7 +134,8 @@ class LazyHeaders(dict[str, str]):
         return dict.__or__(other, self._resolved()) if isinstance(other, dict) else NotImplemented
 
     def __ior__(self, other: Any) -> LazyHeaders:
-        return dict.__ior__(self._resolved(), other)
+        # dict.__ior__ mutates and returns the same object, which is this LazyHeaders
+        return cast(LazyHeaders, dict.__ior__(self._resolved(), other))
 
     def __reduce__(self) -> tuple:
         return (dict, (dict.copy(self._resolved()),))

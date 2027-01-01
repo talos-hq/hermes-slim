@@ -204,7 +204,7 @@ class SessionEvents:
         ``session.resume``; whatever the session published in between went to no live peer of this
         socket, and the replay was already over, so a reply's tail and ``message.complete`` were lost
         and the view stayed on its first chunk. Under the lock nothing can publish ahead of them."""
-        replay = self.since(epoch, sequence)
+        replay: dict[str, Any] = self.since(epoch, sequence)
         if replay['snapshot_required']:
             return
         for frame in replay['events']:

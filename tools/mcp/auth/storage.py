@@ -14,7 +14,7 @@ import sys
 import time
 from functools import partialmethod
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import urlparse
 
 try:
@@ -285,7 +285,7 @@ class HermesTokenStorage:
             # A pydantic ValidationError's str() echoes the raw input (the token material); log
             # only which fields failed.
             detail: Any = exc
-            errors_fn = getattr(exc, "errors", None)
+            errors_fn: Callable[..., list[dict[str, Any]]] | None = getattr(exc, "errors", None)
             if callable(errors_fn):
                 detail = "validation failed for " + ", ".join(
                     ".".join(map(str, e.get("loc", ()))) for e in errors_fn(include_input=False))

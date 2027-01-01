@@ -1,4 +1,8 @@
 """Concrete worker compression APIs; scope and receipts stay in RuntimeSessionStore."""
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.runtime_session_store import RuntimeSessionStore
 
 
 def _handoff_rows(messages):
@@ -15,6 +19,11 @@ def _handoff_rows(messages):
 
 
 class RuntimeSessionCompressionMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _apply = RuntimeSessionStore._apply
+        _session = RuntimeSessionStore._session
+        scope: dict = RuntimeSessionStore.scope
+
     def _append_compression_messages(self, session_id, messages, compression_lock_holder,
                                      turn_lease_holder, turn_lease_ttl_seconds):
         self._session(session_id)

@@ -849,7 +849,7 @@ def _apply_aux_assignment_sync(cfg: dict, provider: str, model: str, task: str, 
 
     cfg["auxiliary"] = aux
     save_config(cfg)
-    result = {"ok": True, "scope": "auxiliary", "tasks": targets, "provider": provider, "model": model}
+    result: dict[str, Any] = {"ok": True, "scope": "auxiliary", "tasks": targets, "provider": provider, "model": model}
     if effort is not _UNSET:
         result["reasoning_effort"] = effort
     return result
@@ -948,7 +948,7 @@ def _denormalize_config_from_web(config: dict[str, Any]) -> dict[str, Any]:
     # deep-merge then overwrote the whole on-disk ``model:`` dict (provider, base_url, slots).
     disk_model = disk_cfg.get("model")
     if isinstance(disk_model, dict):
-        if has_model:
+        if has_model and isinstance(model_val, str):  # has_model already implies it; narrows model_val
             prev_default = str(disk_model.get("default") or "").strip()
             prev_provider = str(disk_model.get("provider") or "").strip()
             if model_val != prev_default and prev_provider:

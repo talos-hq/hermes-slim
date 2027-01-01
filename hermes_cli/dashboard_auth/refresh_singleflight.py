@@ -17,7 +17,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 from hermes_cli.dashboard_auth.base import DashboardAuthProvider, RefreshExpiredError, Session
 from hermes_cli.dashboard_auth.request_utils import scan_session_providers
@@ -132,5 +132,7 @@ def refresh_session_coalesced(
             return None
         return session, provider.name
 
-    return scan_session_providers(
+    # scan_session_providers hands back _call's result unchanged: (session, provider.name) or None
+    rotated: Any = scan_session_providers(
         provider_hint, _call, phase=phase, log=log, on_unreachable=on_unreachable)
+    return rotated

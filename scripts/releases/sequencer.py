@@ -14,8 +14,10 @@ import sys
 import tempfile
 import time
 import traceback
+from collections.abc import Sequence
 from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
+from typing import Any
 
 from scripts.releases import lanes as lane_set, waiver
 from scripts.releases.progress import error as log_error, group, log, logged_run, notice, warning
@@ -136,7 +138,7 @@ def _workflow_runs(repository: str, run=output) -> list[dict]:
 
 def classify_runs(runs: list[dict], *, claimed_at: datetime | None = None,
                   now: datetime | None = None, has_draft: bool = False,
-                  jobs: dict[str, str | None] | None = None, waivers: list[dict] = ()) -> tuple[str, dict | None]:
+                  jobs: dict[str, str | None] | None = None, waivers: Sequence[dict] = ()) -> tuple[str, dict | None]:
     """Keep failed claims live until two failed-job retries are exhausted.
 
     Success with a draft on the attempt ref is green: the final tag moves to
@@ -534,6 +536,7 @@ def _reconcile_linux(records: list[dict]) -> None:
 
     record = candidates[0]
     log(f"Reconciling the Linux AppImage updater feeds for {record['tag']}")
+    result: dict[str, Any]
     try:
         with r2.time_budget(RECONCILE_R2_BUDGET_SECONDS, per_request_timeout=RECONCILE_R2_REQUEST_TIMEOUT):
             result = linux.publish_stable_record(record)

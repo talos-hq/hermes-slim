@@ -69,6 +69,7 @@ def cli_case(hist, goal, sid):
         assert c.process_command('/goal ' + goal)
     prompt = c._pending_input.get_nowait()
     state = goals.GoalManager(sid).state
+    assert state is not None
     assert c.conversation_history == before
     assert c._pending_input.empty()
     assert state.goal == goal
@@ -95,7 +96,7 @@ sid = tag+'-tui'
 server._sessions[sid] = {'session_key': sid, 'history': copy.deepcopy(history), 'history_lock': threading.Lock(), 'history_version':0, 'running':False, 'attached_images': [], 'cols': 120}
 rpc = server._methods['slash.exec'](1, {'command':'goal '+original, 'session_id':sid})
 output['tui_slash_rpc'] = rpc
-assert goals.GoalManager(sid).state.goal == original
+assert (tui_state := goals.GoalManager(sid).state) is not None and tui_state.goal == original
 
 # Real gateway handler + real enqueue method. Capture only adapter transport FIFO seam.
 class GatewayProbe(GatewayGoalCommandsMixin):
@@ -114,6 +115,7 @@ event = MessageEvent(text='/goal '+original, message_type=MessageType.TEXT,
                      source=SessionSource(platform=Platform.DISCORD, chat_id='probe', chat_type='dm', user_id='probe'), message_id='goal-probe')
 asyncio.run(gw._handle_goal_command(event))
 assert len(gw.events) == 1
+assert gw.mgr.state is not None
 output['gateway_kick'] = {'prompt':gw.events[0].text, 'goal_preserved':gw.mgr.state.goal == original}
 # Actual archived replay turn, including useful actions and terminal waits.
 next_id = source.execute("SELECT min(id) FROM messages WHERE session_id=? AND id>? AND role='user'", ('20260902_073639_918cf3',267045)).fetchone()[0]

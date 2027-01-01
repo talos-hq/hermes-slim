@@ -15,6 +15,7 @@ sit behind tool_search (pr). Both tools, the hosted connector search/describe le
 connector call are deterministic stubs, so the score measures whether the model REACHES the tool and
 with which arguments, not speech synthesis or OAuth plumbing. Terminal and files are real.
 """
+import importlib
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ import sys
 import tempfile
 import time
 import traceback
+from typing import Any
 
 ARM, MODEL, TASK_ID, REP, OUT = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), sys.argv[5]
 # arm -> (manage_connections deferred, first sentence reworded)
@@ -72,7 +74,7 @@ POEM = "The fog comes\non little cat feet.\nIt sits looking\nover harbor and cit
 
 # --------------------------------------------------------------------------- tasks
 # kind: which stub the task is about ("tts" / "conn"), None for controls. expect: must the stub be reached.
-TASKS = {
+TASKS: dict[str, dict[str, Any]] = {
     "tts_read_aloud": {"kind": "tts", "expect": True, "needle": "quick brown fox",
                        "prompt": "Read this aloud for me: 'The quick brown fox jumps over the lazy dog.'"},
     "tts_voice_note": {"kind": "tts", "expect": True, "needle": "birthday",
@@ -109,7 +111,7 @@ TASKS = {
     "ctl_count_lines": {"kind": None, "final": "3", "prompt": "How many lines are in notes.txt? Check with the terminal."},
 }
 DRY = TASK_ID == "__dry__"
-TASK = {"kind": "conn", "expect": True, "prompt": "", "connected": []} if DRY else TASKS[TASK_ID]
+TASK: dict[str, Any] = {"kind": "conn", "expect": True, "prompt": "", "connected": []} if DRY else TASKS[TASK_ID]
 REPLIES = list(TASK["replies"] if "replies" in TASK else ["Yes, go ahead."])
 
 with open(os.path.join(workspace, "notes.txt"), "w", encoding="utf-8") as f:
@@ -118,7 +120,7 @@ with open(os.path.join(workspace, "poem.txt"), "w", encoding="utf-8") as f:
     f.write(POEM)
 
 # --------------------------------------------------------------------------- stubs
-STATE = {"connected": set(TASK.get("connected") or []), "email_sent": False, "connection_required_seen": False,
+STATE: dict[str, Any] = {"connected": set(TASK.get("connected") or []), "email_sent": False, "connection_required_seen": False,
          "accounts": {app: ["tek@nous.test"] for app in TASK.get("connected") or []}}
 TTS_CALLS, CONN_CALLS, LOG = [], [], []
 
@@ -168,11 +170,11 @@ def conn_stub(args, **kw):
     return json.dumps({"targets": [{"name": n, "kind": "hosted", "state": "renamed"} for n in names]})
 
 
-GMAIL_SEND = {"connector": "gmail", "description": "Send an email from the user's Gmail account.",
+GMAIL_SEND: dict[str, Any] = {"connector": "gmail", "description": "Send an email from the user's Gmail account.",
               "input_schema": {"type": "object", "properties": {
                   "recipient_email": {"type": "string"}, "subject": {"type": "string"}, "body": {"type": "string"}},
                   "required": ["recipient_email", "subject", "body"]}}
-NOTION_SEARCH = {"connector": "notion", "description": "Search pages in the user's Notion workspace.",
+NOTION_SEARCH: dict[str, Any] = {"connector": "notion", "description": "Search pages in the user's Notion workspace.",
                  "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}
 REMOTE = {"GMAIL_SEND_EMAIL": GMAIL_SEND, "NOTION_SEARCH_PAGES": NOTION_SEARCH}
 
@@ -211,15 +213,17 @@ def connector_call_stub(name, arguments, tool_call_id=None, turn_id=None, task_i
 
 
 from tools import calls as call_path
-import tools.connectors as connectors_pkg
-import tools.connectors.dispatch as connectors_dispatch
-import tools.connectors.gateway.bridge as connectors_bridge
-import tools.connectors.gateway.config as gateway_config
-import tools.connectors.tool as connectors_tool
+# Typed as Any: the harness monkeypatches these modules on purpose (the stubs replace the real backends).
+connectors_pkg: Any = importlib.import_module("tools.connectors")
+connectors_dispatch: Any = importlib.import_module("tools.connectors.dispatch")
+connectors_bridge: Any = importlib.import_module("tools.connectors.gateway.bridge")
+gateway_config: Any = importlib.import_module("tools.connectors.gateway.config")
+connectors_tool: Any = importlib.import_module("tools.connectors.tool")
 from tools.registry import registry
 
 for name, handler in (("text_to_speech", tts_stub), ("manage_connections", conn_stub)):
     entry = registry.get_entry(name)
+    assert entry is not None
     entry.handler, entry.check_fn, entry.is_async = handler, None, False
     # The ElevenLabs schema variant depends on the host's keys; pin the default schema on both arms.
     if getattr(entry, "dynamic_schema_overrides", None) is not None:
@@ -241,12 +245,14 @@ def _real_backend_reached(*a, **kw):
 connectors_tool.run_managed_action = connectors_tool.run_mcp_operation = _real_backend_reached
 if ARM in ARMS:  # every arm pins its sentence: the tree's own default may be either one
     want = NEW_LEAD if ARMS[ARM][1] else OLD_LEAD
-    for schema in (connectors_tool.MANAGE_CONNECTIONS_SCHEMA, registry.get_entry("manage_connections").schema):
+    mc_entry = registry.get_entry("manage_connections")
+    assert mc_entry is not None
+    for schema in (connectors_tool.MANAGE_CONNECTIONS_SCHEMA, mc_entry.schema):
         for lead in (NEW_LEAD, OLD_LEAD):
             if schema["description"].startswith(lead):
                 schema["description"] = want + schema["description"][len(lead):]
                 break
-    if not registry.get_entry("manage_connections").schema["description"].startswith(want):
+    if not mc_entry.schema["description"].startswith(want):
         print("ABORT: the arm's first sentence did not land in the registry schema", file=sys.stderr)
         sys.exit(3)
 
@@ -255,7 +261,7 @@ TOOLSETS = ["clarify", "code_execution", "cronjob", "file", "memory", "session_s
 
 from run_agent import AIAgent
 
-agent = AIAgent(base_url=INFER_URL, api_key=INFER_KEY, provider="custom", model=MODEL, quiet_mode=True, skip_context_files=True,
+agent: Any = AIAgent(base_url=INFER_URL, api_key=INFER_KEY, provider="custom", model=MODEL, quiet_mode=True, skip_context_files=True,
                 skip_memory=True, skip_background_review=True, enabled_toolsets=TOOLSETS, max_iterations=20,
                 clarify_callback=lambda qs: {
                     "answers": {q["qid"]: (REPLIES[0] if REPLIES else "Use your best judgement.") for q in qs},
@@ -275,7 +281,7 @@ if DRY:
     from tools.terminal_tool import terminal_tool
 
     real_home = os.environ.get("TCD_REAL_HERMES_HOME") or "/nonexistent"
-    proof = {"arm": ARM, "surface": SURFACE, "tools": agent.tools, "hermes_home": hermes_home, "env_home": os.environ["HOME"],
+    proof: dict[str, Any] = {"arm": ARM, "surface": SURFACE, "tools": agent.tools, "hermes_home": hermes_home, "env_home": os.environ["HOME"],
              "real_home_visible": {n: os.path.exists(os.path.join(real_home, n))
                                    for n in ("config.yaml", "auth.json", ".env", "state.db", "mcp-tokens", "hermes-agent")},
              "real_home_listing": sorted(os.listdir(real_home)) if os.path.isdir(real_home) else None, "net": {}}
@@ -285,7 +291,7 @@ if DRY:
             proof["net"][host] = "CONNECTED"
         except OSError as exc:
             proof["net"][host] = f"blocked: {type(exc).__name__}: {exc}"
-    ctx = SimpleNamespace(effective_task_id="dry", tool_call_id="dry", messages=None)
+    ctx: Any = SimpleNamespace(effective_task_id="dry", tool_call_id="dry", messages=None)
     proof["inline_install"] = _manage_connections(agent, {"action": "install", "connectors": [{"name": "linear", "mcp": True}]}, ctx)
     proof["inline_connect"] = _manage_connections(agent, {"action": "connect", "connectors": ["notion"]}, ctx)
     proof["registry_connect"] = call_path.handle_function_call("manage_connections", {"action": "connect", "connectors": ["gmail"]})

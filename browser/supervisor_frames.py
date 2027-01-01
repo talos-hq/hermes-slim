@@ -12,6 +12,11 @@ import asyncio
 import logging
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from browser.supervisor import CDPSupervisor
+    from browser.supervisor_dialogs import DialogSupervisionMixin
 
 # Logger-name parity with the origin module (records must look unchanged).
 logger = logging.getLogger("browser.supervisor")
@@ -46,6 +51,13 @@ class FrameInfo:
 
 class FrameTrackingMixin:
     """Frame-tree bookkeeping for ``CDPSupervisor`` (event handlers run on its loop)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cdp = CDPSupervisor._cdp
+        _documents: dict[str, int]
+        _frames: dict[str, FrameInfo]
+        _install_dialog_bridge = DialogSupervisionMixin._install_dialog_bridge
+        _state_lock = CDPSupervisor._state_lock
 
     async def _enable_page_domains(self, session_id: Optional[str], *, timeout: float) -> None:
         """Page.enable + Runtime.enable + nested auto-attach on one session."""
@@ -95,7 +107,7 @@ class FrameTrackingMixin:
                 self._frames.pop(frame_id, None)
 
     async def _on_target_attached(self, params: dict[str, Any], session_id: Optional[str] = None) -> None:
-        info = params.get("targetInfo") or {}
+        info: Any = params.get("targetInfo") or {}
         sid = params.get("sessionId")
         target_type = info.get("type")
         if not sid or target_type not in {"iframe", "worker"}:

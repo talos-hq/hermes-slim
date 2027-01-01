@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Model switching for a live session: persist, snapshot/restore runtime, /model apply with
 guards, bot-capability + config sync. Bodies are rebound onto server.py's globals at install
 time (method_ctx.bind_module), so they reference server.py globals bare."""
@@ -8,6 +9,36 @@ import contextlib
 import copy
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    import os
+    import threading
+    from .agent_callbacks import _rebuild_session_agent
+    from .agent_factory import (
+        _config_model_target,
+        _env_model_seed,
+        _persist_live_session_runtime,
+        _resolve_model,
+        _resolve_startup_runtime,
+    )
+    from .methods_config_set import _emit_session_info, _refuse_managed_model_pick
+    from .server import (
+        _append_model_switch_marker,
+        _clear_session_context,
+        _emit,
+        _launch_home,
+        _persist_live_session_system_prompt,
+        _restart_slash_worker,
+        _set_session_context,
+        _write_config_key,
+    )
+    from .session_lifecycle import _transcript_claim
+    from .session_registry import _start_agent_build
+    from .session_workdir import _session_cwd, _session_source
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -458,7 +489,8 @@ def _sync_bot_capabilities(sid: str, session: dict) -> None:
                                                platform_override=_session_source(session))
         finally:
             _clear_session_context(tokens)
-        new_agent._session_title_hint = "Bot Chat"
+        marked: Any = new_agent
+        marked._session_title_hint = "Bot Chat"
         _emit("notice", sid, {"message": "Capabilities updated — this bot's tools and prompt were refreshed."})
     except Exception as e:
         logger.warning("Bot capability sync failed for %s: %s", sid, e)

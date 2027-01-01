@@ -27,7 +27,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Dict, Optional
+from typing import Callable, Dict, Mapping, Optional
 
 from agent.deadline import poll_until
 from hermes_constants import get_hermes_home
@@ -418,7 +418,7 @@ def tool_placement() -> str:
     return placement.TERMINAL
 
 
-def _should_auto_start(env: dict[str, str]) -> bool:
+def _should_auto_start(env: Mapping[str, str]) -> bool:
     if not is_supported_host() or env.get("DISPLAY") or env.get("WAYLAND_DISPLAY"):
         return False
     if missing_binaries():
@@ -671,7 +671,7 @@ def _sandbox_status(profile: Optional[str], where) -> DesktopStatus:
     # No install_command: the pane's Install button runs apt on the HOST, which is the wrong machine here.
     # A sandbox missing the stack is a blocker (shown in place of Start) naming the image that has it.
     blocker = None
-    image_switch = None
+    image_switch: Optional[dict[str, object]] = None
     if missing:
         advice = sandbox_host.plugin_image_advice(where.backend) or (
             f"use {sandbox_host.SANDBOX_IMAGE_HINT} as terminal.{where.backend}_image (the default sandbox base "

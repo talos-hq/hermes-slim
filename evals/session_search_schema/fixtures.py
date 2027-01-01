@@ -35,7 +35,9 @@ def seed(dbdir: Path) -> None:
     def mk(db, sid, title, age_s, msgs, source="cli"):
         db.sessions.create(NewSession(session_id=sid, source=source))
         # No store verb backdates a session; the fixture writes its start time and title directly.
-        with sqlite3.connect(store_location(db.scope)) as conn:
+        location = store_location(db.scope)
+        assert location is not None  # sqlite3.connect(None) already failed on the next line
+        with sqlite3.connect(location) as conn:
             conn.execute(
                 "UPDATE sessions SET started_at = ?, title = ? WHERE id = ?",
                 (now - age_s, title, sid),

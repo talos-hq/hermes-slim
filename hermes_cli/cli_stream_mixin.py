@@ -19,6 +19,16 @@ from rich.markup import escape as _escape
 
 from agent.i18n import t
 from agent.think_scrubber import THINK_CLOSE_TAGS, THINK_OPEN_TAGS
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.display import LocalEditSnapshot
+    from cli import HermesCLI
+    from rich.console import Console
+    from hermes_cli.cli_commands_mixin import CLICommandsMixin
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
 
 # Model-generated reasoning tags: suppressed during streaming (they'd display as raw XML;
 # the agent strips them from final_response too) unless show_reasoning routes them to the box.
@@ -51,6 +61,23 @@ def _terminal_columns(default: int = 80) -> int:
 
 class CLIStreamMixin:
     """Streaming output, reasoning preview, tool progress callbacks, and busy-command spinner for the interactive CLI"""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _invalidate = CLITerminalMixin._invalidate
+        console: Console
+        _note_focus_hidden_line = CLICommandsMixin._note_focus_hidden_line
+        _on_reasoning = HermesCLI._on_reasoning
+        _pending_tool_info: dict
+        _scrollback_box_width = CLIStatusBarMixin._scrollback_box_width
+        _turn_summary_record = CLIStatusBarMixin._turn_summary_record
+        # Instance attributes set in CLIInitMixin (no class-level value to alias): declared by type.
+        _pending_edit_snapshots: dict[str, LocalEditSnapshot]
+        final_response_markdown: str
+        show_reasoning: bool
+        show_timestamps: bool
+        streaming_enabled: bool
+        tool_progress_mode: str
+        verbose: bool
 
     def _on_thinking(self, text: str) -> None:
         """Called by agent when thinking starts/stops. Updates TUI spinner."""

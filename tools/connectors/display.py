@@ -43,7 +43,7 @@ def connected_slugs(client: Any) -> set[str]:
 
 def _result(client: Any, before: set[str], operation: DisplayOperation) -> dict[str, Any]:
     after = connected_slugs(client)
-    result = {"connected": sorted(after), "newly_connected": sorted(after - before), "suggested": operation.suggested}
+    result: dict[str, Any] = {"connected": sorted(after), "newly_connected": sorted(after - before), "suggested": operation.suggested}
     if operation.said:
         result["said"] = operation.said
     # A user who connected an app and walked away still gets it reported.

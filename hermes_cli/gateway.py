@@ -3,6 +3,7 @@
 Handles: hermes gateway [run|start|stop|restart|status|install|uninstall|setup]
 """
 
+from typing import Any
 import asyncio
 import contextlib
 from hermes_cli.cli_output import line_input
@@ -77,7 +78,7 @@ from hermes_cli.gateway_restart_watcher import watcher_source
 logger = logging.getLogger(__name__)
 
 # Shared ``subprocess.run`` kwargs for text-mode probes (stdout/stderr captured, decode-tolerant).
-_CAPTURE_TEXT = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
+_CAPTURE_TEXT: dict[str, Any] = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 # =============================================================================
 # Process Management (for manual gateway runs)
@@ -816,7 +817,7 @@ def find_profile_gateway_processes(exclude_pids: set | None = None, *, strict: b
     return processes
 
 
-def _scm_service_field(service, field: str):
+def _scm_service_field(service, field: str) -> Any:
     """psutil ``WindowsService`` exposes getters as methods; ``as_dict()`` covers objects without them."""
     getter = getattr(service, field, None)
     return getter() if callable(getter) else service.as_dict().get(field)
@@ -838,7 +839,6 @@ def find_windows_gateway_services(
         if profile_processes is None:
             profile_processes = find_profile_gateway_processes(strict=True)
         from hermes_cli.gateway_windows import hermes_owns_windows_service, hermes_service_roots
-
         hermes_roots = hermes_service_roots()
         service_names_by_pid: dict[int, set[str]] = {}
         indeterminate_services_by_pid: dict[int, list[tuple[str, object]]] = {}
@@ -1833,7 +1833,7 @@ def _force_kill_survivors(survivors, *, kill=None) -> None:
             "the next start will run an integrity check.",
             pid, _ORPHAN_EXIT_GRACE_SECONDS,
         )
-        with contextlib.suppress((ProcessLookupError, PermissionError, OSError)):
+        with contextlib.suppress(ProcessLookupError, PermissionError, OSError):
             kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
 
 
@@ -2051,7 +2051,8 @@ def _windows_gateway_breakaway_state() -> bool | None:
     if not is_windows():
         return None
     from hermes_cli._subprocess_compat import _WINDOWS_GATEWAY_BREAKAWAY_ENV
-    return {"1": True, "0": False}.get(os.environ.pop(_WINDOWS_GATEWAY_BREAKAWAY_ENV, None))
+    states: dict[str | None, bool] = {"1": True, "0": False}
+    return states.get(os.environ.pop(_WINDOWS_GATEWAY_BREAKAWAY_ENV, None))
 
 
 # =============================================================================
@@ -4001,9 +4002,7 @@ def _served_profile_needs_no_service() -> bool:
         from gateway.host_attach import standalone_rescan_message
         print_info(standalone_rescan_message(_current_profile_name()))
         return True
-    print_success(
-        f"Profile '{_current_profile_name()}' is already served by the default multiplexer."
-    )
+    print_success(f"Profile '{_current_profile_name()}' is already served by the default multiplexer.")
     print_info("  (served now by the running multiplexed gateway — add its bot token and it connects)")
     print_info("  No standalone gateway service was installed or started.")
     return True
@@ -4141,7 +4140,7 @@ def _attach_to_host_gateway_or_guard(force: bool = False, replace: bool = False)
         decision = decide(get_hermes_home(), replace=replace)
     except Exception:
         logger.debug("Host gateway attach probe failed", exc_info=True)
-        decision = None
+        decision = ATTACH = REFUSE = REPLACE_HOST = None
     if decision is not None and decision.outcome == REPLACE_HOST:
         return  # start_gateway replaces the owner; the config guard below must not pre-empt it
     if decision is not None and decision.outcome in (ATTACH, REFUSE):
@@ -5094,7 +5093,7 @@ def _cmd_start(args):
         _guard_named_profile_under_multiplexer(force=force)
         if _dispatch_via_service_manager_if_s6("start"):
             return
-        start_scope = contextlib.nullcontext()
+        start_scope, owner = contextlib.nullcontext(), None
 
     with start_scope:
         if start_all and not clear_host_for_all_start(owner):
@@ -5385,7 +5384,7 @@ def _cmd_status(args):
         from hermes_cli.gateway_multiplex_mode import STANDALONE_DEPRECATION_NOTICE
         print("standalone by config (gateway.standalone: true) — temporary compatibility shim")
         print(f"  {STANDALONE_DEPRECATION_NOTICE}")
-    _windows_service_installed = is_windows() and _gw_windows().is_installed()
+    _windows_service_installed, kind = is_windows() and _gw_windows().is_installed(), None
     if not active_standalone and not snapshot.running and named_profile_served_by_running_multiplexer():
         # Satellite profile: the default multiplexer is the live inbound process for it.
         print("✓ Gateway is running via the default-profile multiplexer")

@@ -96,7 +96,7 @@ def _legacy_gateway_json_names(home: Path) -> set[str]:
 
 
 def activation_predicate(
-    *, yaml_cfg: Any = None, platform_names: Iterable[str] = (), home: Optional[Path] = None,
+    *, yaml_cfg: Any = None, platform_names: Iterable[object] = (), home: Optional[Path] = None,
     registry: Any = None,
 ) -> Callable[[str], bool]:
     """``name -> bool``: does this profile show evidence of configuring platform *name*?

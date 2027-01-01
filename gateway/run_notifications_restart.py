@@ -26,6 +26,15 @@ from typing import Optional
 from agent.i18n import t
 from gateway.config import Platform
 from gateway.run_shutdown import _send_error, _send_failed
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_notifications import GatewayNotificationsMixin
+    from gateway.run_notifications_update import GatewayUpdateNotificationsMixin
+    from gateway.run_startup import GatewayStartupMixin
 
 logger = logging.getLogger("gateway.run")
 
@@ -43,6 +52,15 @@ def _notice_expired(path) -> bool:
 
 class GatewayRestartNoticeMixin:
     """``_send_restart_notification`` and the replay that retries it (and the planned-restart notice)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _adapters_for_profile = GatewayAuthorizationMixin._adapters_for_profile
+        _late_failure_callback = GatewayStartupMixin._late_failure_callback
+        _marker_profile = GatewayUpdateNotificationsMixin._marker_profile
+        _pending_marker_metadata = GatewayUpdateNotificationsMixin._pending_marker_metadata
+        _replay_pending_planned_restart_notification = GatewayNotificationsMixin._replay_pending_planned_restart_notification
+        _retain_background_task = GatewayAdapterLifecycleMixin._retain_background_task
+        config = GatewayRunner.config
 
     _restart_notice_lock: Optional[asyncio.Lock] = None
     _restart_notice_context: Optional[contextvars.Context] = None

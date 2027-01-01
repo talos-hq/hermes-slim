@@ -72,7 +72,7 @@ def prepare_build(
     remote: str,
     repo: Path,
     repository: str,
-    default_branch: str,
+    default_branch: str | None,
     dispatch,
     bundle_env: dict | None = None,
     publish: bool = False,

@@ -1,7 +1,27 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 import contextlib
 import contextvars
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .agent_factory import _load_enabled_toolsets, _resolve_agent_platform
+    from .compute_host_bridge import _session_uses_compute_host
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        ProfileUnavailableError,
+        _clear_session_context,
+        _current_profile_name,
+        _current_runtime_session_record,
+        _current_session_steer_authority,
+        _err,
+        _hermes_home,
+        _ok,
+        _profile_home,
+        _set_session_context,
+    )
+    from .session_workdir import _session_cwd, _session_source
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -105,6 +125,7 @@ def _connector_params(rid, params, model):
     request, error = _parse_params(rid, params, model)
     if error:
         return None, None, error
+    assert request is not None  # _parse_params returns a request whenever it returns no error
     if request.owner.type == "account":
         return request, None, None
     session, error = _session_owner(rid, request.owner)
@@ -216,7 +237,7 @@ def _account_connector_connect(rid, request):
         if not start.started:
             from tools.connectors.contract import TargetState
 
-            targets = [start.operation.target(name) for name in request.connectors]
+            targets: list[Any] = [start.operation.target(name) for name in request.connectors]
             if any(target.state in (TargetState.failed, TargetState.expired) for target in targets):
                 return _reissue(rid, start.operation, {"connectors": request.connectors}, initiator=DESKTOP_PAGE)
             return _ok(rid, connector_ui_payload(_operation_view(start.operation)))
@@ -236,6 +257,7 @@ def _connector_rpc(rid, params, action):
     request, session, error = _connector_params(rid, params, model)
     if error:
         return error
+    assert request is not None  # _connector_params returns a request whenever it returns no error
     if request.owner.type == "account":
         with _account_scope(request):
             if closed := _account_gate_closed(rid):
@@ -244,6 +266,7 @@ def _connector_rpc(rid, params, action):
                 return setup_error
             return _account_connector_list(rid) if action == "status" else _account_connector_connect(rid, request)
 
+    assert session is not None  # the only non-account path: _connector_params resolved its session
     runtime_token = _current_runtime_session_record.set(session)
     try:
         profile_home = session.get("profile_home")
@@ -346,9 +369,11 @@ def _(rid, params):
     request, session, error = _operation_params(rid, params)
     if error:
         return error
+    assert request is not None  # _connector_params returns a request whenever it returns no error
     operation, error = _operation_for_request(rid, request, session)
     if error:
         return error
+    assert operation is not None  # _operation_for_request returns an operation whenever it returns no error
     operation.wake.set()
     return _ok(rid, {"status": "ok"})
 
@@ -365,6 +390,7 @@ def _(rid, params):
     request, session, error = _operation_params(rid, envelope)
     if error:
         return error
+    assert request is not None  # _connector_params returns a request whenever it returns no error
     try:
         answer = ConnectionAnswer.model_validate(params.get("result"))
     except ValidationError:
@@ -372,9 +398,11 @@ def _(rid, params):
     operation, error = _operation_for_request(rid, request, session)
     if error:
         return error
+    assert operation is not None  # _operation_for_request returns an operation whenever it returns no error
     if request.owner.type == "account":
         with _account_scope(request):
             return _apply_connection_answer(rid, answer, operation)
+    assert session is not None  # the only non-account path: _connector_params resolved its session
     with _session_profile_runtime_scope({"profile_home": session.get("profile_home") or str(_hermes_home)}):
         return _apply_connection_answer(rid, answer, operation)
 
@@ -404,7 +432,7 @@ def _connection_update(operation, change, snapshot):
     from tui_gateway import server
     from tui_gateway.connector_payload import connector_ui_payload
 
-    payload = _snapshot_view(snapshot)
+    payload: dict[str, Any] = _snapshot_view(snapshot)
     if change:
         payload.update(change)
     if operation.session_key.startswith("account:"):
@@ -433,10 +461,11 @@ def _connection_update(operation, change, snapshot):
 def _install_update_hook():
     from tools.connectors import operation as op_module
 
-    if getattr(op_module.ConnectionOperation, "_update_hook_installed", False):
+    operation_cls: Any = op_module.ConnectionOperation
+    if getattr(operation_cls, "_update_hook_installed", False):
         return
-    op_module.ConnectionOperation._update_hook_installed = True
-    op_module.ConnectionOperation.on_change = staticmethod(_connection_update)
+    operation_cls._update_hook_installed = True
+    operation_cls.on_change = staticmethod(_connection_update)
 
 
 def register(server):

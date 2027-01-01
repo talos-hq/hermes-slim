@@ -42,6 +42,7 @@ from hermes_cli.observability.shared_metrics_busy import (
 from typing import Any, Dict, List, Optional, Tuple
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from gateway._mixin_hosts import GatewayInboundMixinHost  # noqa: TC004 -- the base is `object` at runtime
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
 
@@ -75,7 +76,7 @@ def strip_discord_triggering_note(event: Any, message_text: Any) -> Any:
 
 
 class GatewayInboundMixin(
-    GatewayInboundHooksMixin, GatewayInboundTranscriptionMixin, GatewayPluginInjectionMixin, GatewayInboundMoaMixin,
+    GatewayInboundHooksMixin, GatewayInboundTranscriptionMixin, GatewayPluginInjectionMixin, GatewayInboundMoaMixin, GatewayInboundMixinHost if TYPE_CHECKING else object,
 ):
     """Inbound message pipeline (_handle_message, text/media preparation, durable-turn markers, plugin injection) for GatewayRunner."""
 
@@ -185,10 +186,9 @@ class GatewayInboundMixin(
 
         # Ignored-channel guard runs FIRST — before startup-restore queueing, plugin hooks, auth,
         # and session setup — so an ignored channel can never reach pairing/auth/session state.
-        _chat_id = getattr(source, "chat_id", None)
+        _chat_id, _slack_adapter = getattr(source, "chat_id", None), None
         if not is_internal and getattr(source, "platform", None) == Platform.SLACK:
             # The routed adapter's extra carries a secondary profile's own list; ``_config`` is the default's.
-            _slack_adapter = None
             with suppress(Exception):
                 _slack_adapter = self._intake_adapter_for(source)
         if (
@@ -420,7 +420,7 @@ class GatewayInboundMixin(
             )
             # The clarify callback pauses the platform typing/status indicator while waiting so
             # Slack users can type; the active agent resumes now, so re-enable its indicator.
-            _clarify_adapter = self._delivery_adapter_for(source)
+            _clarify_adapter: Any = self._delivery_adapter_for(source)  # retire_clarify_card is Discord-only
             if _clarify_adapter:
                 try:
                     _clarify_adapter.resume_typing_for_chat(source.chat_id)
@@ -488,12 +488,11 @@ class GatewayInboundMixin(
         from approval import clarify_gateway as _clarify_mod
         if not _clarify_mod.resolve_gateway_clarify(pending.clarify_id, _clarify_mod.CANCELLED):
             return False
-        _clarify_adapter = self._delivery_adapter_for(source)
+        _clarify_adapter: Any = self._delivery_adapter_for(source)  # retire_clarify_card is Discord-only
         # Class lookup: a MagicMock adapter must not fabricate the method.
-        if callable(getattr(type(_clarify_adapter), "retire_clarify_card", None)):
+        if _clarify_adapter is not None and callable(getattr(type(_clarify_adapter), "retire_clarify_card", None)):
             try:
-                await _clarify_adapter.retire_clarify_card(
-                    pending.clarify_id, t("gateway.clarify.cancelled"))
+                await _clarify_adapter.retire_clarify_card(pending.clarify_id, t("gateway.clarify.cancelled"))
             except Exception:
                 logger.debug("Failed to retire clarify card after cancellation", exc_info=True)
         return True
@@ -550,8 +549,9 @@ class GatewayInboundMixin(
         # prefix (typed `/` is blocked in Slack threads) and adapters only rewrite
         # `!<known-command>` — confirm keywords aren't commands, so the `!` survives to here.
         _norm_reply = (event.text or "").strip().lstrip("!/").lower()
+        _confirm_cmd: Any = event.get_command()  # None is a miss for dict.get
         _confirm_choice = (
-            self._SLASH_CONFIRM_CMD_CHOICES.get(event.get_command())
+            self._SLASH_CONFIRM_CMD_CHOICES.get(_confirm_cmd)
             or self._slash_confirm_text_choices().get(_norm_reply)
         )
         if _confirm_choice is not None:
@@ -694,7 +694,7 @@ class GatewayInboundMixin(
         from gateway.session_authorities import active_authority
         authority = active_authority(self)
         sid = authority.logical_owner(self.session_store.peek_session_id(_quick_key)) if authority else None
-        if not sid or sid not in authority.sessions:
+        if not sid or authority is None or sid not in authority.sessions:
             if authority is not None:
                 # The chat's first input, and a command's turn, not committed yet never commit.
                 authority.fence_route(_quick_key)
@@ -742,7 +742,7 @@ class GatewayInboundMixin(
         # Send time (batching can admit 1.5s later); an edit keeps its message's ``date``, so use ``edit_date``.
         _raw = getattr(event, "raw_message", None)
         _sent = (_edit if isinstance(_edit := getattr(_raw, "edit_date", None), type(event.timestamp)) else event.timestamp) if _raw else None
-        _arrived = _sent.timestamp() if hasattr(_sent, "timestamp") else time.time()
+        _arrived = _sent.timestamp() if _sent is not None and hasattr(_sent, "timestamp") else time.time()
         # A voice note is a dictated follow-up like text: a second voice sent seconds after the first
         # must not interrupt, and so drop, the reply being written for it (#31328).
         if not (source.platform == Platform.TELEGRAM and event.message_type in (MessageType.TEXT, MessageType.VOICE)
@@ -1099,9 +1099,10 @@ class GatewayInboundMixin(
     ) -> tuple[bool, Optional[str]]:
         """Dispatch built-in idle-path commands → ``(handled, result)``; prompt-rewriting commands
         mutate ``event.text`` and return ``(False, None)`` to fall through to the agent."""
+        canonical_key: Any = canonical  # None is a miss for dict.get
         plain_handler = (
-            self._gateway_plain_command_handlers().get(canonical)
-            or self._gateway_idle_command_handlers().get(canonical)
+            self._gateway_plain_command_handlers().get(canonical_key)
+            or self._gateway_idle_command_handlers().get(canonical_key)
         )
         if plain_handler is not None:
             async with self._async_profile_scope_for_source(source):
@@ -1205,9 +1206,7 @@ class GatewayInboundMixin(
                 if _disabled_extra:
                     return t("gateway.skills.stacked_disabled", names=", ".join(_disabled_extra), platform=_plat)
             if extra_keys and _build_stacked is not None:
-                stacked_result = _build_stacked(
-                    [cmd_key, *extra_keys], stacked_instruction, task_id=_quick_key,
-                )
+                stacked_result = _build_stacked([cmd_key, *extra_keys], stacked_instruction, task_id=_quick_key)
                 if not stacked_result:
                     return t("gateway.skills.stacked_load_failed", command=command)
                 event.text, _loaded, _missing = stacked_result
@@ -1272,7 +1271,7 @@ class GatewayInboundMixin(
             # unavailable-skill rglob over every skills dir) and uncached on a first hit; on a
             # large install it held the loop past the liveness watchdog (#111091). The executor
             # hop carries the profile contextvars the scan is scoped to.
-            _result = await self._run_in_executor_with_context(
+            _result: Optional[str] = await self._run_in_executor_with_context(
                 self._hm_skill_slash_rewrite, event, source, _quick_key, command)
             _handled = _result is not None
         if not _handled and command:  # rewritten into a turn: the authority's FIFO, like text
@@ -1842,11 +1841,12 @@ class GatewayInboundMixin(
     ) -> Optional[str]:
         """Run inbound preprocessing under the routed profile when multiplexed."""
         from gateway.run import _async_profile_runtime_scope
-        kwargs = dict(event=event, source=source, history=history, session_key=session_key)
         if getattr(getattr(self, "config", None), "multiplex_profiles", False):
             async with _async_profile_runtime_scope(self._resolve_profile_home_for_source(source)):
-                return await self._prepare_inbound_message_text(**kwargs)
-        return await self._prepare_inbound_message_text(**kwargs)
+                return await self._prepare_inbound_message_text(
+                    event=event, source=source, history=history, session_key=session_key)
+        return await self._prepare_inbound_message_text(
+            event=event, source=source, history=history, session_key=session_key)
 
     async def _prepare_clarify_reply_text(self, event) -> str:
         """Raw text or successful voice transcripts. A typed reply to a voice note answers with the typed
@@ -1858,10 +1858,10 @@ class GatewayInboundMixin(
         _, successful_transcripts = await self._transcribe_pending_audio_event_once(event, "")
         return "\n\n".join(t.strip() for t in successful_transcripts if t.strip())
 
-    def _consume_pending_native_image_paths(self, session_key: str) -> list[str]:
+    def _consume_pending_native_image_paths(self, session_key: str | None) -> list[str]:
         state = self._peek_session_state(session_key)
         paths = list(state.persistent.native_image_paths or []) if state is not None else []
-        if paths:
+        if paths and state is not None:  # paths is non-empty only when state was found
             state.persistent.native_image_paths = []
         return paths
 

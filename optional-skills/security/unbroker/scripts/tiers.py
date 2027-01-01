@@ -52,7 +52,8 @@ def plan(subject_dossier: dict, brokers_list: list[dict], cfg: dict,
         search = b.get("search") or {}
         # Defensive shape coercion: a subagent may have written a malformed record (requires as a
         # list, quirks as a string). Normalize here so nothing downstream crashes on a bad broker file.
-        req = opt.get("requires") if isinstance(opt.get("requires"), dict) else {}
+        req = opt.get("requires")
+        req = req if isinstance(req, dict) else {}
         q = opt.get("quirks")
         quirks = q if isinstance(q, list) else ([q] if isinstance(q, str) and q else [])
         tier = select_tier(b, email_mode, browser_clears_captcha)

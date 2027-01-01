@@ -34,6 +34,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes_cli.plugins_context import PluginContext
 
 logger = logging.getLogger("hermes_cli.plugins")
 
@@ -59,7 +63,7 @@ class IdleTaskRun:
 class IdleTaskSpec:
     ctx: Any  # PluginContext
     name: str
-    fn: Callable[[IdleTaskRun], Optional[str]]
+    fn: Callable[[IdleTaskRun], object]  # run_idle_task keeps only a str result, so any return is accepted
     interval_hours: float
     min_idle_hours: float
     first_run: str
@@ -373,6 +377,11 @@ def cmd_idle_tasks(plugin: Optional[str] = None, *, pause: Optional[str] = None,
 
 class PluginIdleTaskCtxMixin:
     """``PluginContext.register_idle_task``."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _manager = PluginContext._manager
+        _register_entry = PluginContext._register_entry
+        plugin_id = PluginContext.plugin_id
 
     def register_idle_task(
         self, name: str, fn: Callable[[IdleTaskRun], Optional[str]], *, interval_hours: float,

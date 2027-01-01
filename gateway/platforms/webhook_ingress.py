@@ -14,7 +14,7 @@ async def producer_scope(adapter, event):
 
     from gateway.session_authorities import authority_for_home
     runner = getattr(adapter._message_handler, '__self__', None)
-    if getattr(runner, 'session_authority', None) is None:
+    if runner is None or getattr(runner, 'session_authority', None) is None:
         raise AuthorityRefusal('not_found')
     registered, profile = runner._owning_profile(adapter, adapter.platform)
     home = getattr(runner, '_native_transport_homes', {}).get(profile)

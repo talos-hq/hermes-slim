@@ -296,7 +296,8 @@ def waived_green(jobs: dict[str, str | None], waivers: list[dict], run_id: int) 
     red = {name for name, result in jobs.items() if result not in _PASSED}
     callers = {caller_of(name) for name in red}
     return (bool(waived) and bool(red) and jobs.get(COMPLETE) == "success" and None not in callers
-            and all(excuse(caller, jobs, waived.get(caller, set())) is None for caller in callers))
+            and all(excuse(caller, jobs, waived.get(caller, set())) is None
+                    for caller in callers if caller is not None))
 
 
 def release_note(waivers: list[dict]) -> str:

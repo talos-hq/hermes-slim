@@ -9,6 +9,8 @@ log), or empty (``RegistryFull``). Turn each into what happened + what to do.
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import HTTPException
 
 from hermes_cli.pty_session import RegistryFull
@@ -35,7 +37,8 @@ def chat_start_failure_message(exc: BaseException, *, surface: str = "Chat") -> 
     if isinstance(exc, RegistryFull):
         return CHAT_TOO_MANY_TERMINALS.format(surface=surface)
     if isinstance(exc, HTTPException):
-        return CHAT_PROFILE_UNKNOWN.format(surface=surface, detail=_sentence(str(exc.detail)))
+        http_exc: Any = exc  # fastapi's HTTPException, typed Any where the checker lacks fastapi
+        return CHAT_PROFILE_UNKNOWN.format(surface=surface, detail=_sentence(str(http_exc.detail)))
     if _node_missing(exc):
         return CHAT_NEEDS_NODE.format(surface=surface)
     return CHAT_START_FAILED.format(surface=surface, detail=_sentence(str(exc) or type(exc).__name__))

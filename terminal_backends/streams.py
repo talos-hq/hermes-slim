@@ -18,6 +18,7 @@ import shlex
 import socket
 import subprocess
 import threading
+from collections.abc import Callable
 from typing import Optional, Sequence
 
 from terminal_backends.environment import BaseEnvironment
@@ -201,12 +202,14 @@ class PortForward:
                         break
                     if not request:
                         request.append(data)
+                    assert proc.stdin is not None  # a missing pipe raised AttributeError here, uncaught
                     proc.stdin.write(data)
                     proc.stdin.flush()
             except (OSError, ValueError):
                 pass
             finally:
                 try:
+                    assert proc.stdin is not None
                     proc.stdin.close()
                 except OSError:
                     pass
@@ -216,7 +219,7 @@ class PortForward:
         stdout = proc.stdout
         try:
             while stdout is not None:
-                read1 = getattr(stdout, "read1", None)
+                read1: Callable[[int], bytes] | None = getattr(stdout, "read1", None)
                 data = read1(65536) if callable(read1) else stdout.read(65536)
                 if not data:
                     break

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """``plugins.catalog.lookup``: one curated-catalog entry, resolved by the backend.
 
 The Desktop's ``hermes://plugin/install?catalog=<name>`` deep link used to fetch the docs-site JSON
@@ -12,6 +13,10 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 from __future__ import annotations
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

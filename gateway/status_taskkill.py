@@ -27,7 +27,7 @@ def taskkill_tree(pid: int) -> None:
     # Hide flags: a bare taskkill spawn from windowless pythonw.exe would flash a conhost window.
     from hermes_cli._subprocess_compat import windows_hide_flags
 
-    kernel32 = ctypes.windll.kernel32  # ty: ignore[missing-attribute] -- Windows-only caller
+    kernel32 = ctypes.windll.kernel32  # pyright: ignore[reportPlatformSpecificMember]  # Windows-only caller
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.WaitForSingleObject.restype = ctypes.c_uint
     handle = kernel32.OpenProcess(_SYNCHRONIZE | _PROCESS_QUERY_LIMITED_INFORMATION, False, pid)

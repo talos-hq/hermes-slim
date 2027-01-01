@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import logging
 import os
@@ -128,7 +130,8 @@ def resolve_backend(requested: str = "auto", *, gpu_vendor: str | None = None,
         gpu_vendor = _detect_gpu_vendor()
     target = target or pm.current_target()
     reasons = []
-    for backend in _candidates(requested, gpu_vendor, target):
+    target_view: Any = target
+    for backend in _candidates(requested, gpu_vendor, target_view):
         reason = unavailable_reason(backend, target)
         if reason is None:
             return backend

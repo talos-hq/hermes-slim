@@ -8,6 +8,7 @@ from ctypes import wintypes
 import subprocess
 import sys
 import threading
+from typing import Any
 
 import psutil
 
@@ -46,8 +47,9 @@ class _ExtendedLimits(ctypes.Structure):
 
 class _WindowsJob:
     def __init__(self):
+        win_ctypes: Any = ctypes  # Windows-only members (WinDLL, WinError, get_last_error)
         self._lock = threading.Lock()
-        self._api = ctypes.WinDLL("kernel32", use_last_error=True)
+        self._api = win_ctypes.WinDLL("kernel32", use_last_error=True)
         for name, args, result in (
             ("CreateJobObjectW", [ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
             ("SetInformationJobObject", [wintypes.HANDLE, ctypes.c_int,
@@ -61,29 +63,32 @@ class _WindowsJob:
         # NULL security attributes create a non-inheritable, unnamed owner handle.
         self._handle = self._api.CreateJobObjectW(None, None)
         if not self._handle:
-            raise ctypes.WinError(ctypes.get_last_error())
+            raise win_ctypes.WinError(win_ctypes.get_last_error())
         try:
             limits = _ExtendedLimits()
             # Neither BREAKAWAY_OK nor SILENT_BREAKAWAY_OK: descendants stay contained.
             limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
             if not self._api.SetInformationJobObject(
                     self._handle, 9, ctypes.byref(limits), ctypes.sizeof(limits)):
-                raise ctypes.WinError(ctypes.get_last_error())
+                raise win_ctypes.WinError(win_ctypes.get_last_error())
         except BaseException:
             self.close()
             raise
 
     def assign(self, proc: subprocess.Popen) -> None:
+        win_ctypes: Any = ctypes
+        win_proc: Any = proc  # Popen's process handle is Windows-only
         # Popen retains the original process handle, avoiding a PID-reuse race.
-        if not self._api.AssignProcessToJobObject(self._handle, int(proc._handle)):
-            raise ctypes.WinError(ctypes.get_last_error())
+        if not self._api.AssignProcessToJobObject(self._handle, int(win_proc._handle)):
+            raise win_ctypes.WinError(win_ctypes.get_last_error())
 
     def close(self) -> None:
         """Terminate the contained tree; repeated closes are harmless."""
+        win_ctypes: Any = ctypes
         with self._lock:
             if self._handle is not None:
                 if not self._api.CloseHandle(self._handle):
-                    raise ctypes.WinError(ctypes.get_last_error())
+                    raise win_ctypes.WinError(win_ctypes.get_last_error())
                 self._handle = None
 
 
@@ -147,5 +152,6 @@ def spawn_server(cmd, *, owned: bool = False, **kwargs) -> tuple[subprocess.Pope
                     for stream in (proc.stdin, proc.stdout, proc.stderr):
                         if stream is not None:
                             stream.close()
-                    proc._handle.Close()
+                    win_proc: Any = proc  # Popen's process handle is Windows-only
+                    win_proc._handle.Close()
         raise

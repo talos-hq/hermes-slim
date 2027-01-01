@@ -277,7 +277,7 @@ def _prune_filter_where(*, archived: Optional[bool] = None, include_pinned: bool
     params: list = []
     for name, applies, build in _PRUNE_FILTERS:
         value = filters.get(name)
-        if (value is not None) if applies == "notnone" else bool(value):
+        if value is not None and (applies == "notnone" or bool(value)):
             new_clauses, new_params = build(value)
             clauses.extend(new_clauses)
             params.extend(new_params)

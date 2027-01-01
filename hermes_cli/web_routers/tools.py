@@ -446,7 +446,7 @@ async def get_toolset_models(
             config = load_config()
             row = _find_toolset_provider_row(name, config, provider)
             plugin = _resolve_toolset_model_plugin(name, row) if row else None
-            if not plugin:
+            if row is None or not plugin:  # no row means no plugin, so this only adds narrowing for row
                 return None
 
             catalog, default_model = _toolset_model_catalog(name, plugin, config)

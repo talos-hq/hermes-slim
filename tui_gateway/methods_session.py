@@ -117,7 +117,11 @@ def _row_of(record) -> dict | None:
 
 
 from persistence.conversation.sessions import INTERNAL_LISTING_SOURCES
-
+from typing import TYPE_CHECKING, Any
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from logging import Logger
+    from ._methods_session_globals import *
+    logger: Logger
 
 # Hidden from human listings (kanban workers, tool integrations, one-shot runs); see INTERNAL_LISTING_SOURCES.
 _LISTING_DENY_SOURCES = frozenset(INTERNAL_LISTING_SOURCES)
@@ -145,7 +149,7 @@ def _listing_rows(persistence, limit: int, **kwargs) -> list:
     return [row for row in (entry.as_list_row() for entry in entries) if not _denied_source(row)]
 
 
-def _snapshot_sessions(rid):
+def _snapshot_sessions(rid) -> tuple[Any, dict | None]:
     """``(list(_sessions.items()), None)`` under the lock, or ``(None, 5036 error)`` — fail CLOSED."""
     try:
         with _sessions_lock:
@@ -179,19 +183,20 @@ def _pet_gen_abort(rid, token: str, code: int, message: str) -> dict:
     return _err(rid, code, message)
 
 
-def _pet_method(name: str, *, fail_open=None, slug: bool = False, scoped: bool = True):
+def _pet_method(name: str, *, fail_open: Any = None, slug: bool = False, scoped: bool = True):
     """``@method`` (+ ``@_profile_scoped`` unless ``scoped=False``) whose exceptions never break the surface: logged
     at debug, then ``fail_open`` (payload or ``params -> payload``) or ``_err(5031)``. ``slug``: 3rd arg (4004)."""
     def deco(fn):
         def handler(rid, params: dict) -> dict:
             try:
-                if slug and not (value := _str_param(params, "slug")):
+                if not (value := _str_param(params, "slug")) and slug:
                     return _err(rid, 4004, "missing slug")
                 return fn(rid, params, value) if slug else fn(rid, params)
             except Exception as exc:
                 logger.debug("%s failed: %s", name, exc)
                 if fail_open is not None:
-                    return _ok(rid, fail_open(params) if callable(fail_open) else dict(fail_open))
+                    fallback: Any = fail_open(params) if callable(fail_open) else dict(fail_open)
+                    return _ok(rid, fallback)
                 return _err(rid, 5031, f"{name} failed: {exc}")
         return method(name)(_profile_scoped(handler) if scoped else handler)
     return deco
@@ -509,11 +514,13 @@ class _Resume:
     to close (handler ``finally``) until handed to the hydration worker or the agent."""
 
     inline_images = True  # class default so a ``__new__``-built ctx (tests) projects the full form
-    persistence = None  # the storage handle beside ``db``, released by the handler unless handed on
+    found: Any
+    persistence: Any = None  # the storage handle beside ``db``, released by the handler unless handed on
 
     def __init__(self, rid, params: dict, target: str) -> None:
         self.rid, self.params, self.target = rid, params, target
-        self.db, self.owns_db, self.found, self.profile_resume_cwd = None, False, None, ""
+        unresolved: Any = (None, False, None, "")
+        self.db, self.owns_db, self.found, self.profile_resume_cwd = unresolved
         self.cols = _int_param(params, "cols", 80)
         # ``profile`` (app-global remote mode): resume from another local profile's state.db.
         self.profile = (params.get("profile") or "").strip() or None
@@ -677,19 +684,16 @@ def _resume_materialize_minted(ctx: _Resume) -> None:
     the exact key. ``create_session`` is an upsert, so a concurrently persisted row is
     not clobbered (only its NULL model/source columns would fill in).
     """
-    from persistence.conversation.sessions import NewSession
+    from persistence.conversation.sessions import NewSession, SessionId
     try:
         ctx.persistence.sessions.create(NewSession(
-            session_id=ctx.target,
+            session_id=SessionId(ctx.target),
             source=_resolve_session_source(_str_param(ctx.params, "source") or None),
             model=_resolve_model(),
             profile_name=profile_name_for_home(ctx.profile_home) or _response_profile_name(ctx.profile),
         ))
         ctx.found = _row_of(ctx.persistence.sessions.get(ctx.target))
-        logger.info(
-            "materialized session row for minted-but-unpersisted key %s (resume no longer 4007s)",
-            ctx.target,
-        )
+        logger.info("materialized session row for minted-but-unpersisted key %s (resume no longer 4007s)", ctx.target)
     except Exception:
         logger.warning("failed to materialize session row for %s", ctx.target, exc_info=True)
 
@@ -790,7 +794,7 @@ def _resume_reuse_live_locked(ctx: _Resume, sid: str, session: dict) -> dict:
 
 
 def _resume_response(
-    ctx: _Resume, sid: str, record: dict, *, info: dict, display: list = (), count_source: list | None = None,
+    ctx: _Resume, sid: str, record: dict, *, info: dict, display: Any = (), count_source: Any = None,
     messages: list | None = None, message_count: int | None = None, running: bool = False,
     status: str = "idle", hydrating: bool | None = None, started_at=None, auto_continue=None,
 ) -> dict:
@@ -842,8 +846,7 @@ def _resume_deferred(ctx: _Resume) -> dict:
     sid, source, cwd = ctx.mint()
     with _profile_build_scope(ctx.profile_home):
         overrides = _stored_session_runtime_overrides(ctx.found)
-    record = ctx.record(source, cwd, [], overrides,
-                        todo_state=_todo_state_from_db(ctx.db, ctx.target))
+    record = ctx.record(source, cwd, [], overrides, todo_state=_todo_state_from_db(ctx.db, ctx.target))
     record.update(resume_history_ready=threading.Event(), resume_hydrating=True,
                   resume_message_count=int(ctx.found.get("message_count") or 0))
     if (reused := ctx.claim(sid, record)) is not None:
@@ -892,8 +895,7 @@ def _resume_eager(ctx: _Resume) -> dict:
             stored_runtime_overrides = _stored_session_runtime_overrides(ctx.found)
             agent = _make_agent_in_context(
                 sid, ctx.target, session_db=ctx.db, persistence=ctx.persistence,
-                platform_override=source,
-                cwd_override=ctx.profile_resume_cwd or None,
+                platform_override=source, cwd_override=ctx.profile_resume_cwd or None,
                 context_cwd_is_launch_artifact=(source in _LAUNCH_CWD_NOT_A_WORKSPACE and not ctx.profile_resume_cwd),
                 auth_user_id=_transport_auth_user_id(current_transport()), **stored_runtime_overrides)
         except Exception as e:
@@ -1072,7 +1074,6 @@ def _(rid, params: dict) -> dict:
     from agent.onboarding_record import delete_chat
     from gateway.session_ingress_media import native_inputs_root
     from persistence.core.errors import SessionWriteGuarded  # body runs on server.py globals
-
     if not (target := params.get("session_id", "")):
         return _err(rid, 4006, "session_id required")
     snapshot, err = _snapshot_sessions(rid)
@@ -1364,8 +1365,7 @@ def _(rid, params: dict, session: dict) -> dict:
         return _ok(rid, {
             "categories": [], "context_max": usage.get("context_max", 0) or 0,
             "context_percent": usage.get("context_percent", 0) or 0,
-            "context_used": usage.get("context_used", 0) or 0,
-            "estimated_total": 0,
+            "context_used": usage.get("context_used", 0) or 0, "estimated_total": 0,
             "context_estimated": usage.get("context_estimated", False),
             "context_source": usage.get("context_source", "provider_usage"),
             "model": _metadata_mirror(session).get("model", "")})
@@ -1831,8 +1831,7 @@ def _(rid, params: dict) -> dict:
     def call():
         from hermes_cli.auth import step_up_nous_billing_scope
         granted = step_up_nous_billing_scope(
-            open_browser=False,
-            on_verification=lambda url, code: _emit(
+            open_browser=False, on_verification=lambda url, code: _emit(
                 "billing.step_up.verification", sid, {"verification_url": url, "user_code": code}))
         return {"ok": True, "granted": bool(granted)}
     return _billing_call(rid, call, extra={"granted": False})
@@ -1852,7 +1851,8 @@ def _status_row(session: dict, params: dict, key: str) -> dict:
 
 def _try_get_session(db, key: str) -> dict:
     with contextlib.suppress(Exception), _persistence_for(db) as persistence:
-        return _row_of(persistence.sessions.get(key)) or {}
+        store: Any = persistence
+        return _row_of(store.sessions.get(key)) or {}
     return {}
 
 
@@ -2019,7 +2019,7 @@ def _(rid, params: dict, session: dict) -> dict:
     # As CLI/messaging /save json, under the SESSION's profile config + home (runs unscoped); a failed read falls back.
     try:
         with _session_profile_runtime_scope(session, hydrate_secrets=False), _session_db(session) as db, _persistence_for(db) as persistence:
-            data = db and load_save_snapshot(db, _submit_row_target_key(session), "json", persistence=persistence)
+            data = load_save_snapshot(db, _submit_row_target_key(session), "json", persistence=persistence) if db else None
     except ExportTooLarge as e:
         return _err(rid, 4131, str(e))
     except Exception:

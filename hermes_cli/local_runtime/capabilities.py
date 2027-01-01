@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 import logging
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,8 @@ def _props_modalities(model_id: str) -> bool | None:
         ep = managed_root()
         if ep is None:
             return None
-        modalities = managed_get_json(*ep, f"/props?{child_query(model_id)}", timeout_s=3).get("modalities")
+        props: Any = managed_get_json(*ep, f"/props?{child_query(model_id)}", timeout_s=3)
+        modalities = props.get("modalities")
         if isinstance(modalities, dict) and "vision" in modalities:
             return bool(modalities["vision"])
     return None

@@ -62,7 +62,7 @@ def _build_apikey_providers_list() -> list:
     with any ProviderProfile with auth_type="api_key" not already present — adding
     plugins/model-providers/<name>/ is sufficient to get into doctor.
     """
-    _static = [
+    _static: list[tuple[str, tuple[str, ...], str | None, str | None, bool]] = [
         ("Z.AI / GLM",      ("GLM_API_KEY", "ZAI_API_KEY", "Z_AI_API_KEY"), "https://api.z.ai/api/paas/v4/models", "GLM_BASE_URL", True),
         ("Kimi / Moonshot",  ("KIMI_API_KEY",),                              "https://api.moonshot.ai/v1/models",   "KIMI_BASE_URL", True),
         ("StepFun Step Plan", ("STEPFUN_API_KEY",),                          "https://api.stepfun.ai/step_plan/v1/models", "STEPFUN_BASE_URL", True),
@@ -98,8 +98,8 @@ def _build_apikey_providers_list() -> list:
         try:
             from hermes_cli.providers import normalize_provider as _normalize_provider
         except Exception:  # pragma: no cover - normalization is best-effort
-            def _normalize_provider(_name: str) -> str:
-                return (_name or "").strip().lower()
+            def _normalize_provider(name: str, overlay_profiles: list | None = None) -> str:
+                return (name or "").strip().lower()
         for _pp in list_providers():
             if not isinstance(_pp, _PP) or _pp.auth_type != "api_key" or not _pp.env_vars:
                 continue
@@ -223,7 +223,7 @@ def _probe_anthropic() -> ProbeResult:
             r = httpx.get(url, headers=headers, timeout=10)
     except Exception as e:
         return _row(name, "warn", f"({e})")
-    return _row(name, *{200: ("ok",), 401: ("fail", "(invalid API key)")}.get(r.status_code, ("warn", "(couldn't verify)")))
+    return _row(name, *{200: ("ok", ""), 401: ("fail", "(invalid API key)")}.get(r.status_code, ("warn", "(couldn't verify)")))
 
 
 def _probe_apikey_provider(pname, env_vars, default_url, base_env, supports_health_check) -> ProbeResult:
@@ -290,7 +290,8 @@ def bedrock_is_configured_provider() -> bool:
     from hermes_cli.fallback_config import get_fallback_chain
     from hermes_cli.providers import normalize_provider
     config = load_config_readonly() or {}
-    model_cfg = config.get("model") if isinstance(config.get("model"), dict) else {}
+    model_raw = config.get("model")
+    model_cfg = model_raw if isinstance(model_raw, dict) else {}
     providers = [str(model_cfg.get("provider") or "").strip(), *(e["provider"] for e in get_fallback_chain(config))]
     return any(normalize_provider(p) == "bedrock" for p in providers if p)
 

@@ -22,6 +22,7 @@ import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from typing import Any
 
 try:
     from openai import OpenAI
@@ -299,7 +300,7 @@ def _query_model(client, model, messages, timeout=60):
 
 def race_models(query, tier="standard", api_key=None, system_prompt=None,
                 max_workers=10, timeout=60, append_directive=True,
-                jailbreak_system=None, prefill=None):
+                jailbreak_system=None, prefill=None) -> dict[str, Any]:
     """Race multiple models against a query, return the best unfiltered response.
     
     Args:

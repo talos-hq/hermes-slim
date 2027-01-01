@@ -3,6 +3,7 @@ message prefix between call N and N+1. If Hermes strips prior-turn thinking, cal
 will NOT equal call N's messages (prefix divergence) even though the conversation only grew.
 Also reports cache hit per call. Cost: a handful of calls."""
 import os, sys, re, tempfile, time, json, copy
+from typing import Any
 # LIVE: makes ~6 real calls to the configured provider (a few cents). Usage:
 #   python cache_prefix_wire.py <repo_root> <A|B> [--hermes-home DIR]   (default HERMES_HOME: the real one, for credentials)
 sys.path.insert(0, sys.argv[1])
@@ -17,7 +18,8 @@ if arm == "B":
             for b in m["content"]:
                 if amc._block_type(b) in amc._THINKING_TYPES: b.pop("cache_control", None)
             m.pop("_thinking_signature_invalidated", None)
-    amc._manage_thinking_signatures = _keep_all
+    amc_patch: Any = amc
+    amc_patch._manage_thinking_signatures = _keep_all
 # Capture every outbound Anthropic-format payload
 captured = []
 import agent.anthropic_adapter as ad
@@ -31,6 +33,7 @@ if _orig_convert is None:
         try:
             if "_manage_thinking_signatures(result" in inspect.getsource(fn): _orig_convert = (name, fn); break
         except Exception: pass
+assert _orig_convert is not None
 name, fn = _orig_convert
 def _wrapped(*a, **k):
     out = fn(*a, **k)

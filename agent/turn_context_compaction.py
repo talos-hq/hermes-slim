@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from agent.context_engine import automatic_compaction_status_message
 from agent.conversation_compression import (
@@ -74,7 +74,7 @@ def _blocked_compress_reason(
     (``(True, None)``) yet the caller skipped it, the per-turn attempt budget is
     spent — name it ``attempts_exhausted:<n>`` instead of dropping the
     ``(True, None)`` on the floor (silent-lockout case, #101889)."""
-    _info = getattr(compressor, "should_compress_info", None)
+    _info: Optional[Callable[..., tuple[Any, Any]]] = getattr(compressor, "should_compress_info", None)
     if not callable(_info):
         return None
     try:

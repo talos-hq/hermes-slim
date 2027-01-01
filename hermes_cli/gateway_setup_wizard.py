@@ -7,6 +7,7 @@ intercepting the moved code.
 from __future__ import annotations
 
 import shutil
+from typing import Any
 import subprocess
 import sys
 
@@ -68,7 +69,9 @@ def _all_platforms(catalog: bool = False) -> list[dict]:
         _gw().logger.debug("plugin discovery failed during platform enumeration: %s", e)
 
     hide_matrix = sys.platform == "win32"
-    platforms = [dict(p) for p in _gw()._PLATFORMS if not (hide_matrix and p.get("key") == "matrix")]
+    platforms: list[dict[str, Any]] = [
+        dict(p) for p in _gw()._PLATFORMS if not (hide_matrix and p.get("key") == "matrix")
+    ]
     by_key = {p["key"]: p for p in platforms}
 
     try:
@@ -312,7 +315,8 @@ def _setup_standard_platform(platform: dict):
             continue
 
         if var.get("is_allowlist"):
-            saved = _prompt_allowlist_var(var, platform.get("key"), auto_owner_user_id)
+            platform_key: Any = platform.get("key")
+            saved = _prompt_allowlist_var(var, platform_key, auto_owner_user_id)
             if saved is not None:
                 allowed_val_set = saved
             continue

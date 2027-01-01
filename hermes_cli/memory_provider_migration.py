@@ -127,15 +127,15 @@ def _plugin_choice(home: Path):
     except Exception:  # health: allow BLE001 -- malformed config.yaml: the loader turns nothing on from it either
         logger.debug("memory provider migration: unreadable config for %s", home, exc_info=True)
         return PluginChoice()
-    memory, plugins = (config.get(key) if isinstance(config.get(key), dict) else {} for key in ("memory", "plugins"))
+    memory, plugins = (m if isinstance(m := config.get(key), dict) else {} for key in ("memory", "plugins"))
     selected = memory.get("provider")
     if "${" in raw:
         # A reference may resolve through a secret source this scan does not load: which provider the agent
         # uses is unknown here, so its own start (full scope) migrates it, never a guess from the scan.
         logger.info("memory provider migration: %s selects memory.provider %r; left to its agent start", home, raw)
         selected = ""
-    enabled, disabled = (frozenset(v for v in plugins.get(key) if isinstance(v, str))
-                         if isinstance(plugins.get(key), list) else frozenset() for key in ("enabled", "disabled"))
+    enabled, disabled = (frozenset(v for v in lst if isinstance(v, str))
+                         if isinstance(lst := plugins.get(key), list) else frozenset() for key in ("enabled", "disabled"))
     return PluginChoice(selected.strip() if isinstance(selected, str) else "", enabled, disabled)
 
 

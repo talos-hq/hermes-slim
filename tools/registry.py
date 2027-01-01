@@ -535,7 +535,8 @@ class ToolRegistry:
     def __init__(self):
         self._tools: dict[str, ToolEntry] = {}  # built-in / process-global registrations
         # Plugin overlays keyed by resolved HERMES_HOME; a profile sees its overlay first.
-        self._scoped_tools: dict[str, dict[str, ToolEntry]] = {}
+        # Keys are profile scopes; a None lookup (no session overlay) finds nothing, as before.
+        self._scoped_tools: dict[str | None, dict[str, ToolEntry]] = {}
         # Plugin namespace -> operator opt-in for built-in override (lifecycle-managed);
         # scope attribution stays durable after policy removal so delayed callbacks
         # remain confined to the profile that loaded them.

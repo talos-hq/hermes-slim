@@ -61,10 +61,9 @@ def main():
     parser.add_argument("--port", type=int, default=9333)
     args = parser.parse_args()
 
+    from browser.supervisor import SUPERVISOR_REGISTRY
     proc, profile, cdp_url = _start_chrome(args.port)
     try:
-        from browser.supervisor import SUPERVISOR_REGISTRY
-
         # Warm up: start the supervisor, navigate to a page.
         supervisor = SUPERVISOR_REGISTRY.get_or_start(
             task_id="bench-eval", cdp_url=cdp_url

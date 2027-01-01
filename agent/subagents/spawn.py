@@ -15,11 +15,16 @@ import logging
 import time
 import weakref
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 from utils import is_truthy_value
 
 logger = logging.getLogger(__name__)
+
+
+class _ProfileKwargs(TypedDict, total=False):
+    # Keyword-only extras for AIAgent; a TypedDict lets the checker match each key to its own parameter.
+    load_soul_identity: bool
 
 # The delegate_tool_* siblings hold the pieces split out of this module; the names this module's code uses, and the
 # ones callers reach as ``agent.subagents.spawn.<name>``, are imported here. Config readers are patched in their owner,
@@ -308,6 +313,7 @@ def _build_child_agent(
 
         child_checkpoint_required = checkpoint_required_from_config()
         child_persistence = _open_child_persistence(child_session_db)
+        profile_kwargs: _ProfileKwargs = {"load_soul_identity": True} if profile_home is not None else {}
         with delegated_child_context():
             try:
                 child = AIAgent(
@@ -327,7 +333,7 @@ def _build_child_agent(
                     tool_progress_callback=child_progress_cb,
                     iteration_budget=None,  # fresh budget per subagent
                     # A profile route carries that profile's identity (its SOUL.md under the bound home).
-                    **({"load_soul_identity": True} if profile_home is not None else {}),
+                    **profile_kwargs,
                 )
             except BaseException:
                 # No child close() will ever run: release the dedicated handle here.
@@ -451,19 +457,21 @@ def _run_single_child(
         if failure_entry is not None:
             return run.settle(failure_entry)
         run.turn_exit_reason = result.get("turn_exit_reason") if isinstance(result, dict) else None
+        # None only on the failure path (await_child returns error_entry then), which returned above.
+        done: Any = result
 
-        schema = _validate_child_output_schema(child, result, task_index, run.child_task_id, run.relay_text)
-        _merge_late_steer(result, _subagent_id, child)
+        schema = _validate_child_output_schema(child, done, task_index, run.child_task_id, run.relay_text)
+        _merge_late_steer(done, _subagent_id, child)
         # Flush any remaining batched progress to gateway
         if child_progress_cb and hasattr(child_progress_cb, "_flush"):
             with _quiet("Progress callback flush failed: %s"):
                 child_progress_cb._flush()
 
         duration = run.elapsed()
-        entry = _build_result_entry(child, result, task_index, duration, schema)
+        entry = _build_result_entry(child, done, task_index, duration, schema)
         run.append_sibling_write_reminder(entry)
         run.account_background_processes(entry)
-        run.emit_complete(result, entry, duration)
+        run.emit_complete(done, entry, duration)
         return run.settle(run.attach_worktree(entry))
     except Exception as exc:
         # Close steer acceptance before any completion callback (see _merge_late_steer).
@@ -664,18 +672,25 @@ def delegate_task(
         )
     max_children = _get_max_concurrent_children()
     task_list, err = _normalize_task_list(goal, context, tasks, output_schema, top_role, max_children)
+    task_schemas: list[Optional[dict[str, Any]]] = []
+    task_images: list[Optional[list[str]]] = []
+    routes: list[Any] = []
     if not err:
+        assert task_list is not None  # _normalize_task_list returns a list whenever its error is empty
         task_schemas, err = _coerce_task_schemas(task_list, output_schema)
     if not err:
+        assert task_list is not None
         task_images, err = _coerce_task_images(task_list, images)
     if not err:
         # One route per task from the active delegation provider (delegation.backend), or from credentials_cfg
         # (internal callers only, e.g. /review → auxiliary.review: a per-call routing owner shaped like the
         # delegation section, kept together with its fallback policy through child construction). Explicit-pin
         # preflight failures (e.g. pinned delegation.command missing from PATH) refuse the spawn loudly (#80450).
+        assert task_list is not None
         routes, err = _routes_for(task_list, cfg, credentials_cfg, parent_agent)
     if err:
         return tool_error(err)
+    assert task_list is not None  # err is empty here, so the task list exists (see above)
     from agent.subagents.auto_resume import refuse_waiting_duplicates
     routes = refuse_waiting_duplicates(task_list, routes, parent_agent)
     # Fail closed per task: a task its backend cannot route is refused alone (its entry carries the error); the call

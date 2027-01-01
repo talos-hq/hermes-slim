@@ -1,7 +1,31 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 import threading
 from pathlib import Path
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import get_hermes_home
+    from session_rules.session_ids import new_session_id
+    from .compute_host_bridge import _cancel_session_requests
+    from .model_switch import _session_profile_runtime_scope
+    from .server import (
+        _db_unavailable_error,
+        _err,
+        _methods,
+        _ok,
+        _profile_db,
+        _profile_home,
+        _sessions,
+        _sessions_lock,
+    )
+    from .session_lifecycle import _close_session_by_id
+    from .session_registry import _sess_nowait
+    from .session_workdir import _session_db
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -21,9 +45,10 @@ def _(rid, params: dict) -> dict:
     if not isinstance(params.get("run"), bool):
         return _err(rid, 4002, "onboarding.set_run requires a boolean 'run'")
     try:
-        set_run(params["run"], mark_profile_offered=bool(params.get("mark_profile_offered")),
-                **({"step": params.get("step"), "restart": bool(params.get("restart")), "sessionless": True}
-                   if params.get("sessionless") else {}))
+        extra: dict[str, Any] = (
+            {"step": params.get("step"), "restart": bool(params.get("restart")), "sessionless": True}
+            if params.get("sessionless") else {})
+        set_run(params["run"], mark_profile_offered=bool(params.get("mark_profile_offered")), **extra)
     except Exception as e:
         logger.exception("onboarding.set_run failed")
         return _err(rid, 5077, str(e))
@@ -219,6 +244,7 @@ def _(rid, params: dict) -> dict:
     from hermes_cli.auth_constants import AuthError
     from hermes_cli import free_tier_bootstrap
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     # The app's once-per-launch start: closing the app mid-run does not count, so that run's chat goes
     # and the run starts over. A second window or a reconnect sends no flag and gets the run back.
     fresh_launch = bool(params.get("fresh_launch"))
@@ -229,6 +255,7 @@ def _(rid, params: dict) -> dict:
         _sessionless_setup_migrated = False
         claimed = None
         try:
+            persistence: Any
             with _profile_db(_ONBOARDING_PROFILE, writer=True) as db, _persistence_for(db) as persistence:
                 if db is None:
                     return _db_unavailable_error(rid, code=5000)
@@ -243,7 +270,8 @@ def _(rid, params: dict) -> dict:
                         facts = read_facts(facts_source=params.get("facts_source") or "local", locale=params.get("locale"))
                     if not params.get("rerun"):  # a rerun never claims: it runs on the configured model
                         claimed = _claim_before_run(scope, assume_fresh=bool(params.get("assume_fresh")))
-                    stored = persistence.sessions.create(NewSession(session_id=new_session_id(), source="desktop"))
+                    stored = persistence.sessions.create(
+                        NewSession(session_id=SessionId(new_session_id()), source="desktop"))
                     # The record exists before the agent is built, so the build folds the onboarding toolset in.
                     start(db, stored, facts, persistence=persistence)
                 else:
@@ -299,6 +327,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever it returns no error
     agent = session.get("agent")
     stored = getattr(agent, "session_id", None) or session["session_key"]
     with _session_db(session) as db, _persistence_for(db) as persistence:

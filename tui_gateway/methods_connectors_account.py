@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 from tui_gateway.contracts.connectors import (
     ConnectorAccountsParams,
     ConnectorAccountsRemoveParams,
@@ -8,6 +9,17 @@ from tui_gateway.contracts.connectors import (
 )
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .methods_connectors import (
+        _account_gate_closed,
+        _account_identity_error,
+        _connector_auth_error,
+        _connector_rpc_error,
+        _desktop_page_vars,
+    )
+    from .server import _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

@@ -706,6 +706,7 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
             names = {lookup_key, manifest.name}
             if not manifest.portable or names & disabled or not names & enabled:
                 continue
+            assert manifest.path is not None  # directory manifests always carry the path they were read from
             try:  # lazy: this is a startup probe, keep agent_plugins unimported unless needed
                 from hermes_cli.agent_plugins import _discover_mcp
                 if _discover_mcp(Path(manifest.path), get_hermes_home() / "plugin-data"
@@ -800,7 +801,7 @@ class PluginManager(PluginLoaderMixin, PluginDispatchMixin, PluginLedgerMixin):
 
 # ``PluginContext.__init__`` annotates ``manager: PluginManager``; typing.get_type_hints resolves it in
 # plugins_context's namespace, which cannot import this module at load time.
-sys.modules[PluginContext.__module__].PluginManager = PluginManager
+vars(sys.modules[PluginContext.__module__])["PluginManager"] = PluginManager
 
 
 # Module-level singleton & convenience functions.

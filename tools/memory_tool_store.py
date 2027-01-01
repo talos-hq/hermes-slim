@@ -642,7 +642,8 @@ class MemoryStore:
             replaced, removed, patched = {}, {}, {}
             for i, (op, previous_content) in enumerate(zip(ops, matched), 1):
                 if previous_content is not None:
-                    result_map = {"replace": replaced, "patch": patched, "remove": removed}.get(op.get("action"))
+                    action_maps: dict[str | None, dict] = {"replace": replaced, "patch": patched, "remove": removed}
+                    result_map = action_maps.get(op.get("action"))
                     if result_map is not None:
                         result_map[i] = previous_content
             replaced_fields = {"replaced_entries": replaced} if replaced else {}

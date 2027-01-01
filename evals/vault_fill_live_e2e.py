@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -42,14 +43,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
 
 def _exec(code: str) -> dict:
     from tools import browser_use_cli as bu
 
-    out = json.loads(bu.browser_exec(code, task_id=TASK, timeout_s=90))
+    raw_out: Any = bu.browser_exec(code, task_id=TASK, timeout_s=90)
+    out = json.loads(raw_out)
     assert out.get("success"), out
     return out
 
@@ -74,7 +76,8 @@ def main() -> int:
         from tools.browser_cdp_tool import _redact_cdp_output
         from agent.vault_store import get_vault_store
         from agent import redact
-        import approval.prompt as ap
+        import importlib
+        ap: Any = importlib.import_module("approval.prompt")
 
         store = get_vault_store()
         login = store.add_item("login", "site", {"identifier_type": "email", "identifier": "a@b.c", "password": "pw-E2E-8842"}, origin=origin)

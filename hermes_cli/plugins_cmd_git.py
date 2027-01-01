@@ -91,8 +91,10 @@ def _update_install_record(name: str, update: Callable[[Optional[dict]], Optiona
 def pinned_revision(name: str, metadata: Optional[dict] = None) -> Optional[str]:
     """Full SHA a ``--ref`` install of *name* is pinned to, else ``None``."""
     entry = (metadata if metadata is not None else _pc()._read_install_metadata()).get(name)
-    if isinstance(entry, dict) and entry.get("pinned") is True and isinstance(entry.get("revision"), str):
-        return entry["revision"]
+    if isinstance(entry, dict) and entry.get("pinned") is True:
+        revision = entry.get("revision")
+        if isinstance(revision, str):
+            return revision
     return None
 
 

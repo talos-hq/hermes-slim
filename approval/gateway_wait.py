@@ -15,6 +15,7 @@ import logging
 import threading
 import time
 import uuid
+from typing import Any
 
 from tools.context import get_interrupt_reason, is_interrupted
 from approval import context as _ctx
@@ -186,7 +187,7 @@ def _await_gateway_decision(session_key: str, notify_cb, approval_data: dict, *,
     primary_key = approval_data.get("pattern_key", "")
     if surface == "gateway":
         surface = _ctx.gateway_approval_surface()
-    payload = {
+    payload: dict[str, Any] = {
         "command": approval_data.get("command", ""),
         "description": approval_data.get("description", ""),
         "pattern_key": primary_key,

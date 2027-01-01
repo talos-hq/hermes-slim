@@ -12,7 +12,7 @@ import zlib
 from contextlib import contextmanager, suppress
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from hermes_constants import (
     LOCAL_RUNTIME_ROOT_DIRS, _get_platform_default_hermes_home, get_default_hermes_root, get_hermes_home,
@@ -202,6 +202,8 @@ def _backup_operation_lock(hermes_home: Path, timeout_seconds: float = 0.25):
     handle = lock_path.open("a+b")
     acquired = False
     deadline = time.monotonic() + max(0.0, timeout_seconds)
+    unlock: Any = None  # called only once acquired, which is set after the line that binds it
+    unlock_flag: Any = None
     try:
         if os.name == "nt":
             import msvcrt
@@ -217,6 +219,7 @@ def _backup_operation_lock(hermes_home: Path, timeout_seconds: float = 0.25):
             def _lock_op(flag: int) -> None:
                 fcntl.flock(handle.fileno(), flag)
             lock_flag, unlock_flag = fcntl.LOCK_EX | fcntl.LOCK_NB, fcntl.LOCK_UN
+        unlock = _lock_op
         while not acquired:
             try:
                 _lock_op(lock_flag)
@@ -229,7 +232,7 @@ def _backup_operation_lock(hermes_home: Path, timeout_seconds: float = 0.25):
     finally:
         if acquired:
             with suppress(OSError):
-                _lock_op(unlock_flag)
+                unlock(unlock_flag)
         handle.close()
 
 
@@ -378,6 +381,7 @@ def _discard_failed_zip_members(zf: zipfile.ZipFile, filelist_len: int) -> None:
     if len(zf.filelist) <= filelist_len:
         return
     offset = zf.filelist[filelist_len].header_offset
+    assert zf.fp is not None  # a closed ZipFile already failed on the seek below
     zf.fp.seek(offset)
     zf.fp.truncate()
     zf.start_dir = offset
@@ -833,7 +837,7 @@ def _import_members(
 
 
 def _import_external_member(
-    zf: zipfile.ZipFile, member: str, home_dir: Path, new_file_mode: int, errors: list[str]
+    zf: zipfile.ZipFile, member: str, home_dir: Path, new_file_mode: Optional[int], errors: list[str]
 ) -> bool:
     """Publish one ``_external/`` member under the user's home; False (with ``errors`` appended)
     when it is a traversal or cannot be written."""
@@ -1902,7 +1906,8 @@ def run_quick_backup(args) -> None:
 # Shared full-zip backup helper
 # ---------------------------------------------------------------------------
 
-def _write_full_zip_backup(out_path: Path, hermes_root: Path, extra: list[tuple[Path, Path]] = ()) -> Optional[Path]:
+def _write_full_zip_backup(
+    out_path: Path, hermes_root: Path, extra: Iterable[tuple[Path, Path]] = ()) -> Optional[Path]:
     """Single-flight wrapper for automatic full zip backups; ``extra``: ``(path, arcname)`` outside the home."""
     try:
         with _backup_operation_lock(hermes_root):

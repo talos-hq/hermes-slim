@@ -472,7 +472,8 @@ def telemetry_provenance(skill_name: str, record: Optional[dict[str, Any]] = Non
             from hermes_cli.plugins import get_plugin_manager
             if get_plugin_manager().find_plugin_skill(skill_name) is not None:
                 return "installed"
-    if label := {"installed": "installed", "agent": "agent_created"}.get(
+    labels: dict[str | None, str] = {"installed": "installed", "agent": "agent_created"}
+    if label := labels.get(
             record.get("created_by") if isinstance(record, dict) else None):
         return label
     if _find_external_skill_dir(skill_name) is not None:

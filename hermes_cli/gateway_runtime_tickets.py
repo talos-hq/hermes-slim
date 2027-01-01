@@ -140,6 +140,7 @@ def cmd_gateway_tickets(args) -> None:
                                                     "message": failure_message(receipt)}})
             raise SystemExit(ensure_exit_code(receipt) or 7)
         endpoint = receipt.endpoint
+        assert endpoint is not None  # attachable() is False for a receipt with no endpoint
 
         def mint(purpose, profile_home):
             if purpose == "interactive":

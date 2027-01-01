@@ -25,7 +25,7 @@ def _default_reference_models() -> list[dict[str, Any]]:
     return [{**slot, "enabled": True} for slot in deepcopy(DEFAULT_MOA_REFERENCE_MODELS)]
 
 
-def _coerce_number(value: Any, cast, default=None, *, positive: bool = False):
+def _coerce_number(value: Any, cast, default: Any = None, *, positive: bool = False):
     """Coerce ``value`` with ``cast`` (float/int); ``default`` when unset/blank/invalid.
 
     ``int`` also accepts float-looking strings ("3.0"). With ``positive`` the result must be > 0

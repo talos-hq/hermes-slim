@@ -593,7 +593,7 @@ def _drag_to(conn, task_id: str, s: str) -> bool:
 # Status verb dispatch shared by PATCH /tasks/{id} and POST /tasks/bulk: (conn, task_id,
 # payload) -> ok. ``review`` uses request_review (never a block, so it can't trip unblock-loop
 # detection) and ``done`` pass ``force=True``: a dashboard action is a human override of a live worker claim.
-_STATUS_HANDLERS: dict[str, Any] = {
+_STATUS_HANDLERS: dict[str | None, Any] = {  # a None status looks up to no handler (refused as unknown)
     "done": lambda conn, tid, p: kanban_db.complete_task(
         conn, tid, result=p.result, summary=p.summary, metadata=p.metadata, force=True),
     "blocked": lambda conn, tid, p: kanban_db.block_task(conn, tid, reason=getattr(p, "block_reason", None)),
@@ -605,7 +605,7 @@ _STATUS_HANDLERS: dict[str, Any] = {
     "triage": lambda conn, tid, p: _drag_to(conn, tid, "triage")}
 
 
-def _apply_status(conn, task_id: str, s: str, p, unknown_detail: str) -> bool:
+def _apply_status(conn, task_id: str, s: Optional[str], p, unknown_detail: str) -> bool:
     """Dispatch a status verb; raises ``_StatusRejected`` (user-facing message)
     for ``running`` or an unknown status (``unknown_detail``)."""
     if s == "running":
@@ -657,7 +657,7 @@ def _patch_status(conn, task_id: str, payload: UpdateTaskBody, review_assignee_d
     raise _conflict(_open_parent_refusal(conn, task_id, s) or f"status transition to {s!r} not valid from current state")
 
 
-def _open_parent_refusal(conn, task_id: str, s: str) -> Optional[str]:
+def _open_parent_refusal(conn, task_id: str, s: Optional[str]) -> Optional[str]:
     """complete_task/request_review return bare False for a dependency refusal too;
     for a refused ``done``/``review`` name the open parents instead of the generic text."""
     if s not in ("done", "review"):

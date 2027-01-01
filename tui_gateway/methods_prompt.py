@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Prompt / attachment / respond JSON-RPC handlers.
 
 Bodies are rebound onto server.py's globals at install time (see
@@ -52,6 +53,7 @@ def _mem_db_pair_agrees(mem, db_msg) -> bool:
             return False
         if mem_view is None:
             return bool(mem.get("display_kind")) == bool(db_msg.get("display_kind"))
+        assert db_view is not None  # the check above makes db_view None exactly when mem_view is
         mem_content = mem_view.get("content")
         db_content = db_view.get("content")
         if isinstance(mem_content, str) and isinstance(db_content, str):
@@ -96,7 +98,8 @@ def _load_durable_truncation_history(
         return None
 
 
-def _resolve_truncate_row_id(session: dict, history: list, target_row_id: int):
+def _resolve_truncate_row_id(
+        session: dict, history: list, target_row_id: int) -> tuple[int, int] | tuple[int, int, list] | None:
     """Resolve ``truncate_before_row_id`` against the live list: a
     ``(user_ordinal, history_index)`` pair, or — when the target is a durable
     row absorbed into a repaired live carrier — a triple appending the
@@ -296,9 +299,9 @@ def _legacy_group_fence_error(rid, session, params):
     room_id = title.removeprefix("Group: ").strip() if title.startswith("Group: ") else ""
     if not room_id:
         return None
+    from persistence.gateway.hosted_rooms import HostedRoomError, RoomProbeUnavailableError
     try:
         from gateway.hosted_rooms import probe_hosted_room, probe_peer_room_reservation
-        from persistence.gateway.hosted_rooms import HostedRoomError, RoomProbeUnavailableError
         from tui_gateway.methods_groups import _active_store
         store = _active_store()
         hosted = probe_hosted_room(store, placement="shared", room_id=room_id)
@@ -384,7 +387,7 @@ def _resolve_truncation_ordinal(rid, sid, session, params, history):
         if target_row_id is not None:
             param_name, target_repr = "truncate_before_row_id", target_row_id
             found_match = _resolve_truncate_row_id(session, history, target_row_id)
-            if len(found_match or ()) == 3:
+            if found_match is not None and len(found_match) == 3:
                 # The durable target is a physical row absorbed into a repaired
                 # live carrier: the pair stays, the cut keeps the target's own
                 # row boundary (physical rows strictly before it).
@@ -422,6 +425,8 @@ def _resolve_truncation_ordinal(rid, sid, session, params, history):
                 f"truncate_before_user_ordinal ({client_ordinal}) does not match "
                 f"{param_name} target turn ({ordinal})")
     else:
+        # Reached only under has_truncation with no row/message target: the ordinal is the one truthy param.
+        assert client_ordinal is not None
         ordinal = client_ordinal - prefix_user_count
         if ordinal < 0 or ordinal >= len(user_indices):
             return _stale()
@@ -495,6 +500,7 @@ def _truncate_history_for_submit(rid, sid, session, params, requested_rebind_ids
     ordinal, cut_index, err = resolved[0], resolved[1], resolved[2]
     if err is not None:
         return err, {}
+    assert cut_index is not None  # every non-error return of _resolve_truncation_ordinal sets it
     durable_prefix = resolved[3] if len(resolved) > 3 else None
     from session_rules.turns import history_before_user_originated_turn
     if durable_prefix is not None:
@@ -600,12 +606,13 @@ def _truncate_history_for_submit(rid, sid, session, params, requested_rebind_ids
                 fields["survivor_user_row_ids"] = [
                     _message_row_id(truncated[i]) for i in _history_user_indices(truncated)]
             else:
-                fields["survivor_row_id_map"] = row_id_map = {
+                row_id_map: dict[str, int | None] = {
                     str(old_row_id): new_row_id
                     for old_row_id, new_row_id in zip(
                         old_survivor_row_ids, (_message_row_id(message) for message in truncated))
                     if isinstance(old_row_id, int) and isinstance(new_row_id, int)
                     and old_row_id in requested_rebind_ids}
+                fields["survivor_row_id_map"] = row_id_map
                 for dropped_row_id in requested_rebind_ids.intersection(old_active_row_ids):
                     row_id_map.setdefault(str(dropped_row_id), None)
     session["history"] = truncated
@@ -854,6 +861,101 @@ def _claim_submit_turn(
 # Per-turn client surfaces that carry a model-bound note (session_notifications._hud_surface_note);
 # the canonical admission path shares the same set (gateway.session_surface).
 from gateway.session_surface import SURFACES as _CLIENT_SURFACES
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from datetime import datetime
+    from pathlib import Path
+    from tui_gateway.transport import current_transport
+    from utils import is_truthy_value
+    import json
+    import threading
+    import time
+    import uuid
+    from .agent_callbacks import (
+        _background_agent_kwargs,
+        _child_run_active,
+        _ephemeral_preview_agent_kwargs,
+        _preview_restart_callbacks,
+        _preview_restart_history,
+        _side_agent_session_db,
+    )
+    from .compute_host_bridge import (
+        _lock_compute_host_clarify,
+        _relay_compute_host_response,
+        _session_uses_compute_host,
+        _submit_prompt_to_compute_host,
+    )
+    from .methods_voice import _end_session_voice_chat, _session_voice_enabled, _voice_emit
+    from .model_switch import _restart_completed_failed_agent_build, _session_profile_runtime_scope
+    from .prompt_attachments import (
+        _ATTACH_BYTES_MAX_BYTES,
+        _PDF_ATTACH_MAX_BYTES,
+        _PDF_ATTACH_MAX_PAGES,
+        _allowed_image_extensions,
+        _attachment_ref_path,
+        _decode_attach_payload,
+        _format_ref_value,
+        _queue_attached_image,
+        _session_images_dir,
+        _sniff_image_ext,
+        _stage_session_file_attachment,
+    )
+    from .prompt_turn import _run_prompt_submit
+    from .server import (
+        _clear_session_context,
+        _current_profile_name,
+        _db_error,
+        _emit,
+        _err,
+        _image_meta,
+        _load_cfg,
+        _load_dashboard_process_isolation_config,
+        _ok,
+        _session_info,
+        _session_resume_lock,
+        _sessions,
+        _sessions_lock,
+        _set_session_context,
+    )
+    from .session_auto_continue import _emit_terminal_turn_error, _handle_busy_submit
+    from .session_history import (
+        _clear_inflight_turn,
+        _expand_skill_invocation_for_replay,
+        _start_inflight_turn,
+    )
+    from .session_lifecycle import (
+        SessionNotOwned,
+        _ensure_active_session_slot,
+        _reattach_refusal,
+        _rebind_live_transport,
+        _release_active_session_slot,
+        _require_transcript_owner,
+        _session_turn_admission,
+        _start_session_work,
+    )
+    from .session_registry import (
+        _find_live_session_by_key,
+        _sess,
+        _sess_building,
+        _sess_nowait,
+        _start_agent_build,
+        _wait_agent_for_prompt,
+    )
+    from .session_workdir import (
+        _ensure_session_db_row,
+        _history_without_ephemeral_scaffolding,
+        _new_message,
+        _persist_branch_seed,
+        _persist_submit_user_row,
+        _session_cwd,
+        _session_db,
+        _store_error_text,
+        _submit_row_target_key,
+    )
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 @method("prompt.submit")
@@ -880,6 +982,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     from bots.relay import DeliveryAuthor
 
     # Only the relay handler can build a DeliveryAuthor. A dict here is a client claiming a sender.
@@ -1019,6 +1122,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     try:
         from hermes_cli.clipboard import has_clipboard_image, save_clipboard_image
     except Exception as e:
@@ -1043,6 +1147,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     raw = str(params.get("path", "") or "").strip()
     if not raw:
         return _err(rid, 4015, "path required")
@@ -1073,6 +1178,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     raw_b64 = str(params.get("content_base64") or params.get("data") or "").strip()
     if not raw_b64:
         return _err(rid, 4015, "content_base64 required")
@@ -1081,6 +1187,7 @@ def _(rid, params: dict) -> dict:
         label="image", empty_msg="image is empty")
     if err is not None:
         return err
+    assert img_bytes is not None  # _decode_attach_payload returns bytes whenever err is None
     filename = str(params.get("filename", "") or "")
     ext_hint = str(params.get("ext", "") or "").strip().lower()
     if ext_hint and not ext_hint.startswith("."):
@@ -1107,6 +1214,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     if shutil.which("pdftoppm") is None:
         return _err(rid, 5028, "pdftoppm not installed (poppler-utils package required)")
     raw_path = str(params.get("path", "") or "").strip()
@@ -1145,6 +1253,7 @@ def _(rid, params: dict) -> dict:
             try:
                 page_int = int(page_num)
             except ValueError:
+                assert first_page is not None  # _pdf_page_range sets first_page whenever err is None
                 page_int = first_page + len(attached_pages)
             dst = _queue_attached_image(
                 session, src.read_bytes(), ".png", prefix=f"pdf_p{page_num}")
@@ -1162,6 +1271,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     raw, data_url, name = (
         str(params.get(k, "") or "").strip() for k in ("path", "data_url", "name"))
     if not raw and not data_url:
@@ -1183,6 +1293,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_building(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_building returns a session whenever err is None
     raw = str(params.get("path", "") or "").strip()
     if not raw:
         return _err(rid, 4015, "path required")
@@ -1198,6 +1309,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     try:
         from cli import _detect_file_drop
         dropped = _detect_file_drop(str(params.get("text", "") or ""))
@@ -1224,12 +1336,14 @@ def _(rid, params: dict) -> dict:
     session, text, parent, task_id, err = _side_agent_args(rid, params, "bg")
     if err:
         return err
+    assert session is not None and text is not None and task_id is not None  # set whenever err is None
 
     def body():
         from run_agent import AIAgent
-        kwargs = _background_agent_kwargs(session["agent"], task_id)
+        kwargs: dict[str, Any] = _background_agent_kwargs(session["agent"], task_id)
         with _side_agent_session_db(kwargs.get("session_db")) as session_db, _persistence_for(session_db) as persistence:
-            agent = AIAgent(**{**kwargs, "session_db": session_db, "persistence": persistence})
+            agent_kwargs: dict[str, Any] = {**kwargs, "session_db": session_db, "persistence": persistence}
+            agent = AIAgent(**agent_kwargs)
             try:
                 result = agent.run_conversation(user_message=text, task_id=task_id)
             finally:
@@ -1250,6 +1364,7 @@ def _(rid, params: dict) -> dict:
     session, text, parent, task_id, err = _side_agent_args(rid, params, "btw")
     if err:
         return err
+    assert session is not None and text is not None and task_id is not None  # set whenever err is None
     agent = session.get("agent")
     snapshot = list(getattr(agent, "_session_messages", None) or session.get("history") or [])
     main_runtime = {
@@ -1270,6 +1385,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess(params, rid)
     if err:
         return err
+    assert session is not None  # _sess returns a session whenever err is None
     url, cwd, context = (str(params.get(k) or "").strip() for k in ("url", "cwd", "context"))
     if not url:
         return _err(rid, 4012, "url required")
@@ -1352,14 +1468,15 @@ def _(rid, params: dict) -> dict:
 
 @method("approval.pending")
 def _(rid, params: dict) -> dict:
-    session, err = _sess_nowait(params, rid)  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+    session, err = _sess_nowait(params, rid)  # rebound onto server.py globals
     if err:
         return err
+    assert session is not None  # _sess_nowait returns a session whenever err is None
     # No built agent yet means nothing can be awaiting approval; never park the WS serial lane
     # on `_wait_agent` (up to 30 s) while a cold agent build is still in flight (#164776).
     if (session.get("agent") is None and session.get("agent_ready") is not None
             and not session.get("_compute_host_active")):
-        return _ok(rid, {"approvals": []})  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        return _ok(rid, {"approvals": []})  # rebound onto server.py globals
     return _approval_reply(
         rid, "approvals", lambda a: a.list_gateway_approvals(session["session_key"]))
 
@@ -1369,6 +1486,7 @@ def _(rid, params: dict) -> dict:
     session, err = _sess(params, rid)
     if err:
         return err
+    assert session is not None  # _sess returns a session whenever err is None
     if not isinstance(request_id := params.get("request_id"), str) or not request_id:
         return _err(rid, 4006, "request_id required")
     return _approval_reply(
@@ -1385,6 +1503,7 @@ def _(rid, params: dict) -> dict:
         session = _approval_respond_session_fallback(params)
         if session is None:
             return err
+    assert session is not None  # the fallback path returned above when it found nothing
     return _approval_reply(
         rid, "resolved",
         lambda a: a.resolve_gateway_approval(
@@ -1409,6 +1528,7 @@ def _pdf_attach_source(rid, params, td_path, raw_path, raw_b64):
             label="PDF", empty_msg="decoded PDF is empty")
         if err is not None:
             return None, None, err
+        assert pdf_bytes is not None  # _decode_attach_payload returns bytes whenever err is None
         if pdf_bytes[:5] != b"%PDF-":
             return None, None, _err(rid, 4017, "payload is not a PDF (missing %PDF- magic bytes)")
         pdf_path = td_path / "input.pdf"

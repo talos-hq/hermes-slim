@@ -131,7 +131,7 @@ def _proposal_for_patch_v4a(arguments: dict[str, Any]) -> EditProposal:
 
 
 # (tool_name, patch shape or None) -> proposal builder.
-_PROPOSAL_BUILDERS = {
+_PROPOSAL_BUILDERS: dict[tuple[str, PatchShape | None], Callable[[dict[str, Any]], EditProposal]] = {
     ("write_file", None): _proposal_for_write_file, ("patch", PatchShape.REPLACE): _proposal_for_patch_replace,
     ("patch", PatchShape.V4A): _proposal_for_patch_v4a,
 }

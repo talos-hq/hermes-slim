@@ -36,7 +36,7 @@ def scenario(model, path="/anthropic"):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *_a):
+        def log_message(self, format, *_a):
             pass
 
         def do_POST(self):

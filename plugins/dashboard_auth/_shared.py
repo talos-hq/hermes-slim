@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 import urllib.parse
-from typing import Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, Optional
 
 import httpx
 
@@ -375,6 +375,16 @@ class JwtOAuthProvider(DashboardAuthProvider):
 
     _jwks_client: Any = None
     _client_id: str = ""
+
+    if TYPE_CHECKING:  # hooks each subclass implements; real signatures from the nous / self_hosted providers
+        def _jwks_uri(self) -> str: ...
+        def _claims_for(self, access_token: str) -> dict[str, Any]: ...
+        def _grant(
+            self, data: dict[str, str], *, bad_request_exc: type[Exception], headers: Optional[dict[str, str]] = None,
+            previous_refresh_token: str = "",
+        ) -> Session: ...
+        def _refresh_request(self, refresh_token: str) -> tuple[dict[str, str], Optional[dict[str, str]]]: ...
+        def _session(self, access_token: str, refresh_token: str, claims: dict[str, Any]) -> Session: ...
 
     def _get_jwks_client(self) -> Any:
         if self._jwks_client is None:

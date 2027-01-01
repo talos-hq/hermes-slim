@@ -44,7 +44,7 @@ from dataclasses import dataclass, field
 
 from html import escape as _html_escape
 from pathlib import Path
-from typing import Any, Dict, Optional, Set
+from typing import TYPE_CHECKING, Any, Dict, Optional, Set
 
 from agent.i18n import t
 from agent.secret_scope import get_secret
@@ -57,6 +57,7 @@ try:
     from mautrix.types import (
         ContentURI, EventID, EventType, PresenceState, RoomCreatePreset, RoomID, TrustState, UserID)
 except ImportError:
+    if TYPE_CHECKING: raise  # the checker sees the real mautrix names; the stubs are runtime-only
     # Import-safe stubs without mautrix: check_matrix_requirements() gates production use, but
     # tests exercise adapter methods so the attributes must exist.
     ContentURI = EventID = RoomID = UserID = str  # type: ignore[misc,assignment]
@@ -69,7 +70,6 @@ except ImportError:
     RoomCreatePreset = type("_RoomCreatePresetStub", (), {  # type: ignore[misc,assignment]
         "PRIVATE": "private_chat", "PUBLIC": "public_chat", "TRUSTED_PRIVATE": "trusted_private_chat"})
     TrustState = type("_TrustStateStub", (), {"UNVERIFIED": 0, "VERIFIED": 1})  # type: ignore[misc,assignment]
-
 from gateway.approval_actor import approval_is_list_only, approval_refusal, picker_refusal, refusal_text
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import (
@@ -167,7 +167,7 @@ def _normalize_matrix_bang_command(text: str) -> str:
         return text
     match = _MATRIX_BANG_COMMAND_RE.match(text)
     resolved = _resolve_matrix_bang_command(match.group(1)) if match else None
-    if resolved is None:
+    if not match or resolved is None:
         return text
     return f"/{resolved}{match.group(2) or ''}"
 
@@ -308,8 +308,9 @@ def _resolve_max_message_length(config) -> int:
             entry = platform_registry.get("matrix")
             if entry and entry.max_message_length:
                 raw = entry.max_message_length
+    raw_value: Any = raw  # None is rejected by int() inside the try below, which falls back to the default
     try:
-        value = int(raw)
+        value = int(raw_value)
     except (TypeError, ValueError):
         return DEFAULT_MAX_MESSAGE_LENGTH
     return max(500, min(value, MATRIX_MAX_MESSAGE_LENGTH_CEILING))
@@ -1409,7 +1410,7 @@ class MatrixAdapter(BasePlatformAdapter):
 
     async def send_image_file(
         self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, image_path, "m.image", caption, reply_to, metadata=metadata)
 
     async def send_multiple_images(
@@ -1436,12 +1437,12 @@ class MatrixAdapter(BasePlatformAdapter):
 
     async def send_document(
         self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, file_path, "m.file", caption, reply_to, file_name, metadata)
 
     async def send_voice(
         self, chat_id: str, audio_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None, is_voice: Optional[bool] = None) -> SendResult:
+        metadata: Optional[dict[str, Any]] = None, is_voice: Optional[bool] = None, **kwargs: Any) -> SendResult:
         """Upload audio. The base media dispatch calls this with ``is_voice``: True for a voice-tagged
         attachment → MSC3245 voice bubble; False for an audio-ext MEDIA attachment → plain ``m.audio``
         in the original format. Voice bubbles need Ogg/Opus but callers pass any format (e.g. TTS
@@ -1468,7 +1469,7 @@ class MatrixAdapter(BasePlatformAdapter):
 
     async def send_video(
         self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         return await self._send_local_file(chat_id, video_path, "m.video", caption, reply_to, metadata=metadata)
 
     # Template attrs for the shared _format_exec_approval core (header + fence + reason only;
@@ -1544,8 +1545,7 @@ class MatrixAdapter(BasePlatformAdapter):
             (str(model_id), str(p.get("slug") or ""), str(p.get("name") or p.get("slug") or ""))
             for p in providers or [] for model_id in (p.get("models") or [])][:len(_MATRIX_MODEL_PICKER_REACTIONS)]
         if not flat_choices:
-            return await self.send(
-                chat_id, t("platform.matrix.picker.no_models"), metadata=metadata)
+            return await self.send(chat_id, t("platform.matrix.picker.no_models"), metadata=metadata)
         try:
             from hermes_cli.providers import get_label
             provider_label = get_label(current_provider)
@@ -2246,8 +2246,7 @@ class MatrixAdapter(BasePlatformAdapter):
                 continue
             logger.info(
                 "Matrix: reconciling pending invite for %s (is_direct=%s)",
-                room_id,
-                is_direct,
+                room_id, is_direct,
             )
             self._schedule_invite_join(str(room_id), is_direct=is_direct, inviter=inviter)
 
@@ -2685,7 +2684,7 @@ class MatrixAdapter(BasePlatformAdapter):
             has_explicit_name=has_explicit_name, chat_type="dm" if is_likely_dm else "room",
             conflict=bool(is_direct and has_explicit_name and (member_count is None or member_count > 2)))
         if len(self._room_identities) >= self._room_identity_cache_max:
-            oldest = min(self._room_identity_cached_at, key=self._room_identity_cached_at.get, default=None)
+            oldest = min(self._room_identity_cached_at, key=self._room_identity_cached_at.__getitem__, default=None)
             if oldest:
                 self._invalidate_room_identities(oldest)
         self._room_identities[room_id] = identity
@@ -2951,8 +2950,8 @@ class MatrixAdapter(BasePlatformAdapter):
             for item_re, tag in ((r"^[\s]*[-*+]\s+(.+)$", "ul"), (r"^[\s]*\d+[.)]\s+(.+)$", "ol")):
                 if re.match(item_re, line):
                     items = []
-                    while i < len(lines) and re.match(item_re, lines[i]):
-                        items.append(re.match(item_re, lines[i]).group(1))
+                    while i < len(lines) and (item_match := re.match(item_re, lines[i])):
+                        items.append(item_match.group(1))
                         i += 1
                     out_lines.append(f"<{tag}>{''.join(f'<li>{item}</li>' for item in items)}</{tag}>")
                     break
@@ -3001,6 +3000,7 @@ async def _standalone_send(pconfig, chat_id, message, *, thread_id=None, media_f
                     data = await resp.json()
                     return {"success": True, "platform": "matrix", "chat_id": chat_id,
                             "message_id": data.get("event_id")}
+            result: Any = None  # there is always at least one payload
             for payload in _standalone_payloads(message):
                 try:
                     result = await asyncio.wait_for(_do_send(payload), timeout=30)

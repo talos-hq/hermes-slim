@@ -2,6 +2,7 @@
 
 import os, sys, tempfile, json, threading
 from pathlib import Path
+from typing import Any
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 root = Path(sys.argv[1]).resolve()
@@ -16,7 +17,7 @@ captures = []
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -43,7 +44,7 @@ class Handler(BaseHTTPRequestHandler):
                 }
             ],
         }
-        events = [
+        events: list[dict[str, Any]] = [
             {
                 "type": "response.output_item.done",
                 "output_index": 0,

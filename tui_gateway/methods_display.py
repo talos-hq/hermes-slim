@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Bot Desktop JSON-RPC handlers: the Desktop app's door to a profile's headless screen.
 
 ``display.status`` reports runtime + lease; ``display.start`` / ``display.stop`` manage the Xvnc/Xfce
@@ -18,6 +19,11 @@ import threading
 import weakref
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import current_transport
+    from .server import _ask, _broadcast_global_event, _err, _ok
 
 logger = logging.getLogger(__name__)
 _registry = HandlerRegistry()

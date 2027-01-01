@@ -31,7 +31,7 @@ def parse_platform_toolsets_value(value: object) -> Optional[list[str]]:
     return None
 
 
-def _platform_default_toolset(platform: object) -> str:
+def _platform_default_toolset(platform: str) -> str:
     info = PLATFORMS.get(platform)
     return info.default_toolset if info is not None else f"hermes-{platform}"
 
@@ -43,7 +43,7 @@ def _bundled_platform_names() -> frozenset:
     return frozenset(name for name, path, _kind, _st in _platform_manifest_paths(source="bundled") if path)
 
 
-def is_known_platform_bundle(platform: object, name: str) -> bool:
+def is_known_platform_bundle(platform: str, name: str) -> bool:
     """True when ``name`` is the ``hermes-<platform>`` bundle of a platform Hermes knows: builtin, shipped
     under ``plugins/platforms``, a platform that left core for a catalog plugin, or one a loaded plugin
     registered. Installs seeded from cli-config.yaml.example carry such rows for platforms nobody set up
@@ -64,7 +64,7 @@ def is_known_platform_bundle(platform: object, name: str) -> bool:
 
 
 def _platform_default_is_valid(
-    platform: object, default_toolset: str, is_valid_toolset: Callable[[str], bool],
+    platform: str, default_toolset: str, is_valid_toolset: Callable[[str], bool],
     is_allowed_for_platform: Callable[[str, str], bool]) -> bool:
     if is_valid_toolset(default_toolset) and is_allowed_for_platform(default_toolset, str(platform)):
         return True

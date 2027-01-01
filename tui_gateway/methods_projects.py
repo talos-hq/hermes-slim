@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Projects RPC surface: per-profile multi-folder workspaces, repo discovery, sidebar tree.
 Bodies are rebound onto server.py's globals at install (method_ctx.bind_module)."""
 
@@ -10,6 +11,16 @@ import os
 import threading
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway import git_probe
+    import contextlib
+    from .server import _err, _load_cfg, _ok
+    from .session_workdir import _completion_cwd
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -258,7 +269,7 @@ def _scan_discovered_repos_remote(conn, policy: dict) -> bool:
         if err.filename and _is_excluded(err.filename):
             return
         authoritative = False
-        logger.debug(  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+        logger.debug(  # rebound onto server.py globals
             "discover_repos scan could not read %s", err.filename, exc_info=err)
     for root in roots:
         if not os.path.isdir(root):

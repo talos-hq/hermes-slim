@@ -70,7 +70,7 @@ def explicit_multiplex_flag(default_home: Path) -> Optional[bool]:
         return None
     from hermes_cli.config import read_user_config_raw
     cfg = read_user_config_raw(cfg_path) or {}
-    gateway_section = cfg.get("gateway") if isinstance(cfg.get("gateway"), dict) else {}
+    gateway_section = gw if isinstance(gw := cfg.get("gateway"), dict) else {}
     value = cfg.get("multiplex_profiles")
     if value is None:
         value = gateway_section.get("multiplex_profiles")
@@ -206,7 +206,7 @@ def persist_resolved_default(decision: MultiplexDecision, default_home: Optional
     try:
         from hermes_cli.config import read_user_config_raw
         cfg = read_user_config_raw(cfg_path) or {} if config_exists(cfg_path) else {}
-        section = cfg.get("gateway") if isinstance(cfg.get("gateway"), dict) else {}
+        section = gw if isinstance(gw := cfg.get("gateway"), dict) else {}
         in_file = cfg.get("multiplex_profiles", section.get("multiplex_profiles"))
         if in_file is True:
             return False

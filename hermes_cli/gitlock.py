@@ -11,7 +11,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Callable, Iterable, List, Optional
+from typing import Any, Callable, Iterable, List, Optional
 
 from hermes_cli._subprocess_compat import (
     NO_LAZY_FETCH_ENV,
@@ -868,7 +868,7 @@ def convert_treeless_checkout(repo_root: Path, **run_kwargs) -> bool:
     # update's time limit; the per-command keys leave the user's own settings alone.
     refetch = ["git", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "fetch", "--quiet", "--refetch",
                "--filter=blob:none", "origin"]
-    fetch_kwargs = dict(cwd=str(repo_root), capture_output=True, text=True,
+    fetch_kwargs: dict[str, Any] = dict(cwd=str(repo_root), capture_output=True, text=True,
                         encoding="utf-8", errors="replace", timeout=900, **run_kwargs)
     subprocess.run([*refetch, "--tags"], **fetch_kwargs)  # noqa: PLW1510 -- forwarding wrapper: callers pass subprocess kwargs via **run_kwargs; an explicit check=False would raise TypeError
     if not _history_trees_complete(repo_root, **run_kwargs):

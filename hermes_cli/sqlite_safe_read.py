@@ -17,7 +17,12 @@ import sys
 import threading
 from collections import deque
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
+
+if TYPE_CHECKING:  # the checker's view only: the mixin is always mixed into a Connection subclass
+    _MixinBase = sqlite3.Connection
+else:
+    _MixinBase = object
 
 logger = logging.getLogger(__name__)
 
@@ -136,7 +141,7 @@ def has_live_connection(path: Path | str) -> bool:
         return _live_main_key(_key(path)) is not None
 
 
-class _TrackingMixin:
+class _TrackingMixin(_MixinBase):
     """Untrack-on-close behaviour, mixable into any Connection subclass.
 
     The real ``close()`` and the unregister happen together under ``_live_lock`` so a concurrent
@@ -188,7 +193,7 @@ def connect_tracked(
     kwargs["factory"] = _tracking_factory(kwargs.get("factory", sqlite3.Connection))
 
     with _live_lock:
-        conn = opener(str(path), **kwargs)
+        conn: sqlite3.Connection = opener(str(path), **kwargs)
         try:
             resolved = _key(tracking_path) if tracking_path is not None else _canonical_db_path(conn)
             if resolved is None:

@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+from typing import Any
 
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
@@ -27,7 +28,7 @@ def iter_shapes(shapes):
 
 
 def chart_info(chart):
-    info = {"type": str(chart.chart_type),
+    info: dict[str, Any] = {"type": str(chart.chart_type),
             "categories": [str(c) for c in chart.plots[0].categories],
             "series": []}
     for plot in chart.plots:
@@ -42,7 +43,7 @@ def chart_info(chart):
 
 
 def slide_record(index, slide):
-    rec = {"index": index, "layout": slide.slide_layout.name,
+    rec: dict[str, Any] = {"index": index, "layout": slide.slide_layout.name,
            "texts": [], "tables": [], "images": [], "charts": [],
            "notes": None}
     for shape in iter_shapes(slide.shapes):
@@ -88,8 +89,9 @@ def export_images(prs, out_dir):
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Read a .pptx: outline/notes as JSON, export images.")
     parser.add_argument("pptx", help="path to the .pptx file")

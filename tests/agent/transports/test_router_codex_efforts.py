@@ -11,7 +11,9 @@ codex transport consumes that declaration.
 All tests seed the plugin's in-memory cache directly — no network.
 """
 
+import json
 import sys
+import time
 
 import pytest
 
@@ -61,6 +63,20 @@ class TestProfileContract:
 
     def test_unknown_model_is_none(self, seeded_catalog):
         assert seeded_catalog.supported_reasoning_efforts("some-byok-route") is None
+
+    @pytest.mark.parametrize(("ts", "refreshes"), [("now", 0), (0, 1), ("unparseable", 1)])
+    def test_disk_mirror_is_served_and_refreshed_only_when_stale(self, monkeypatch, tmp_path, ts, refreshes):
+        profile, mod = _router_plugin_module()
+        mirror = tmp_path / "router_catalog.json"
+        stamp = time.time() if ts == "now" else ts
+        mirror.write_text(json.dumps({"ts": stamp, "efforts": {"grok-4.6": ["low", "high"]}}), encoding="utf-8")
+        warmed: list[int] = []
+        monkeypatch.setattr(mod, "_efforts_cache", None)
+        monkeypatch.setattr(mod, "_disk_checked", False)
+        monkeypatch.setattr(mod, "_disk_path", lambda: mirror)
+        monkeypatch.setattr(mod, "_warm_efforts_async", lambda: warmed.append(1))
+        assert profile.supported_reasoning_efforts("grok-4.6") == ("low", "high")
+        assert len(warmed) == refreshes
 
     def test_cold_cache_is_none_and_never_blocks(self, monkeypatch):
         profile, mod = _router_plugin_module()

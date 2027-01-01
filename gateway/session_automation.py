@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 import json
 import logging
 import re
+from typing import Any
 
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent, MessageType
@@ -81,7 +82,9 @@ async def deliver_heartbeat(runner, event):
                 # One tick's failure must not drop the rest of the drained events.
                 logger.exception("Heartbeat preparation error; the tick is requeued")
                 return False
-            text = prepared and _format_gateway_process_notification(prepared)
+            if not prepared:
+                return None
+            text = _format_gateway_process_notification(prepared)
             if not text:
                 return None
             try:
@@ -168,7 +171,9 @@ def _waiting_completion(authority, evt, event):
     if (descriptor.get('notification_category', 'result') != event.metadata.get('notification_category', 'result')
             or descriptor.get('display_kind') != event.metadata.get('display_kind')):
         return None
-    return {**admission_row(tail), '_skip': skip}
+    row = admission_row(tail)
+    assert row is not None  # a non-None tail always has a row
+    return {**row, '_skip': skip}
 
 
 _FOLD_HEADER = ('[IMPORTANT: {count} background process results arrived while this session was busy. '
@@ -226,7 +231,7 @@ async def prepare_heartbeat(runner, event):
     pending = await asyncio.to_thread(store.admissions.list, session_id=owner)
     waiting = next((row for row in pending if _queued_tick(row, process, entry.session_key)), None)
     earlier = waiting and _descriptor(waiting.payload).get('tick')
-    if not isinstance(earlier, dict):
+    if waiting is None or not isinstance(earlier, dict):
         return event
     from agent.completion_notices.rendering import join_heartbeat_outputs
     return {**event, **join_heartbeat_outputs(earlier, event), '_replaces': waiting.admission_id}
@@ -566,17 +571,19 @@ def snapshot_automation(authority, adapter, event, identity):
         provenance = reseal_relay(adapter, source, provenance)
     # Producer timestamps and platform reply IDs change on retry. Neither belongs
     # in the identity/fingerprint of the same immutable completion.
+    automation: dict[str, Any] = {'identity': identity, 'owner': owner}
     envelope = {'source': source, 'route': entry.session_key,
         'timestamp': datetime.fromtimestamp(0, UTC).isoformat(),
         'event': {'message_id': identity}, 'provenance': provenance,
-        'automation': {'identity': identity, 'owner': owner}}
-    envelope['automation'].update(notification)
+        'automation': automation}
+    automation.update(notification)
     if getattr(event, '_heartbeat_session_id', None):
-        envelope['automation']['heartbeat'] = event._heartbeat_session_id
+        automation['heartbeat'] = event._heartbeat_session_id
     identities = event.metadata.get('automation_identities')
     if identities:
-        envelope['automation']['identities'] = sorted(set(identities))
-    return {'text': event.text, 'native_text_v1': envelope}, entry
+        automation['identities'] = sorted(set(identities))
+    payload: dict[str, Any] = {'text': event.text, 'native_text_v1': envelope}
+    return payload, entry
 
 
 # The producers whose admission identity (a JSON list ``[type, producer id, incarnation]``: a
@@ -674,7 +681,8 @@ def snapshot_local_automation(authority, adapter, event, identity, entry):
         descriptor['identities'] = sorted(set(event.metadata['automation_identities']))
     if getattr(event, '_heartbeat_session_id', None):
         descriptor['heartbeat'] = event._heartbeat_session_id
-    return {'text': event.text, 'local_automation_v1': descriptor}, entry
+    payload: dict[str, Any] = {'text': event.text, 'local_automation_v1': descriptor}
+    return payload, entry
 
 
 def check_local_automation(authority, ref, row, *, route=None):
@@ -702,6 +710,7 @@ def restore_local_automation(authority, ref, row):
     descriptor = row['payload']['local_automation_v1']
     from gateway.session_detached import route_entry
     entry = route_entry(authority, live.route)
+    assert entry is not None  # check_local_automation refuses a missing route above
     event = MessageEvent(text=row['payload']['text'], source=live.source, internal=True,
         message_id=descriptor['identity'], metadata={'gateway_session_key': live.route,
             'gateway_session_id': entry.session_id})
@@ -752,11 +761,12 @@ async def admit_automation(authority, adapter, event, identity, replaces=None, f
         gate = authority.gate_refusal()
         if gate is None and replay is not None and replay.existing_only:
             gate = _EXISTING_ONLY
+        folded_id: Any = replaces  # a fold is only ever passed with the completion it absorbs
         row, created = store.admissions.admit(
             epoch=authority.epoch, principal_id='automation:' + entry.session_key, session_id=ref.session_id,
             request_id=identity, payload=payload, gate=gate,
             supersedes=replaces if fold is None else None,
-            fold=None if fold is None else QueuedFold(replaces, frozenset(fold)))
+            fold=None if fold is None else QueuedFold(folded_id, frozenset(fold)))
         replaced[:] = [replaces] if created and replaces is not None else []
         if replay is not None:
             replay.created = created
@@ -788,7 +798,7 @@ async def move_route_wakes(runner, session_key, old_session_id):
     from gateway.session_authorities import active_authority
     authority = active_authority(runner)
     entry = runner.session_store.lookup_by_session_key(session_key) if authority is not None else None
-    if entry is None or not old_session_id:
+    if entry is None or authority is None or not old_session_id:
         return
     import asyncio
     from functools import partial
@@ -878,16 +888,18 @@ async def reset_and_rehome_messages(runner, session_key, old_session_id):
     from gateway.session_authorities import active_authority
     authority = active_authority(runner)
     old = SessionRef(authority.profile_id, authority.logical_owner(old_session_id)) if authority else None
-    live = authority.sessions.get(old.session_id) if old and old_session_id else None
+    live = authority.sessions.get(old.session_id) if authority and old and old_session_id else None
     local = _local_owner(authority, session_key) if authority else None
     if local is not None:
         return await _reset_and_retarget_local(authority, runner, session_key, old_session_id, local), lambda: None
     if live is None:
         return await runner.async_session_store.reset_session(session_key), lambda: None
+    assert authority is not None  # a live owner exists only on a resolved authority
     import asyncio
     from gateway.session_authority import LiveSession
     from gateway.session_runtime_workers import tracked_write
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     store = authority_persistence(authority)
 
     from gateway.session_detached import lane_source
@@ -915,7 +927,7 @@ async def reset_and_rehome_messages(runner, session_key, old_session_id):
         if new == old:
             return entry, None, []
         if store.sessions.get(new.session_id) is None:
-            store.sessions.create(NewSession(session_id=new.session_id, source=chat_source.platform.value))
+            store.sessions.create(NewSession(session_id=SessionId(new.session_id), source=chat_source.platform.value))
         # An admission that reserved the old route before this rotation commits after it.
         authority.rotated_owners[old.session_id] = session_key
         return entry, new, store.admissions.rehome_queued(

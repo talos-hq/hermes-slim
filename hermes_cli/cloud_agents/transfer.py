@@ -184,6 +184,7 @@ def create_and_wait(name: str, progress: Progress, *, sleep: Callable[[float], N
     """Create a cloud agent named *name* and wait until its dashboard is up."""
     account, session = accounts.session_for(None)
     key = str(uuid.uuid4())
+    created: dict[str, Any] = {}  # never read: the loop below either breaks with a result or raises
     for attempt in range(_CREATE_ATTEMPTS):
         try:
             created = portal.create_agent(session, name, key)

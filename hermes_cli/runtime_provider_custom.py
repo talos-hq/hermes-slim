@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple, overload
 
 from hermes_cli.providers import custom_provider_aliases, custom_provider_slug, normalize_provider
 from agent.custom_entry_pool import custom_entry_for_endpoint, entry_declares_credential, entry_scoped_pool
@@ -834,6 +834,16 @@ def _custom_runtime(rp, base_url: str, api_key: Any, api_mode: Optional[str], **
 # background review, curator, MoA slots, the main model) resolves to a working ``custom`` endpoint
 # instead of "Unknown provider" and a silent fall-back to the main model (#116055).
 _DIRECT_API_BASE_URLS: dict[str, str] = {"openai": "https://api.openai.com/v1"}
+
+
+@overload
+def expand_direct_api_alias(provider: str, existing_base: Optional[str]) -> tuple[str, Optional[str]]: ...
+
+
+@overload
+def expand_direct_api_alias(
+    provider: Optional[str], existing_base: Optional[str]
+) -> tuple[Optional[str], Optional[str]]: ...
 
 
 def expand_direct_api_alias(provider: Optional[str], existing_base: Optional[str]) -> tuple[Optional[str], Optional[str]]:

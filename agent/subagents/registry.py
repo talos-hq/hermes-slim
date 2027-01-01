@@ -270,7 +270,7 @@ def _owns_subagent_record(record: dict[str, Any], parent_agent: Any) -> bool:
     """
     if _is_descendant_of(record.get("agent"), parent_agent):
         return True
-    owners = set(record.get("ancestor_owner_session_ids") or ())
+    owners: set[str] = set(record.get("ancestor_owner_session_ids") or ())
     owners.add(str(record.get("owner_agent_session_id") or ""))
     owners.discard("")
     parent_sid = str(getattr(parent_agent, "session_id", "") or "")
@@ -346,7 +346,7 @@ def _handle_control_action(action: str, subagent_id: Optional[str], message: Opt
     if outcome is None:
         return tool_error(f"Unknown action '{action}'. Use spawn, list, steer, stop, or continue.")
     status, note, failure = outcome
-    ok = interrupt_subagent(sid) if action == "stop" else steer_subagent(sid, message.strip())
+    ok = interrupt_subagent(sid) if action == "stop" else steer_subagent(sid, (message or "").strip())
     if ok:
         return json.dumps({"action": action, "subagent_id": sid, "status": status, "note": note}, ensure_ascii=False)
     return tool_error(failure.format(sid=sid))

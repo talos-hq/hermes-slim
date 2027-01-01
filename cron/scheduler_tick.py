@@ -12,7 +12,7 @@ logger = logging.getLogger("cron.scheduler")
 
 # Log the yield at most once per episode (reset when the skew changes) to avoid per-interval spam.
 _YIELD_LOG_INTERVAL_SECONDS = 3600.0
-_last_yield_log: dict[str, object] = {}
+_last_yield_log: dict[str, str | float] = {}
 
 
 def _log_tick_yield_once(reason: str) -> None:

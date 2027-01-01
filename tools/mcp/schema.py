@@ -288,7 +288,7 @@ def _build_utility_schemas(server_name: str) -> list[dict]:
     """Schemas for the resource/prompt utility tools as ``{schema, handler_key}`` dicts."""
     out = []
     for handler_key, description, properties, required in _UTILITY_TOOL_SPECS:
-        parameters = {"type": "object", "properties": {k: dict(v) for k, v in properties.items()}}
+        parameters: dict[str, Any] = {"type": "object", "properties": {k: dict(v) for k, v in properties.items()}}
         if required is not None:
             parameters["required"] = list(required)
         out.append({
@@ -612,6 +612,7 @@ def _mcp_native_image_part(path: str) -> Optional[tuple[dict[str, Any], Optional
     if err or normalized is None:
         return None
     scale: dict[str, int] = {}
+    dims: tuple[int, int]
     target = min(resolve_embed_target_bytes(), _MAX_BASE64_BYTES)
     try:
         # A valid header over a truncated pixel stream passes the sniff and the cache; one undecodable

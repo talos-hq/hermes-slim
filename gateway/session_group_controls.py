@@ -125,7 +125,7 @@ def _store(authority):
     return store
 
 
-def _group(authority, actor, method, params, *, host_scope=False):
+def _group(authority, actor, method, params: dict[str, Any], *, host_scope=False):
     from gateway import hosted_rooms as rooms
     from gateway.hosted_room_context import groups_state_result, set_room_context
     if method == 'groups.disband':
@@ -450,7 +450,7 @@ def _profiles(authority, actor, home, params, siblings=()):
     from gateway.session_authorities import served_profile_name
     name = served_profile_name(home)
     profile = _profile_info(name, home, is_default=name == 'default')
-    row = {'name': name, 'path': str(home), 'is_default': profile.is_default,
+    row: dict[str, Any] = {'name': name, 'path': str(home), 'is_default': profile.is_default,
            'model': profile.model, 'provider': profile.provider,
            'description': profile.description or '', 'display_name': profile.display_name or '',
            'skill_count': profile.skill_count or 0}
@@ -472,7 +472,7 @@ def _profiles(authority, actor, home, params, siblings=()):
         if target.resolve() in seen:
             return
         seen.add(target.resolve())
-        entry = {'name': configured, 'path': str(target), 'is_default': configured == 'default',
+        entry: dict[str, Any] = {'name': configured, 'path': str(target), 'is_default': configured == 'default',
                  'model': '', 'provider': '', 'description': '', 'display_name': '',
                  'skill_count': 0, 'has_avatar': _has_avatar(target), 'ui_meta_revisions': {}}
         if include_sessions and reach is not None:

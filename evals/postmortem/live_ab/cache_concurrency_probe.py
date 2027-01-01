@@ -30,11 +30,13 @@ path; the only patch is a read-only wrapper on the SDK stream that records usage
 """
 from __future__ import annotations
 
+from typing import Any
 import argparse
 import collections
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -98,10 +100,18 @@ class _Ctx:
     def __exit__(self, *a): return self.mgr.__exit__(*a)
     def __getattr__(self, n): return getattr(self.mgr, n)
 
+def _sha(o): return hashlib.sha256(json.dumps(o, sort_keys=True, default=str).encode()).hexdigest()[:10]
+def _worker(first):
+    """The worker number in a session's first message; None without one."""
+    c = first.get("content")
+    text = c if isinstance(c, str) else "".join(b.get("text", "") for b in (c or []) if isinstance(b, dict))
+    m = re.search(r"\[probe-session (\d+)\]", text or "")
+    return int(m.group(1)) if m else None
+
 def patched_stream(self, **kw):
     msgs = kw.get("messages") or []
-    rec = dict(worker=int(m.group(1)) if m else None, call=len(msgs), t_start=time.time(), model=kw.get("model"),
-               n_msgs=len(msgs), system_sha=sys_sha, tools_sha=tools_sha, msg_shas=msg_shas)
+    rec = dict(worker=_worker(msgs[0] if msgs else {}), call=len(msgs), t_start=time.time(), model=kw.get("model"),
+               n_msgs=len(msgs), system_sha=_sha(kw.get("system")), tools_sha=_sha(kw.get("tools")), msg_shas=[_sha(x) for x in msgs])
     if SETTLE_S > 0 and len(msgs) > 1:
         time.sleep(SETTLE_S); rec["settle_s"] = SETTLE_S
     return _Ctx(_orig_stream(self, **kw), rec)
@@ -119,8 +129,8 @@ class _OAStream:
             if u is not None: self.usage = u
             yield ch
         try:
-            u = self.usage; d = getattr(u, "prompt_tokens_details", None)
-            d = d.model_dump() if hasattr(d, "model_dump") else (dict(d.__dict__) if d else {})
+            u: Any = self.usage; d = getattr(u, "prompt_tokens_details", None)
+            d = d.model_dump() if d is not None and hasattr(d, "model_dump") else (dict(d.__dict__) if d else {})
             cached = d.get("cached_tokens") or 0; cw = d.get("cache_write_tokens") or d.get("cache_creation_input_tokens") or 0
             self.rec.update(prompt_tokens=u.prompt_tokens, cache_read=cached, cache_creation=cw, uncached_input=(u.prompt_tokens or 0) - cached - cw,
                             output=u.completion_tokens, message_id=getattr(self, "_id", None), t_end=time.time(), details=d,
@@ -130,15 +140,10 @@ class _OAStream:
     def __getattr__(self, n): return getattr(self.inner, n)
 def patched_create(self, *a, **kw):
     msgs = kw.get("messages") or []
-    import re as _re
     sysm = next((m for m in msgs if m.get("role") == "system"), None)
     nonsys = [m for m in msgs if m.get("role") != "system"]
-    f0 = nonsys[0] if nonsys else {}
-    ftxt = f0.get("content") if isinstance(f0.get("content"), str) else "".join(b.get("text", "") for b in (f0.get("content") or []) if isinstance(b, dict))
-    m = _re.search(r"\[probe-session (\d+)\]", ftxt or "")
-    sha = lambda o: hashlib.sha256(json.dumps(o, sort_keys=True, default=str).encode()).hexdigest()[:10]
-    rec = dict(worker=int(m.group(1)) if m else None, call=len(nonsys), t_start=time.time(), model=kw.get("model"), n_msgs=len(nonsys),
-               system_sha=sha(sysm), tools_sha=sha(kw.get("tools")), msg_shas=[sha(x) for x in nonsys], extra_body=kw.get("extra_body"))
+    rec: dict[str, Any] = dict(worker=_worker(nonsys[0] if nonsys else {}), call=len(nonsys), t_start=time.time(), model=kw.get("model"), n_msgs=len(nonsys),
+               system_sha=_sha(sysm), tools_sha=_sha(kw.get("tools")), msg_shas=[_sha(x) for x in nonsys], extra_body=kw.get("extra_body"))
     if SETTLE_S > 0 and len(nonsys) > 1: time.sleep(SETTLE_S); rec["settle_s"] = SETTLE_S
     if kw.get("stream"):
         kw["stream_options"] = {**(kw.get("stream_options") or {}), "include_usage": True}
@@ -146,7 +151,7 @@ def patched_create(self, *a, **kw):
     if kw.get("stream"):
         return _OAStream(resp, rec)
     try:
-        u = resp.usage; d = getattr(u, "prompt_tokens_details", None); d = d.model_dump() if hasattr(d, "model_dump") else {}
+        u = resp.usage; d = getattr(u, "prompt_tokens_details", None); d = d.model_dump() if d is not None and hasattr(d, "model_dump") else {}
         cached = d.get("cached_tokens") or 0; cw = d.get("cache_write_tokens") or 0
         rec.update(prompt_tokens=u.prompt_tokens, cache_read=cached, cache_creation=cw, uncached_input=u.prompt_tokens - cached - cw, output=u.completion_tokens,
                    message_id=resp.id, t_end=time.time(), details=d, upstream_provider=getattr(resp, "provider", None))
@@ -163,7 +168,8 @@ else:
 if API_MODE == "chat_completions": Completions.create = patched_create
 
 import agent.prompt_caching as _pc
-_pc.effective_cache_ttl = lambda ttl, *, model="", provider="", auto=False: ARGS.ttl  # the probe pins the TTL; user config must not leak in
+_pc_patch: Any = _pc
+_pc_patch.effective_cache_ttl = lambda ttl, *, model="", provider="", auto=False: ARGS.ttl  # the probe pins the TTL; user config must not leak in
 from run_agent import AIAgent
 import itertools
 def creds():
@@ -192,7 +198,7 @@ TASK = (f"You are testing a tool loop. In {WORKDIR} there are part0.txt..part5.t
 def worker(w):
     TLS.worker = w
     try:
-        extra = dict(providers_allowed=[ARGS.pin], provider_sort=None) if (ARGS.pin and PROVIDER == "openrouter") else {}
+        extra: dict[str, Any] = dict(providers_allowed=[ARGS.pin], provider_sort=None) if (ARGS.pin and PROVIDER == "openrouter") else {}
         a = AIAgent(api_key=CRED["api_key"], base_url=CRED["base_url"], provider=CRED["provider"], **extra,
                     api_mode=API_MODE, model=MODEL, session_id=f"cacheprobe-{PROVIDER}-{ARGS.wire or API_MODE}-{N}-{w}",
                     platform="cli", quiet_mode=True, skip_context_files=True, skip_memory=True, save_trajectories=False,

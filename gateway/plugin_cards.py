@@ -44,7 +44,7 @@ _recent: dict[tuple[str, str], deque] = {}
 _posting: dict[tuple[str, str], Any] = {}  # one asyncio.Lock per (plugin, session): posts to one session serialize
 
 
-def _err(code: str, detail: str = "") -> dict:
+def _err(code: str, detail: str | None = "") -> dict:
     return {"ok": False, "error": code, **({"detail": detail} if detail else {})}
 
 
@@ -71,7 +71,7 @@ def card_descriptor(raw: Any) -> Optional[dict]:
         return None
     if not isinstance(card_id, str) or not _ID_RE.fullmatch(card_id):
         return None
-    out = {"plugin_id": plugin_id, "card_id": card_id}
+    out: dict[str, Any] = {"plugin_id": plugin_id, "card_id": card_id}
     if raw.get("directive") is not None:
         directive = _directive(raw["directive"])
         if directive is None:
@@ -178,6 +178,8 @@ async def post(runner, card: Any, *, plugin_id: str, plugin_home, session_key: s
         _resolve, runner, session_key=session_key, origin=origin, plugin_home=plugin_home, plugin_id=plugin_id)
     if refusal is not None:
         return refusal
+    # _resolve returns (None, None, None, error) only alongside a refusal, so these hold here.
+    assert source is not None and key is not None and entry is not None
     from gateway.session_authorities import authority_for_home
     from gateway.session_automation import AdmissionReplay
     from gateway.session_persistence import authority_persistence

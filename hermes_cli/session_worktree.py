@@ -59,7 +59,8 @@ def restore(session_id: str) -> str | None:
     from hermes_cli.main import _session_db
     with _session_db() as db:  # a store error is swallowed: nothing to recreate
         cwd = _frozen_cwd(db, session_id)
-        if not cwd:
+        # A None reader (the store would not open) leaves cwd empty; the context manager swallows its errors.
+        if not cwd and db is not None:
             record = db.persistence.sessions.get(session_id)
             cwd = ((record.cwd if record else None) or "").strip()
     if not cwd or os.path.isdir(cwd):

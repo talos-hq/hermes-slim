@@ -3,6 +3,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from typing import Any
 
 from gateway.config import Platform
 from gateway.session import SessionEntry, SessionSource, _session_key_namespace
@@ -80,7 +81,7 @@ class _CatchUpPending(AuthorityRefusal):
 def _stored_receipt(authority, sid):
     """*sid*'s stored creation receipt as a dict (``legacy_session_id`` only on an adopted legacy row)."""
     binding = authority_persistence(authority).bindings.receipt(sid)
-    receipt = {'profile_id': binding.profile_id, 'principal_id': binding.principal_id, 'request_id': binding.request_id,
+    receipt: dict[str, Any] = {'profile_id': binding.profile_id, 'principal_id': binding.principal_id, 'request_id': binding.request_id,
                'session_id': binding.session_id, 'route': binding.route, 'entry': binding.entry,
                'policy': binding.policy, 'lineage': list(binding.lineage)}
     if binding.legacy_session_id is not None:
@@ -487,6 +488,7 @@ def reset_local_session(store, old_entry, session_id, now, display_name):
     epochs = getattr(store, '_local_authority_epochs', None) or {}
     epoch = (epochs.get(handle.scope.hermes_home_key, store._local_authority_epoch) if handle is not None
              else store._local_authority_epoch)
+    assert handle is not None  # the guard above allows None, yet this line already raised AttributeError on it
     handle.bindings.reset_target(epoch=epoch, parent_session_id=old_entry.session_id, entry=entry.to_dict())
     store._entries[old_entry.session_key] = entry
     return entry

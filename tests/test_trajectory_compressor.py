@@ -1,5 +1,6 @@
 """Tests for trajectory_compressor.py — config, metrics, and compression logic."""
 
+import asyncio
 import importlib
 import os
 import sys
@@ -30,6 +31,18 @@ def test_import_loads_env_from_hermes_home(tmp_path, monkeypatch):
     importlib.import_module("trajectory_compressor")
 
     assert os.getenv("OPENROUTER_API_KEY") == "from-hermes-home"
+
+
+@pytest.mark.parametrize("twin", ["sync", "async"])
+def test_no_retries_allowed_still_yields_the_fallback_summary(twin):
+    compressor = TrajectoryCompressor.__new__(TrajectoryCompressor)
+    compressor.config = CompressionConfig(max_retries=0)
+    metrics = TrajectoryMetrics()
+    if twin == "sync":
+        summary = compressor._generate_summary("tool output", metrics)
+    else:
+        summary = asyncio.run(compressor._generate_summary_async("tool output", metrics))
+    assert isinstance(summary, str) and summary.startswith("[CONTEXT SUMMARY]:")
 
 
 def test_generate_summary_kimi_omits_temperature():

@@ -7,7 +7,10 @@ import re
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Any, Literal, Optional, cast
+
+if TYPE_CHECKING:
+    from persistence.sqlite._holder import StoreHolder
 
 logger = logging.getLogger(__name__)
 
@@ -333,8 +336,9 @@ def resolve_store_db_path(store):
             holder = holder_attr()
         except Exception:
             holder = None
-        if holder is not None and isinstance(getattr(holder, "db_path", None), Path):
-            return holder.db_path
+        holder_path = getattr(holder, "db_path", None)
+        if holder is not None and isinstance(holder_path, Path):
+            return holder_path
     scope = getattr(store, "scope", None)
     if scope is not None:
         from persistence_assembly import store_location
@@ -367,15 +371,15 @@ def get_store_model_config_value(store, session_id, key, default=None):
     return default
 
 
-def resolve_sqlite_holder(store):
+def resolve_sqlite_holder(store) -> "StoreHolder | None":
     """Extract the SQLite StoreHolder from a Persistence handle, SQLiteStore, StoreHolder, or SessionDB."""
     if store is None:
         return None
     if hasattr(store, "_execute_write") and hasattr(store, "db_path"):
-        return store
+        return cast("StoreHolder", store)
     holder_attr = getattr(store, "holder", None)
     if callable(holder_attr):
-        return holder_attr()
+        return cast("StoreHolder | None", holder_attr())
     bound = getattr(store, "_bound_store", None)
     if callable(bound):
         return resolve_sqlite_holder(bound())
@@ -513,7 +517,7 @@ def _project_api_turn_envelope(keybox, envelope):
     return projected
 
 
-def project_admission_payload(keybox, payload):
+def project_admission_payload(keybox, payload: dict[str, Any]) -> dict[str, Any]:
     """Project user-authored text in a ``session_admissions`` payload without mutating
     routing, identity, authorization, provenance, media, or protocol envelope fields."""
     if keybox is None:
@@ -642,7 +646,7 @@ def _project_calls(keybox, calls):
     return projected
 
 
-def project_transcript_row(keybox, message, tool_calls):
+def project_transcript_row(keybox, message: dict[str, Any], tool_calls: Any) -> tuple[dict[str, Any], Any]:
     """Project stored text without changing the occurrence or tool pairing IDs."""
     if keybox is None:
         return message, tool_calls
@@ -670,6 +674,7 @@ def write_user_message_content(db, session_id, row_id, content, display_metadata
     )
 
     holder = resolve_sqlite_holder(db)
+    assert holder is not None  # unresolvable db: the old code raised AttributeError at holder._execute_write below
 
     def _do(conn):
         box = transcript_write_keybox(holder.db_path, conn, session_id)
@@ -694,6 +699,7 @@ def append_protected_pending_messages(db, session_id, receipt, messages):
     )
 
     holder = resolve_sqlite_holder(db)
+    assert holder is not None  # unresolvable db: the old code raised AttributeError on holder._TRANSCRIPT_WRITE_PATIENCE_S
 
     def write(conn):
         if conn.execute("SELECT 1 FROM state_meta WHERE key=?", (receipt,)).fetchone():

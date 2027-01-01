@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+from typing import Any
 
 _SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -169,7 +170,8 @@ def main() -> int:
     try:
         try:
             python, env = prepare(request)
-            request["receipt"] = update_receipt._current.get().data
+            current_receipt: Any = update_receipt._current.get()  # None here is caught by the handler below
+            request["receipt"] = current_receipt.data
             context.write_text(json.dumps(request), encoding="utf-8")
         except Exception as exc:  # health: allow BLE001 -- pre-commit boundary: any preparation failure is the takeover's recorded failure
             print(f"Update preparation failed: {exc}", file=sys.stderr, flush=True)

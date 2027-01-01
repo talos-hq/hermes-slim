@@ -16,6 +16,7 @@ import json
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any
 
 from tools.code_execution_env import is_secret_env_name
 
@@ -163,7 +164,7 @@ def toolchain_environ(base=None) -> dict[str, str]:
             env.pop(name, None)
     if not bound[1]:
         return env
-    rules = bound[2] or {'names': TOOL_ENV, 'prefixes': TOOL_ENV_PREFIXES, 'secret': None}
+    rules: dict[str, Any] = bound[2] or {'names': TOOL_ENV, 'prefixes': TOOL_ENV_PREFIXES, 'secret': None}
     names = {name for name in rules['names'] if _travels(name, rules['secret'])}
     prefixes = tuple(rules['prefixes'])
     kept = {k: v for k, v in env.items() if k == 'PATH' or not (k in names or k.startswith(prefixes))}

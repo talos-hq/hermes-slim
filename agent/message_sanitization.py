@@ -312,6 +312,7 @@ def close_interrupted_tool_sequence(messages: list, final_response: Any = None, 
     from agent.message_metadata import append_message
 
     stripped = text.strip()
+    row: dict[str, Any]
     if not stripped or stripped == _INTERRUPTED_PLACEHOLDER:
         row = hidden_interrupt_placeholder_row()
     else:

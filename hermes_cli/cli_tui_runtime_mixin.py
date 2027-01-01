@@ -20,6 +20,23 @@ from contextlib import suppress
 from hermes_constants import get_hermes_home
 from prompt_toolkit.application import Application
 from rich.markup import escape as _escape
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from cli import HermesCLI
+    from hermes_cli.cli_agent_setup_mixin import CLIAgentSetupMixin
+    from hermes_cli.cli_chat_turn_mixin import CLIChatTurnMixin
+    from hermes_cli.cli_info_mixin import CLIInfoMixin
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_loops_mixin import CLILoopsMixin
+    from hermes_cli.cli_process_notifications import CLIProcessNotificationsMixin
+    from hermes_cli.cli_session_mixin import CLISessionMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from hermes_cli.cli_stream_mixin import CLIStreamMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
+    from hermes_cli.cli_voice_mixin import CLIVoiceMixin
+    from hermes_cli.gateway_session_store import GatewaySessionStore
+    from typing import Any, Optional
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("cli")
@@ -27,6 +44,71 @@ logger = logging.getLogger("cli")
 
 class CLITuiRuntimeMixin:
     """Classic-TUI run loop phases: input processing, after-turn bookkeeping, startup banner/prewarm/maintenance, prompt_toolkit application build, signal handlers and shutdown."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _check_config_mcp_changes = CLIInfoMixin._check_config_mcp_changes
+        _app = HermesCLI._app
+        _check_termios_drift = CLITerminalMixin._check_termios_drift
+        _clear_program_resume = CLIChatTurnMixin._clear_program_resume
+        _clear_program_status = CLIChatTurnMixin._clear_program_status
+        _console_print = CLIStreamMixin._console_print
+        _consume_pending_resume_selection = CLISessionMixin._consume_pending_resume_selection
+        _discard_session_if_empty = CLISessionMixin._discard_session_if_empty
+        _display_resumed_history = CLIAgentSetupMixin._display_resumed_history
+        _drain_interrupt_queue_to_pending_input = HermesCLI._drain_interrupt_queue_to_pending_input
+        _drain_process_notifications = CLIProcessNotificationsMixin._drain_process_notifications
+        _ensure_gateway_session = CLIInitMixin._ensure_gateway_session
+        _expand_paste_references = CLIStreamMixin._expand_paste_references
+        _mark_terminal_io_broken = CLITerminalMixin._mark_terminal_io_broken
+        _maybe_complete_loop_tick_after_turn = CLILoopsMixin._maybe_complete_loop_tick_after_turn
+        _maybe_continue_goal_after_turn = CLILoopsMixin._maybe_continue_goal_after_turn
+        _maybe_fire_loop_tick = CLILoopsMixin._maybe_fire_loop_tick
+        _maybe_offer_first_run_setup = CLIAgentSetupMixin._maybe_offer_first_run_setup
+        _maybe_resume_parked_goal = CLILoopsMixin._maybe_resume_parked_goal
+        _pending_resume_sessions: list[dict[str, Any]] | None
+        _pending_tool_info: dict
+        _persist_active_session_before_close = CLISessionMixin._persist_active_session_before_close
+        _pet_react_turn_end = CLIStatusBarMixin._pet_react_turn_end
+        _pet_stop_anim = CLIStatusBarMixin._pet_stop_anim
+        _preload_resumed_session = CLIAgentSetupMixin._preload_resumed_session
+        _preload_skills_requested: list
+        _print_exit_summary = CLISessionMixin._print_exit_summary
+        _print_random_tip = CLIInfoMixin._print_random_tip
+        _print_user_message_preview = CLIStreamMixin._print_user_message_preview
+        _program_resume = CLIChatTurnMixin._program_resume
+        _recover_terminal_after_interrupt = CLITerminalMixin._recover_terminal_after_interrupt
+        _recover_terminal_input_modes = CLITerminalMixin._recover_terminal_input_modes
+        _release_active_session = HermesCLI._release_active_session
+        _show_security_advisories = HermesCLI._show_security_advisories
+        _sync_program_resume = CLIChatTurnMixin._sync_program_resume
+        _sync_program_status = CLIChatTurnMixin._sync_program_status
+        _tui_unwrap_input = CLIProcessNotificationsMixin._tui_unwrap_input
+        _turn_summary_begin = CLIStatusBarMixin._turn_summary_begin
+        _turn_summary_emit = CLIStatusBarMixin._turn_summary_emit
+        _typed_voice_stop = CLIVoiceMixin._typed_voice_stop
+        _voice_start_recording = CLIVoiceMixin._voice_start_recording
+        agent: Optional[Any]
+        # Instance attributes set in CLIInitMixin / HermesCLI (no class-level value to alias): declared by type.
+        _delete_session_on_exit: bool
+        _inline_images_mode: str
+        _last_turn_interrupted: bool
+        _pending_input: queue.Queue
+        _resumed: bool
+        _session_db: GatewaySessionStore | None
+        _vim_mode: bool
+        _voice_barge_capture: threading.Event
+        _voice_continuous: bool
+        _voice_mode: bool
+        _voice_recording: bool
+        _voice_tts: bool
+        _voice_tts_done: threading.Event
+        config: dict[str, Any]
+        session_id: str
+        chat = CLIChatTurnMixin.chat
+        handle_bang_shell = CLIInfoMixin.handle_bang_shell
+        preloaded_skills: list
+        process_command = HermesCLI.process_command
+        show_banner = CLIInfoMixin.show_banner
 
     def _tui_process_loop(self):
         """REPL worker thread: drain ``_pending_input``, run idle housekeeping, dispatch each input."""

@@ -748,12 +748,16 @@ def _route_exec_current(env: dict, session: str, task_id: Optional[str], local: 
                         local_sidecar: bool, route_key: str) -> tuple[dict, Optional[str], bool, int]:
     """``_route_exec`` on a copy of ``env`` -> ``(routed env, error, sidecar, generation)``, re-routed (at
     most 3 tries) when /browser connect published meanwhile; ``_reload_if_republished`` covers dispatch."""
-    for _attempt in range(3):
+    # The first attempt runs unconditionally, so the names below are always bound (same 3-try cap).
+    routed = dict(env)
+    generation = _live_generation()
+    route_err, sidecar = _route_exec(routed, session, task_id, local, local_sidecar, route_key)
+    for _attempt in range(2):
+        if route_err or _live_generation() == generation:
+            break
         routed = dict(env)
         generation = _live_generation()
         route_err, sidecar = _route_exec(routed, session, task_id, local, local_sidecar, route_key)
-        if route_err or _live_generation() == generation:
-            break
     return routed, route_err, sidecar, generation
 
 

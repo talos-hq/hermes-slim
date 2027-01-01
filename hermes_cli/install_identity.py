@@ -23,9 +23,8 @@ _INSTALL_ID_LOCK, _INSTALL_ID_PUBLICATION_LOCK = threading.Lock(), threading.Loc
 def _install_id_file_lock(root: Path):
     """Serialize identity publication across processes on POSIX and Windows."""
     fd = os.open(root / ".install_id.lock", os.O_RDWR | os.O_CREAT, 0o600)
-    windows = os.name == "nt"
     try:
-        if windows:
+        if os.name == "nt":
             import msvcrt
             if os.fstat(fd).st_size == 0:
                 os.write(fd, b"\0")
@@ -38,10 +37,14 @@ def _install_id_file_lock(root: Path):
         yield
     finally:
         try:
-            if windows:
+            if os.name == "nt":
+                import msvcrt
+
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
             else:
+                import fcntl
+
                 fcntl.flock(fd, fcntl.LOCK_UN)
         finally:
             os.close(fd)

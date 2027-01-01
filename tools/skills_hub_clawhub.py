@@ -506,6 +506,7 @@ class ClawHubSource(GuardedFetchMixin, SkillSource):
         max_retries = 3
         for attempt in range(max_retries):
             retry_after_delay: Optional[int] = None
+            archive = io.BytesIO()
             try:
                 with _guarded_http_stream(
                     f"{self.BASE_URL}/download",
@@ -540,7 +541,6 @@ class ClawHubSource(GuardedFetchMixin, SkillSource):
                                 )
                                 return files
 
-                        archive = io.BytesIO()
                         total = 0
                         for chunk in resp.iter_bytes(chunk_size=self.ZIP_DOWNLOAD_CHUNK_BYTES):
                             if not chunk:

@@ -24,6 +24,7 @@ from. LOCAL rows (cron, CLI, TUI) restore from their private receipt and API row
 ...) is mounted live too, as the lane's next message would reopen it.
 """
 from datetime import datetime
+from typing import Any
 
 from gateway.config import Platform
 from gateway.session_persistence import authority_persistence, owner_rule
@@ -94,7 +95,7 @@ def _mount_plan(authority, sid):
     None. Reads only: ``restore_routed_session`` mounts it, the stored picker lists it."""
     row = authority_persistence(authority).sessions.get(sid)
     route = row.session_key if row is not None else None
-    platform = _messaging_platform(row.source) if route else None
+    platform = _messaging_platform(row.source) if row is not None and route else None
     if platform is None or authority.logical_owner(sid) != sid:
         return None  # a compression continuation: its lineage root is the mount (session.resume maps it)
     store = authority.runner.session_store
@@ -121,7 +122,8 @@ def restore_routed_session(authority, sid):
     # never the default bot by heuristic (gateway/AGENTS.md § Identity survives the process).
     source = authority.runner._restored_source(entry)
     if sid not in authority.sessions:
-        live = authority.sessions[sid] = LiveSession(source, route)
+        route_key: Any = route
+        live = authority.sessions[sid] = LiveSession(source, route_key)
         if routed is None and _names_another_conversation(authority, sid, route):
             from gateway.session_detached import detach
             detach(authority, live, sid)  # the lane moved past it: its turns stay off the chat

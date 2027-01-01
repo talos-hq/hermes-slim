@@ -7,6 +7,7 @@ profile's cron store has one writer: the gateway that owns it.
 from __future__ import annotations
 
 import shlex
+from typing import Any
 
 from hermes_cli.cli_commands_session_tools import _lines, _t
 
@@ -92,7 +93,8 @@ def _normalize_skills(values) -> list:
 
 def _parse_cron_flags(tokens):
     """Parse /cron flags into an opts dict (None for a bad --repeat)."""
-    opts = {
+    # Mixed-value flag bag: str/None/list/bool/int, indexed by flag name.
+    opts: dict[str, Any] = {
         "name": None, "deliver": None, "repeat": None, "prompt": None, "schedule": None,
         "skills": [], "add_skills": [], "remove_skills": [],
         "clear_skills": False, "all": False, "positionals": []}

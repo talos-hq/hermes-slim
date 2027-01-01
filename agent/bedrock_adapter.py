@@ -700,7 +700,7 @@ def strip_cache_points(kwargs: dict[str, Any], placement: str) -> dict[str, Any]
         if all(content is None for content in cleaned_contents):
             return kwargs
         return {**kwargs, "messages": [
-            msg if content is None else {**msg, "content": content} for msg, content in zip(messages, cleaned_contents)
+            msg if content is None else {**msg, "content": content} for msg, content in zip(messages or [], cleaned_contents)
         ]}
     if placement == "system":
         cleaned = _without_cache_points(kwargs.get("system"))
@@ -708,7 +708,7 @@ def strip_cache_points(kwargs: dict[str, Any], placement: str) -> dict[str, Any]
     if placement == "tools":
         tool_config = kwargs.get("toolConfig")
         cleaned = _without_cache_points((tool_config or {}).get("tools"))
-        return kwargs if cleaned is None else {**kwargs, "toolConfig": {**tool_config, "tools": cleaned}}
+        return kwargs if cleaned is None else {**kwargs, "toolConfig": {**(tool_config or {}), "tools": cleaned}}
     return kwargs
 
 

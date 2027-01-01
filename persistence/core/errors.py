@@ -10,7 +10,7 @@ No backend-specific exception (sqlite3.Error, driver timeouts) ever crosses the 
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from .identity import SessionId
 
@@ -316,6 +316,12 @@ class AuthorityRefusal(PersistenceError, ValueError):
 
     The codes store code raises: ``admission_conflict``, ``admission_started``, ``invalid_params``, ``not_found``, ``ownership_conflict``, ``permission_denied``, ``queue_full``, ``revision_conflict``, ``runtime_coordination_required``, ``session_busy``, ``session_idle``, ``session_pinned``, ``stale_epoch``, ``stale_generation``, ``storage_unavailable``, ``unknown_execution``, and the worker codes ``producer_not_started``, ``worker_not_live``, ``unsupported_producer``. Application code raises its own codes with the same class, and veto callables refuse by raising it.
     """
+
+    if TYPE_CHECKING:  # attached by the raisers that set them; never assigned in __init__
+        admitted: bool
+        wire_message: str | None
+        revision: int
+        execution_generation: int
 
     def __init__(self, reason: str, *, field: str | None = None, detail: str | None = None) -> None:
         self.reason = reason

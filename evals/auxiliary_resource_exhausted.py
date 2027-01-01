@@ -27,7 +27,7 @@ def main():
     messages = [{"role": "user", "content": "Summarize: keep the deployment decision."}]
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def do_POST(self):

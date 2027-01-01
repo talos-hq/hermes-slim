@@ -84,7 +84,7 @@ def resolve_upload_home(profile: str | None) -> Path:
     """
     from hermes_constants import assert_named_profile_home_live, get_hermes_home
 
-    if _is_current_profile(profile):
+    if profile is None or _is_current_profile(profile):
         home = get_hermes_home()
     else:
         home = _resolve_profile_dir(profile.strip())

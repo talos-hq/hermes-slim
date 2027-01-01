@@ -376,6 +376,7 @@ def record(platform: str, arch: str, root: Path, tag: str, commit: str, out: Pat
             stamp = json.loads(archive.read(stamp_name))
             stamp_matches(stamp, tag, commit, channel_request=channel_request,
                           legacy_commit_build=legacy_commit_build)
+            assert identity is not None  # the next line already fails on a missing Identity
             if identity.attrib["ProcessorArchitecture"].lower() != arch:
                 raise ValueError("MSIX architecture differs from release target")
             row.update(identity=identity.attrib["Name"], publisher=identity.attrib["Publisher"],

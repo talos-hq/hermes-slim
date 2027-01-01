@@ -27,10 +27,10 @@ def _advertised_tiers(entry: dict[str, Any]) -> frozenset[str] | None:
         if any(not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in tiers):
             return None
         if tiers:
-            return frozenset(item["id"] for item in tiers)
+            return frozenset(str(item["id"]) for item in tiers)  # every id is a str, checked above
     speeds = entry.get("additional_speed_tiers")
     if isinstance(speeds, list) and all(isinstance(item, str) for item in speeds):
-        return frozenset({"fast": "priority"}.get(item, item) for item in speeds)
+        return frozenset(str({"fast": "priority"}.get(item, item)) for item in speeds)  # every item is a str, checked above
     return frozenset() if tiers == [] else None
 
 

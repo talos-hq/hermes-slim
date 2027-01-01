@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import asdict
+from typing import Any
 
 from tools.registry import tool_error
 from tools.connectors.gateway.config import MAX_CALLS_PER_DISPATCH
@@ -58,7 +59,7 @@ def dispatch_connector_batch(calls, ids, *, user_task, enabled_tools,
             value = json.loads(payload) if isinstance(payload, str) else payload
         except ValueError:
             value = payload
-        entry = {"index": plan.position, "name": plan.name}
+        entry: dict[str, Any] = {"index": plan.position, "name": plan.name}
         if isinstance(value, dict) and "error" in value:
             error = value["error"]
             entry["error"] = error if isinstance(error, dict) else {"code": "TOOL_ERROR", "message": str(error)}

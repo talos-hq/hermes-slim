@@ -62,7 +62,7 @@ from pathlib import Path, PurePosixPath
 from hermes_constants import get_hermes_home
 from hermes_cli._subprocess_compat import selected_git_env, windows_hide_flags
 from hermes_platform.resolver.git import resolve_usable_git
-from typing import Optional
+from typing import Any, Optional
 
 from utils import env_int
 
@@ -469,7 +469,7 @@ def _run_git(
 
     try:
         # NUL-delimited git output contains literal filenames, not text lines.
-        text_options = {} if "-z" in args else {"text": True, "encoding": "utf-8", "errors": "replace"}
+        text_options: dict[str, Any] = {} if "-z" in args else {"text": True, "encoding": "utf-8", "errors": "replace"}
         result = subprocess.run(
             cmd,
             capture_output=True,
@@ -1338,6 +1338,7 @@ class CheckpointManager:
                             ["read-tree", commit_hash], store, abs_dir,
                             index_file=inspect_index,
                         )
+                        selected = ""  # bound by the ls-files call below; the `if not ok` return guards its use
                         if ok:
                             ok, selected, err = _run_git(
                                 ["ls-files", "--stage", "--error-unmatch", "-z", "--", file_path],
@@ -1488,7 +1489,7 @@ class CheckpointManager:
         )
         reason = reason_out if ok2 else "unknown"
 
-        result = {
+        result: dict[str, Any] = {
             "success": True,
             "restored_to": commit_hash[:8],
             "reason": reason,

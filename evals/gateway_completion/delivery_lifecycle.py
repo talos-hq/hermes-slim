@@ -166,6 +166,7 @@ async def main():
     turns.clear()
     sends.clear()
     h, row = await dispatch_case(key)
+    assert row is not None  # the row is read on the next statement
     print(
         "ASYNC_DISCORD_IDLE",
         json.dumps({
@@ -179,6 +180,7 @@ async def main():
     turns.clear()
     sends.clear()
     h, row = await dispatch_case("raw_session_without_api_adapter")
+    assert row is not None  # the row is read on the next statement
     print(
         "ASYNC_RAW_NO_TRANSPORT",
         json.dumps({

@@ -172,6 +172,7 @@ def _send(fork: Any, capture: SideQuestionCapture, prompt: str, audit: _Audit) -
     api_start_time = time.time()
     # One hook bracket around the whole attempt: a reply that fails after the provider returned
     # (accounting, normalization) still closes the observer's pre_auxiliary_call with its error.
+    assistant_message, normalized = None, None  # both are set below whenever response is not None
     try:
         verdict = perform_api_call(
             fork, api_kwargs=built.api_kwargs, _original_api_kwargs=built._original_api_kwargs,

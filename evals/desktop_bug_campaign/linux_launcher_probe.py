@@ -7,10 +7,11 @@ import shlex
 import subprocess
 import sys
 import tempfile
+from typing import Any
 import venv
 
 
-def run(argv, env, cwd):
+def run(argv, env, cwd) -> dict[str, Any]:
     result = subprocess.run(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                             capture_output=True, text=True, timeout=60, check=False)
     return {"argv": argv, "returncode": result.returncode,

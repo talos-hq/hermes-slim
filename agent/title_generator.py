@@ -496,7 +496,7 @@ def _decode_spelled(glyphs: str) -> str:
     options = [_BYTE_SPELLINGS.get(glyph) for glyph in glyphs]
     if not all(options):
         return ""
-    for combo in itertools.product(*options):
+    for combo in itertools.product(*[spelling for spelling in options if spelling is not None]):
         with suppress(UnicodeDecodeError):
             decoded = bytes(combo).decode("utf-8")
             if len(decoded) == 1:
@@ -729,11 +729,13 @@ def _persist_session_title(session_db, session_id, title, *, source, dedupe=True
     ``ValueError`` means the name is taken by an unrelated session (the unique-title index); rather than
     leave the session untitled (#50537), append a ``#N`` suffix via ``get_next_title_in_lineage``.
     """
+    auto_fn: Callable[..., Any] | None
     if persistence is not None:
         from persistence.conversation.sessions import TitleSource
 
-        def auto_fn(sid, candidate, *, source):
+        def _store_auto_title(sid, candidate, *, source):
             return persistence.sessions.set_auto_title(sid, candidate, source=TitleSource(source))
+        auto_fn = _store_auto_title
     else:
         auto_fn = getattr(session_db, "set_auto_title", None)
 
@@ -991,6 +993,7 @@ def maybe_auto_title(
     if isinstance(title_preview, str) and title_preview.strip():
         upgrade_kwargs["title_preview"] = title_preview
     target, args = auto_title_session, (session_db, session_id, user_message)
+    hold: Any = None  # bound below under the same ``persistence is not None`` test that reads it
     if persistence is not None:
         # The caller may close its handle while the model is still answering: the thread writes through its own
         # reference, which keeps the profile's store open until the title is written (released when the thread ends,

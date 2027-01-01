@@ -41,8 +41,10 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Optional
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from gateway._mixin_hosts import GatewayAdapterLifecycleMixinHost  # noqa: TC004 -- the base is `object` at runtime
     from gateway.run import GatewayRunner
-    from gateway.run_turn_runner import TurnRunner
+    from gateway.config import GatewayConfig
+    from gateway.pairing import PairingStore
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -65,7 +67,7 @@ class _UnresolvedProfileHome:
 UNRESOLVED_PROFILE_HOME = _UnresolvedProfileHome()
 
 
-class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
+class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin, GatewayAdapterLifecycleMixinHost if TYPE_CHECKING else object):
     """Adapter lifecycle: connect/teardown, fatal recovery, reconnect watcher, multiplex profiles."""
 
     @staticmethod
@@ -1247,7 +1249,7 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         refused). NOT disconnected: it never connected, and for a same-credential Photon adapter
         disconnect() would shut down the primary profile's live sidecar."""
         owner = claimed.get(claim) if claim is not None else None
-        if owner is None:
+        if claim is None or owner is None:
             return False
         pv = platform.value
         env_derived = any(
@@ -1554,7 +1556,7 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         owner_home = self._routed_profile_home(profile_name)
         return bool(self._multiplex_on() and platform.value not in SHARED_LISTENER_MIRROR_PLATFORMS
                     and _platform_binds_port(platform.value, getattr(getattr(adapter, "config", None), "extra", None),
-                                             home=None if owner_home is UNRESOLVED_PROFILE_HOME else owner_home))
+                                             home=owner_home if isinstance(owner_home, Path) else None))
 
     def _refuse_listenerless_secondary(self, profile_name: str, platform: Platform) -> None:
         """A secondary port-binder with no default api_server/webhook to hang ``/p/<profile>/`` off
@@ -1860,8 +1862,11 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         bind = getattr(adapter, "_sidecar_bind", None)
         if getattr(platform, "value", None) != "photon" or not isinstance(bind, str) or not bind.strip():
             return None
+        sidecar_port = getattr(adapter, "_sidecar_port", None)
+        if sidecar_port is None:
+            return None
         try:
-            port = int(getattr(adapter, "_sidecar_port", None))
+            port = int(sidecar_port)
         except (TypeError, ValueError, OverflowError):
             return None
         return ("listener", "photon", bind.strip().lower(), port)
@@ -1893,7 +1898,8 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         adapters can resolve inbound profile routes before handlers or connect())."""
         adapter = self._instantiate_adapter(platform, config)
         if adapter is not None:
-            adapter.gateway_runner = self
+            adapter_attrs: Any = adapter  # the mixin's self is the running GatewayRunner
+            adapter_attrs.gateway_runner = self
         return adapter
 
     async def _create_adapter_off_loop_deps(self, platform: Platform, config: Any) -> Optional[BasePlatformAdapter]:

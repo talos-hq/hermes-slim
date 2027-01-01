@@ -14,10 +14,14 @@ import contextlib
 import logging
 import threading
 import uuid
+from typing import Any, TYPE_CHECKING
 
 from gateway.session_busy_controls import authorize
 from gateway.session_contract import SUBSCRIPTION_REQUIRED
 from persistence.core.errors import AuthorityRefusal
+
+if TYPE_CHECKING:
+    from run_agent import AIAgent
 
 logger = logging.getLogger(__name__)
 
@@ -98,7 +102,7 @@ def _side_agent(authority, policy, live, task_id, **overrides):
     from gateway.session_worker_construct import session_routing
     pr = session_routing(authority, policy)
     refresh_fallback = getattr(runner, '_refresh_fallback_model', None)
-    kwargs = dict(
+    kwargs: dict[str, Any] = dict(
         model=model, **{key: runtime.get(key) for key in _RUNTIME_KEYS if key in runtime},
         **_checkpoint_agent_kwargs(config),
         max_iterations=policy.max_turns, quiet_mode=True, verbose_logging=False,
@@ -179,7 +183,7 @@ async def background(connection, ref, params):
     """``/bg <prompt>``: a fresh agent on the session's route runs the prompt to completion."""
     live, policy, text, task_id = _admit(connection, ref, params, 'bg')
     authority = connection.authority
-    holder = [None]
+    holder: list[AIAgent | None] = [None]
 
     def body():
         from tui_gateway.methods_prompt import _final_response_text
@@ -266,7 +270,7 @@ async def preview_restart(connection, ref, params):
     cwd, context = (str(params.get(key) or '').strip() for key in ('cwd', 'context'))
     from gateway.session_local_recovery import transcript_target
     target = transcript_target(authority, ref)
-    holder = [None]
+    holder: list[AIAgent | None] = [None]
 
     def progress(text):
         if (text := str(text or '').strip()) and (stream := authority.sessions.get(ref.session_id)) is not None:

@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from typing import Any
 
 
 def main():
@@ -29,7 +30,7 @@ def main():
     from hermes_cli.kanban_db_dispatch import dispatch_once
     from tools.kanban_tools import _handle_create
     from hermes_cli.kanban_decompose import _apply_fanout, _Routing
-    graph = importlib.import_module("hermes_cli.kanban_db_graph") if (args.repo / "hermes_cli/kanban_db_graph.py").exists() else kb
+    graph: Any = importlib.import_module("hermes_cli.kanban_db_graph") if (args.repo / "hermes_cli/kanban_db_graph.py").exists() else kb
     decompose = graph.decompose_triage_task
     specs = [{"title": "work", "assignee": "default"}]
     with kbc.connect_closing() as conn:
@@ -39,10 +40,16 @@ def main():
         child = kb.create_task(conn, title="manual child", parents=[parent])
         tool = json.loads(_handle_create({"title": "tool child", "assignee": "default", "parents": [parent]}))
         assert tool["ok"]
-        out = {"db_tenant": kb.get_task(conn, child).tenant,
-               "tool_tenant": kb.get_task(conn, tool["task_id"]).tenant}
+        child_task = kb.get_task(conn, child)
+        assert child_task is not None  # the row was just created above
+        tool_task = kb.get_task(conn, tool["task_id"])
+        assert tool_task is not None  # the row was just created by the tool
+        out: dict[str, Any] = {"db_tenant": child_task.tenant,
+               "tool_tenant": tool_task.tenant}
         first = decompose(conn, root, root_assignee="default", children=specs)
-        assert first and kb.get_task(conn, first[0]).tenant == "business-a"
+        assert first
+        first_task = kb.get_task(conn, first[0])
+        assert first_task is not None and first_task.tenant == "business-a"
         assert conn.execute("SELECT 1 FROM task_links WHERE parent_id=? AND child_id=?", (parent, root)).fetchone()
         assert conn.execute("SELECT 1 FROM task_links WHERE parent_id=? AND child_id=?", (root, downstream)).fetchone()
         out["legitimate_prelinked_first_fanout"] = True

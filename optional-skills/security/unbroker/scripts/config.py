@@ -13,6 +13,7 @@ setting when a flag opts in.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from pathlib import Path
 from shutil import which
 
@@ -50,11 +51,11 @@ VALID = {
 
 
 # Values written by older installs, renamed when Hermes dropped agent-browser.
-LEGACY_VALUES = {"browser_backend": {"agent-browser": "local"}}
+LEGACY_VALUES: dict[str, dict[object, str]] = {"browser_backend": {"agent-browser": "local"}}
 
 
 def load_config() -> dict:
-    cfg = dict(DEFAULT_CONFIG)
+    cfg: dict[str, object] = dict(DEFAULT_CONFIG)
     cfg.update(storage.read_json(paths.config_path(), {}) or {})
     for key, renames in LEGACY_VALUES.items():
         cfg[key] = renames.get(cfg.get(key), cfg.get(key))
@@ -74,7 +75,7 @@ def dotenv_env() -> dict:
     """Shell env overlaid on `$HERMES_HOME/.env`, so capability detection sees the creds Hermes
     loads for its own tools (BROWSERBASE_API_KEY, EMAIL_*, AGENTMAIL_API_KEY, ...) even though the
     terminal-tool shell doesn't export them. Shell env wins; the .env only fills gaps."""
-    merged: dict = {}
+    merged: dict[str, str] = {}
     p = paths.hermes_home() / ".env"
     if p.exists():
         try:
@@ -90,7 +91,7 @@ def dotenv_env() -> dict:
     return merged
 
 
-def detect_capabilities(env: dict | None = None) -> dict:
+def detect_capabilities(env: Mapping[str, str] | None = None) -> dict:
     """Report which opt-in upgrades are available without extra setup."""
     env = os.environ if env is None else env
     home = paths.hermes_home()
@@ -111,7 +112,7 @@ def detect_capabilities(env: dict | None = None) -> dict:
     }
 
 
-def auto_configure(env: dict | None = None) -> dict:
+def auto_configure(env: Mapping[str, str] | None = None) -> dict:
     """Pick the most autonomous configuration this environment supports (no questions).
 
     - email: programmatic when SMTP creds exist (CLI sends + IMAP-verifies itself);
@@ -135,7 +136,7 @@ def auto_configure(env: dict | None = None) -> dict:
     return cfg
 
 
-def browser_clears_captcha(cfg: dict, env: dict | None = None) -> bool:
+def browser_clears_captcha(cfg: dict, env: Mapping[str, str] | None = None) -> bool:
     """True if the chosen browser backend can clear soft CAPTCHAs (shifts T2 -> T1).
 
     Browserbase is the recommended default: a real residential-IP cloud browser passes

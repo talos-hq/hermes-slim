@@ -1239,7 +1239,7 @@ def max_retries_exhausted_result(
             ))
         else:
             agent._emit_diagnostic_status(TerminalFailureText(f"❌ Billing or credits exhausted — {_final_summary}"))
-        _billing_kw = dict(
+        _billing_kw: dict[str, Any] = dict(
             capability="model access", provider=provider, base_url=str(base_url), model=model,
             unverified=classified.billing_unverified,
         )

@@ -581,7 +581,7 @@ def _build_no_backend_setup_message() -> str:
 
 def _get_plugin_provider(name: str, *, force: bool = False):
     """Discover plugins (local import: importing this module must not trigger discovery) and return the named provider."""
-    from agent.image_gen_registry import get_provider  # ty: ignore[missing-module-member]  # dynamically exported by ProviderRegistry.export(globals())
+    from agent.image_gen_registry import get_provider
     from hermes_cli.plugins import _ensure_plugins_discovered
     if force:
         _ensure_plugins_discovered(force=True)
@@ -753,8 +753,8 @@ def _managed_model_plugin() -> Optional[tuple]:
     from tools.image_generation_managed import KREA, PORTAL, managed_route
 
     model_id = _read_configured_image_model()
-    return {KREA: ("krea", model_id), PORTAL: ("nous", model_id)}.get(
-        managed_route(_read_configured_image_provider(), model_id))
+    routes: dict[str | None, tuple[str, Any]] = {KREA: ("krea", model_id), PORTAL: ("nous", model_id)}
+    return routes.get(managed_route(_read_configured_image_provider(), model_id))
 
 
 def _maybe_route_managed_model(
@@ -841,7 +841,7 @@ def _handle_image_generate(args, **kw):
         return confine_error
     # Order matters: explicit plugin provider, then the model-driven managed gateways (Krea /
     # Portal — only under the "nous"/unset selection, so BYO/direct FAL stays untouched), then FAL.
-    sources = dict(image_url=image_url, reference_image_urls=reference_image_urls,
+    sources: dict[str, Any] = dict(image_url=image_url, reference_image_urls=reference_image_urls,
                    upscale=upscale if isinstance(upscale, bool) else None)
     controls = {name: args[name] for name in _CREATIVE_CONTROL_PARAMS if name in args}
     raw = _dispatch_to_plugin_provider(prompt, aspect_ratio, controls=controls or None, **sources)

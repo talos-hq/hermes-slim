@@ -76,6 +76,7 @@ class PluginMessage:
     async def aedit(self, text: str) -> dict[str, Any]:
         """``edit`` for code already running on the gateway's event loop (async hooks/commands)."""
         if self.pending:
+            assert self._pending is not None  # ``pending`` is True only while _pending is set
             await asyncio.wrap_future(self._pending)
         return await self._edit(text)
 
@@ -84,6 +85,7 @@ class PluginMessage:
         if _on_gateway_loop():  # never block the loop the pending operation needs
             return _err("on_event_loop", "called from the gateway event loop: use await handle.aedit(...)")
         if self.pending:
+            assert self._pending is not None  # ``pending`` is True only while _pending is set
             try:
                 self._pending.result(_TIMEOUT_S)
             except concurrent.futures.TimeoutError:

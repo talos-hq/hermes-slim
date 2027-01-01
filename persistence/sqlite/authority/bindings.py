@@ -8,7 +8,7 @@ Each verb converts its typed parameters to its body's arguments, runs one body (
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Optional
+from typing import Any, Optional
 
 from persistence.authority.runtime import HistoryActor
 from persistence.authority.admissions import AdmissionGate
@@ -35,7 +35,7 @@ __all__ = ["SQLiteSessionBindingRepository"]
 
 def _new_receipt(binding: NewSessionBinding) -> dict:
     """The receipt dict the reservation stores (``lineage`` and ``legacy_session_id`` only when set)."""
-    receipt = {"profile_id": binding.profile_id, "principal_id": binding.principal_id, "request_id": binding.request_id,
+    receipt: dict[str, Any] = {"profile_id": binding.profile_id, "principal_id": binding.principal_id, "request_id": binding.request_id,
                "session_id": binding.session_id, "route": binding.route, "entry": dict(binding.entry),
                "policy": dict(binding.policy)}
     if binding.legacy_session_id is not None:

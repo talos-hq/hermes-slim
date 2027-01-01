@@ -328,7 +328,7 @@ async def auth_login(request: Request, provider: str, next: str = ""):
 # --- Public: RFC 8252 native-app authorization (system browser + loopback + PKCE)
 
 # RFC 8252 loopback IP literals -> their canonical URL authority spelling.
-_LOOPBACK_NETLOC_HOSTS = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}
+_LOOPBACK_NETLOC_HOSTS: dict[str | None, str] = {"127.0.0.1": "127.0.0.1", "::1": "[::1]"}
 
 
 def _validate_loopback_redirect_uri(raw: str) -> str:

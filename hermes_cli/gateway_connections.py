@@ -286,7 +286,7 @@ def save_connection(payload: dict) -> tuple[dict, dict]:
         existing = next((c for c in registry["connections"] if payload.get("id") and c["id"] == payload["id"]), None)
         data = dict(payload)
         data.pop("token", None)
-        incoming = payload.get("token").strip() if isinstance(payload.get("token"), str) else ""
+        incoming = tok.strip() if isinstance(tok := payload.get("token"), str) else ""
         token = _envelope(incoming) if incoming else (existing or {}).get("token")
         if token is not None:
             data["token"] = token

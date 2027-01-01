@@ -24,18 +24,24 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 import urllib.error
 from urllib.parse import urlparse
 import urllib.request
 
 # Optional: prefer `requests` if installed (better redirects, streaming, header handling)
-try:
-    import requests  # type: ignore[import-not-found]
-    import urllib3  # type: ignore[import-not-found]
+if TYPE_CHECKING:
+    from typing import TypeIs  # 3.13+; runtime Python 3.11 never evaluates this annotation
+    import requests
+    import urllib3
     HAS_REQUESTS = True
-except ImportError:  # pragma: no cover - exercised via stdlib fallback
-    HAS_REQUESTS = False
+else:
+    try:
+        import requests  # type: ignore[import-not-found]
+        import urllib3  # type: ignore[import-not-found]
+        HAS_REQUESTS = True
+    except ImportError:  # pragma: no cover - exercised via stdlib fallback
+        HAS_REQUESTS = False
 
 
 # =============================================================================
@@ -633,7 +639,7 @@ def _requests_never_sent(e: Exception) -> bool:
     if isinstance(e, requests.exceptions.ConnectTimeout):
         return True
     reason = getattr(e.args[0], "reason", None) if e.args else None
-    if isinstance(reason, urllib3.exceptions.ProxyError):
+    if reason is not None and isinstance(reason, urllib3.exceptions.ProxyError):
         reason = reason.original_error
     return isinstance(reason, urllib3.exceptions.NewConnectionError)
 
@@ -657,7 +663,7 @@ def _http_once_stdlib(
             self.original_host = original_host
             self.follow = follow
 
-        def redirect_request(self, req2, fp, code, msg, hdrs, newurl):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
             if not self.follow:
                 return None
             trace.redirected = True
@@ -665,12 +671,12 @@ def _http_once_stdlib(
             if new_host != self.original_host:
                 # Build a new request with cleaned headers
                 clean_headers = {
-                    k: v for k, v in req2.header_items()
+                    k: v for k, v in req.header_items()
                     if k.lower() not in {"x-api-key", "authorization", "cookie"}
                 }
                 new_req = urllib.request.Request(newurl, headers=clean_headers, method="GET")
                 return new_req
-            return super().redirect_request(req2, fp, code, msg, hdrs, newurl)
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
 
     original_host = (urlparse(url).hostname or "").lower()
     redirects = _RedirectHandler(original_host, follow_redirects)
@@ -752,7 +758,7 @@ def unwrap_workflow(payload: Any) -> dict:
     )
 
 
-def is_link(value: Any) -> bool:
+def is_link(value: Any) -> TypeIs[list]:
     """True if `value` is a [node_id, output_index] connection (length-2 list)."""
     return (
         isinstance(value, list)

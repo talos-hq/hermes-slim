@@ -964,6 +964,7 @@ def _migrate_add_optional_columns(conn: sqlite3.Connection) -> None:
         if name not in cols:
             added = _add_column_if_missing(conn, "tasks", name, ddl)
             if added and legacy is not None and legacy in cols:
+                assert copy_sql is not None  # every row with a legacy column carries its copy statement
                 conn.execute(copy_sql)
     for name, ddl in _LATER_TASK_COLUMNS:
         if name not in cols:

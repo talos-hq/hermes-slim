@@ -15,7 +15,14 @@ from gateway.session_lifecycle import CHAT_ADOPTED_MARKER, is_delegate_child_row
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from typing import TypeVar
+
+    from gateway.config import GatewayConfig
     from gateway.session import SessionEntry, SessionSource
+    from persistence.core.io_guard import MemoryLock
+    from persistence_assembly import Persistence
+    _T = TypeVar("_T")
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.session")
@@ -41,6 +48,20 @@ def _flush_time_covers_session(finished_at, started_at):
 
 class SessionRecoveryMixin:
     """SessionStore durable-row recovery and the SQLite side of routing transitions."""
+
+    if TYPE_CHECKING:
+        # Declarations only: the host (SessionStore) and the sibling mixins define these.
+        config: GatewayConfig
+        _lock: MemoryLock
+        _entries: dict[str, SessionEntry]
+        _rows_pending: set[str]
+
+        def _lazy(self, name: str, factory: Callable[[], _T]) -> _T: ...
+        def _persistence_for_key(self, session_key: Optional[str]) -> Optional[Persistence]: ...
+        def _ensure_loaded_locked(self) -> None: ...
+        def _save_entries(self) -> None: ...
+        def lookup_by_session_key(self, session_key: str) -> Optional[SessionEntry]: ...
+        def peek_session_id(self, session_key: str) -> Optional[str]: ...
 
     def _poisoned_route_owner(self, session_key: str, session_id: str) -> Optional[str]:
         """The chat session a delegate child took *session_key*'s route from, or None. Read-only.
@@ -369,7 +390,7 @@ class SessionRecoveryMixin:
         already ended with a recoverable accidental reason (agent_close / ws_orphan_reap) must be upgraded to the
         explicit boundary, or stale-route recovery resurrects it over the reset. ``log(exc)`` reports failures."""
         try:
-            store = self._persistence_for_key(session_key)
+            store: Any = self._persistence_for_key(session_key)  # None while the store fails to open; logged below
             store.sessions.promote_to_reset(session_id, reason)
             from gateway.session_bot import release_superseded_bot_chat
             release_superseded_bot_chat(store, self, session_key, session_id)
@@ -384,7 +405,8 @@ class SessionRecoveryMixin:
     def _reopen_session_row(self, session_key: str, session_id: str, *, log_prefix: str = "") -> None:
         """Best-effort ``sessions.reopen``; failures are debug-logged only."""
         try:
-            self._persistence_for_key(session_key).sessions.reopen(session_id)
+            store: Any = self._persistence_for_key(session_key)
+            store.sessions.reopen(session_id)
         except Exception as exc:
             if log_prefix:
                 logger.debug("%s: %s", log_prefix, exc)
@@ -397,6 +419,8 @@ class SessionRecoveryMixin:
         not read the session the user chose as a stale capture and move the chat off it. ``_delegate_from``
         is kept: compression lineage and the still-running worker's publish check both read it."""
         store = self._persistence_for_key(session_key)
+        # None (a failed store open in its backoff) already raised AttributeError on the next line.
+        assert store is not None
         record = store.sessions.get(session_id)
         if not (record and is_delegate_child_row(record.as_session_row())):
             return False
@@ -404,7 +428,7 @@ class SessionRecoveryMixin:
         return True
 
     def _record_gateway_session_peer(
-        self, session_id: str, session_key: str, source: Optional[SessionSource],
+        self, session_id: str, session_key: str | None, source: Optional[SessionSource],
         display_name: Optional[str] = None, include_compression_ancestors: bool = False,
         transport_profile: Optional[str] = None) -> None:
         """Persist the routing peer for an existing gateway session row. ``transport_profile`` is the
@@ -534,7 +558,8 @@ class SessionRecoveryMixin:
             from persistence.conversation.sessions import NewSession
             spec = dict(db_create_kwargs)
             origin_json = spec.pop("origin_json")
-            self._persistence_for_key(session_key).sessions.create(
+            store: Any = self._persistence_for_key(session_key)
+            store.sessions.create(
                 NewSession(**spec, origin=None if origin_json is None else json.loads(origin_json)))
             self._record_gateway_session_peer(
                 db_create_kwargs["session_id"], session_key, origin, display_name=display_name)

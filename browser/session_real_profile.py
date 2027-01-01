@@ -69,7 +69,7 @@ def _unsupported_reason(browser) -> Optional[str]:
     return None
 
 
-def _snapshot_error(err: str) -> str:
+def _snapshot_error(err: str | None) -> str:
     """A locked profile adds the approved-close command, which the agent must ASK the user about first."""
     from hermes_cli.browser_connect import _PROFILE_LOCKED_PREFIX
     if err and err.startswith(_PROFILE_LOCKED_PREFIX):
@@ -233,6 +233,7 @@ def real_profile_cdp() -> tuple[Optional[str], Optional[str]]:
         unsupported = _unsupported_reason(browser_name)
         if unsupported:
             return None, unsupported
+        assert browser_name is not None  # _unsupported_reason returns a reason for a missing browser
         return _launch(browser_name)
     finally:
         lock.release()

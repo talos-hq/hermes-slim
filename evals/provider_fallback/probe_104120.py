@@ -1,5 +1,6 @@
 import os, sys, tempfile, pathlib, json, threading, time, socket
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from typing import Any
 
 ROOT = sys.argv[1]
 home = tempfile.mkdtemp(prefix="hermes-104120-")
@@ -37,7 +38,7 @@ requests = []
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
+    def log_message(self, format, *a):
         pass
 
     def do_GET(self):
@@ -109,7 +110,7 @@ for label, model, chain in [
     ("skipped_first", "primary-rate", ["primary-rate", "fallback-ok"]),
     ("unconfigured_first", "primary-rate", ["unconfigured", "fallback-ok"]),
 ]:
-    agent = AIAgent(
+    agent: Any = AIAgent(
         base_url=url,
         api_key="local-not-a-secret",
         provider="openai",
@@ -137,6 +138,7 @@ for label, model, chain in [
         ],
     )
     transitions = []
+    answer = None  # every path that reaches the read below has broken out with an answer (or raised)
     for step in range(len(chain) + 1):
         agent.client.max_retries = 0
         try:

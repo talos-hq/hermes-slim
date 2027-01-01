@@ -279,7 +279,7 @@ def main():
         "official": OptionalSkillSource(),
         "well-known": WellKnownSkillSource(),
         "github": GitHubSource(auth=auth),
-        "clawhub": ClawHubSource(),
+        "clawhub": (clawhub_source := ClawHubSource()),
         "lobehub": LobeHubSource(),
         "browse-sh": BrowseShSource(),
     }
@@ -347,7 +347,7 @@ def main():
         enrich_start = time.time()
         # Best-effort: ~2s per detail call means the full catalog would take >1h;
         # the un-enriched remainder ships without an owner link (see enrich_owners).
-        enriched = sources["clawhub"].enrich_owners(
+        enriched = clawhub_source.enrich_owners(
             clawhub_metas, max_workers=30, budget_seconds=CLAWHUB_ENRICH_BUDGET_SECONDS)
         # Write enriched owner back into the index dicts.
         meta_by_id = {m.identifier: m for m in clawhub_metas}

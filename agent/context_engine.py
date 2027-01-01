@@ -70,6 +70,7 @@ class ContextEngine(ABC):
     last_completion_tokens: int = 0
     last_total_tokens: int = 0
     threshold_tokens: int = 0
+    model_thresholds: dict[str, float]  # annotation only: set by ContextCompressor, read via getattr here
     context_length: int = 0
     compression_count: int = 0
     # Compaction parameters (read by run_agent.py for preflight). protect_first_n counts

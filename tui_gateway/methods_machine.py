@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """``machine.facts``: the host summary the desktop first-run onboarding branches on.
 
 Bodies are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare.
@@ -6,6 +7,10 @@ Bodies are rebound onto server.py's globals (method_ctx.bind_module) and referen
 from __future__ import annotations
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

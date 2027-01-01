@@ -16,7 +16,7 @@ def _canonical_replayed_user_content(msg: dict[str, Any]) -> tuple[Any, bool]:
         return steer, False
     handoff, live_view = split_user_originated_turn(msg)
     is_composite = handoff is not None and live_view is not None
-    return live_view.get("content") if is_composite else msg.get("content"), is_composite
+    return (live_view.get("content") if live_view is not None and is_composite else msg.get("content")), is_composite
 
 
 def _exact_replayed_user_clone_key(timestamp: Any, content: Any) -> Optional[tuple[Any, str]]:

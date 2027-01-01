@@ -57,7 +57,7 @@ def load_result(text):
     value, ref = result.get('result'), envelope.get('reply_ref')
     messages = value.get('messages') if isinstance(value, dict) else None
     if not (envelope.keys() == {'v', 'reply_ref'} and type(envelope['v']) is int and envelope['v'] == 1
-            and type(ref) is int and isinstance(messages, list) and 0 <= ref < len(messages)
+            and type(ref) is int and isinstance(messages, list) and isinstance(value, dict) and 0 <= ref < len(messages)
             and isinstance(value.get('final_response'), str) and isinstance(messages[ref], dict)
             and messages[ref].get('role') == 'assistant' and messages[ref].get('content', 0) is None):
         return result

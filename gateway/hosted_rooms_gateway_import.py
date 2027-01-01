@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +105,8 @@ def import_standalone_rooms(target_db: Path | None, *, runtime_epoch: int | None
     if source is None:
         return 0
     try:
-        with _store(target_db) as store:
+        store_path: Any = target_db
+        with _store(store_path) as store:
             local_id, handoff_id = local_authority_gateway_id(), handoff_gateway_id()
             _fence_source(store, local_id, handoff_id)
             fenced = store.hosted_rooms.fenced_room_ids(handoff_gateway_id=handoff_id)

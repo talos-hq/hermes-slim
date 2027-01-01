@@ -235,7 +235,8 @@ def cancel_background_review_for_live_turn(
     if review_agent is not None:
         _interrupt_background_review(review_agent, message=message, tool_reason=tool_reason)
     deadline = time.monotonic() + _BACKGROUND_REVIEW_CANCEL_TIMEOUT_SECONDS
-    for label, pending in [("Background review", run)] * (run is not None) + [("Plugin session fork", r) for r in plugin_runs]:
+    review_runs = [("Background review", run)] if run is not None else []
+    for label, pending in review_runs + [("Plugin session fork", r) for r in plugin_runs]:
         if not pending.request_done.wait(timeout=max(0.0, deadline - time.monotonic())):
             logger.warning(
                 "%s did not acknowledge cancellation within %.1fs; proceeding (%s)",
@@ -771,7 +772,8 @@ def _action_lines(data: dict, detail: dict, verbose: bool) -> list[str]:
         for result in results:
             if not isinstance(result, dict) or result.get("success") is not True:
                 continue
-            verb_key = verbs.get(result.get("action"))
+            action: Any = result.get("action")
+            verb_key = verbs.get(action)
             if verb_key and result.get("name"):
                 path = f" ({result['file_path']})" if result.get("file_path") else ""
                 lines.append(t("display.review.skill_result", name=result["name"],

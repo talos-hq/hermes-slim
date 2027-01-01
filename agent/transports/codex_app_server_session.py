@@ -394,7 +394,8 @@ class CodexAppServerSession:
     def _request_for(self, result: TurnResult, method: str, params: dict, label: str) -> Optional[dict]:
         """Issue ``method``; on failure fill ``result.error`` and return None. A timeout always retires."""
         try:
-            return self._client.request(method, params, timeout=10)
+            client: Any = self._client  # None only after a racing close(); the read fails as it always did
+            return client.request(method, params, timeout=10)
         except CodexAppServerTransportError as exc:
             self._retire(result, self._format_error_with_stderr(f"{label} failed", exc))
         except CodexAppServerError as exc:
@@ -496,7 +497,7 @@ class CodexAppServerSession:
     ) -> None:
         """Drive an accepted ``turn/start`` to completion: quiet warning, approvals, projection."""
         projector = CodexEventProjector()
-        client = self._client
+        client: Any = self._client
         result.turn_id = (ts.get("turn") or {}).get("id")
         with self._active_turn_lock:
             self._active_turn_id = result.turn_id

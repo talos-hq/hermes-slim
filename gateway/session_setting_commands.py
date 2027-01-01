@@ -135,10 +135,11 @@ async def apply_pending_reasoning(authority, ref, live):
         row = await asyncio.to_thread(authority_persistence(authority).sessions.get, ref.session_id)
         await write_mutation(authority, ref, _reasoning_mutation(ref, row, pending[1]), None, principal_id=pending[0])
     except (AuthorityRefusal, *MUTATION_GUARD_REFUSALS) as exc:
-        if getattr(exc, 'reason', 'session_busy') in ('session_busy', 'unknown_execution'):
+        reason = getattr(exc, 'reason', 'session_busy')  # a guard refusal has none: it reads as busy
+        if reason in ('session_busy', 'unknown_execution'):
             live.pending_reasoning = live.pending_reasoning or pending  # a worker still runs: the next boundary
         else:
-            logger.warning('Reasoning command on %s not committed: %s', ref.session_id, exc.reason)
+            logger.warning('Reasoning command on %s not committed: %s', ref.session_id, reason)
     except Exception:
         # Before the claim: escaping would kill or wedge the drain (the in-memory level still applies).
         logger.exception('Reasoning command on %s failed to commit', ref.session_id)

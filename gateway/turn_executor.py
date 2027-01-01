@@ -116,7 +116,7 @@ class _UnboundedThreadExecutor(concurrent.futures.Executor):
                     fut.cancel()
                 worker, t = (None, None) if fut.cancelled() else self._new_worker(item, start=False)
             del item
-            if t is None:
+            if worker is None or t is None:
                 continue
             try:
                 t.start()

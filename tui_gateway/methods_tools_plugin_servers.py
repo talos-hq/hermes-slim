@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Per-server rows of an installed portable plugin for ``plugins.manage list`` (``methods_tools._plugin_rows``).
 
 Bodies are rebound onto server.py's globals (method_ctx.bind_module) and reference them bare.
@@ -8,6 +9,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .methods_tools import _tools_mod
 
 
 def _plugin_server_rows(
@@ -63,10 +68,10 @@ def _server_identity(cfg: object) -> tuple:
     widening the package server's trust; anything else is the user's own, different server. Both
     sides compare after the connect-time ``${VAR}`` expansion (``load_config`` already expanded the
     native entry; the package's declaration keeps its placeholders until connect)."""
-    cfg = _tools_mod("tools.mcp.transport")._interpolate_env_vars(cfg if isinstance(cfg, dict) else {})
-    args = cfg.get("args") or ()
-    return (str(cfg.get("command") or ""), tuple(str(a) for a in (args if isinstance(args, list) else [args])),
-            str(cfg.get("url") or ""))
+    resolved = _tools_mod("tools.mcp.transport")._interpolate_env_vars(cfg if isinstance(cfg, dict) else {})
+    args = resolved.get("args") or ()
+    return (str(resolved.get("command") or ""), tuple(str(a) for a in (args if isinstance(args, list) else [args])),
+            str(resolved.get("url") or ""))
 
 
 def _portable_server_tools(manager, native: dict) -> dict[str, set[str]]:

@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -33,7 +34,8 @@ def validate_destination(delivery):
         raise AuthorityRefusal('invalid_params')
     if target == 'github_comment':
         repo, number = extra.get('repo'), extra.get('pr_number')
-        if not isinstance(repo, str) or not _REPO_RE.fullmatch(repo) or not str(number).isdigit() or int(number) <= 0:
+        if (not isinstance(repo, str) or not _REPO_RE.fullmatch(repo) or not str(number).isdigit()
+                or int(str(number)) <= 0):
             raise AuthorityRefusal('invalid_params')
     elif target != 'log' and not _is_known_platform(target):
         raise AuthorityRefusal('invalid_params')
@@ -41,7 +43,9 @@ def validate_destination(delivery):
     # Persist only fields the selected sender actually consumes.
     fields = {'log': (), 'github_comment': ('repo', 'pr_number')}.get(
         target, ('chat_id', 'message_thread_id', 'thread_id'))
-    result = {'deliver': target, 'deliver_extra': deepcopy({key: extra[key] for key in fields if key in extra})}
+    result: dict[str, Any] = {
+        'deliver': target, 'deliver_extra': deepcopy({key: extra[key] for key in fields if key in extra}),
+    }
     # Omit the unbound defaults to preserve pre-profile receipt fingerprints.
     if delivery.get('profile'):
         result['profile'] = delivery['profile']
@@ -102,6 +106,7 @@ def retained_destination(adapter, chat_id):
     envelope = payload['native_text_v1']
     event = restore_native(payload, runner)
     _validate_native(runner, event, envelope.get('provenance'))
+    assert runner is not None
     if runner._adapter_for_source(event.source) is not adapter:
         raise AuthorityRefusal('permission_denied')
     if envelope.get('webhook_route') != route_digest(adapter, chat_id):

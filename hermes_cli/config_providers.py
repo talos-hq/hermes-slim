@@ -553,7 +553,7 @@ def get_custom_provider_session_affinity_header(
 
 def get_custom_provider_context_length(
     model: str,
-    base_url: str,
+    base_url: str | None,
     custom_providers: Optional[list[dict[str, Any]]] = None,
     config: Optional[dict[str, Any]] = None) -> Optional[int]:
     """Per-model ``context_length`` override from a route-matching entry, or ``None``.

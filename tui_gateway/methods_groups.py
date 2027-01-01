@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Hosted-room JSON-RPC contract: durable room identity, replay, and the process-owned
 same-gateway Discussion driver; ``groups.capabilities`` keeps that boundary machine-readable.
 
@@ -14,6 +15,10 @@ import uuid
 
 # Imported, so never rebound: it reads the bound server from this module, not server.py's globals.
 from .methods_groups_forward import forward_bound as _forward_to_owner
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _err, _ok
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -31,7 +36,7 @@ LONG_HANDLERS = frozenset(_METHODS) | {"groups.discard"}
 _service_lock = threading.Lock()
 _store_lock = threading.Lock()
 _run_store_lock = threading.Lock()
-_bound_server = None
+_bound_server: Any = None
 _service = None
 _store = None
 _store_db = None
@@ -251,6 +256,7 @@ def _(rid, params: dict, _catalog=_local_catalog, _methods=_METHODS, _owner=_for
     # The first missing piece, named as gateway/session_group_peers.py::room_link names it: an
     # approvals-off profile is a policy refusal, not a missing room key.
     reason = "gateway_roomlink_secret_unavailable"
+    room_link: dict[str, Any]
     try:
         from gateway.hosted_room_peer import gateway_room_grant_secret
         profile = _requested_profile(params)
@@ -276,7 +282,7 @@ def _(rid, params: dict, _catalog=_local_catalog, _methods=_METHODS, _owner=_for
             "idempotent_send", "replayable_disband", "typed_events", "actor_identity",
             "log_replication", "authority_takeover"],
         "methods": list(_methods), "max_log_limit": MAX_LOG_LIMIT,
-        "seatable_profiles": list(service.local_profiles()) if driver_ready else []})
+        "seatable_profiles": list(service.local_profiles()) if driver_ready and service is not None else []})
 
 
 @_room_method("groups.peer.invite", code=4120, store=True)
@@ -337,7 +343,8 @@ def _(rid, params: dict, service) -> dict:
     from tui_gateway.hosted_room_peer_http import PeerRunsHTTPClient
     from tui_gateway.hosted_room_peer_transport import PeerMemberRoute, route_identity
     target_url, transport_security = validate_room_link_url(params.get("target_url"))
-    catalog = GatewayRoomCatalog.from_mapping(params.get("catalog"))
+    raw_catalog: Any = params.get("catalog")
+    catalog = GatewayRoomCatalog.from_mapping(raw_catalog)
     if ROOM_LINK_PROTOCOL_VERSION not in catalog.protocol_versions:
         raise ValueError(f"target does not support RoomLink protocol v{ROOM_LINK_PROTOCOL_VERSION}")
     if "direct" not in catalog.link_modes:
@@ -391,7 +398,8 @@ def _(rid, params: dict, service) -> dict:
         base_url=target_url, api_key="", receipt_store=service.store, receipt_placement=service.placement)
     probe = client.probe(grant=grant)
     # Frozen dataclass equality: an equal live catalog already passed the checks above.
-    if GatewayRoomCatalog.from_mapping(probe.get("catalog")) != catalog:
+    probe_catalog: Any = probe.get("catalog")
+    if GatewayRoomCatalog.from_mapping(probe_catalog) != catalog:
         raise ValueError("target capability catalog changed during setup")
     home_install_id = local_authority_gateway_id()
     expected_scope = {
@@ -467,7 +475,7 @@ def _(rid, params: dict, service) -> dict:
     """Edit an idle hosted room's roster without replacing it."""
     edited = service.replace_members(room_id=params.get("room_id"), event_id=params.get("event_id"),
                                      expected_revision=params.get("expected_revision"), members=params.get("members"))
-    return _ok(rid, {"room": edited})  # ty: ignore[unresolved-reference]  # rebound onto server.py globals
+    return _ok(rid, {"room": edited})  # rebound onto server.py globals
 
 
 @_room_method("groups.state", code=5115, room_code=4114, store=True)
@@ -563,6 +571,7 @@ def _(rid, params: dict, service) -> dict:
             except RoomHeldGrantsPendingError:
                 if attempt == 2:
                     raise
+        raise RuntimeError("unreachable: the last attempt returns or raises")
 
 
 @_room_method("groups.stop", code=5116, service_code=4115)

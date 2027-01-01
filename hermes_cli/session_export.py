@@ -238,7 +238,7 @@ def export_timings(messages: list[dict[str, Any]], session_id: Optional[str] = N
     role_counts = Counter(str(msg.get("role") or "unknown") for msg in messages)
     tool_calls_emitted = sum(
         len(tc) if isinstance(tc, list) else 1 for tc in (msg.get("tool_calls") for msg in messages) if tc)
-    intervals = [{
+    intervals: list[dict[str, Any]] = [{
         "from_message_id": prev.get("id"), "to_message_id": nxt.get("id"),
         "from_role": prev.get("role"), "to_role": nxt.get("role"),
         "gap_ms": max(0, round((nxt_ts - prev_ts) * 1000)),

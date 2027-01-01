@@ -7,7 +7,7 @@ import logging
 import re
 from contextlib import nullcontext
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from agent.context_compressor import (
     COMPRESSED_SUMMARY_METADATA_KEY, _DB_PERSISTED_MARKER, ContextCompressor, _newest_checkpoint_carrier,
@@ -25,6 +25,11 @@ from session_rules.turns import message_uid_or_none, _durable_content, _is_ephem
 from agent.transcript_repair import sync_flushed_message_markers
 from persistence.conversation.messages import NewMessage, RowDisposition
 from session_rules.turns import _EPHEMERAL_SCAFFOLDING_FLAGS, _IMAGE_PART_TYPES
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from persistence_assembly import Persistence
+    from run_agent import AIAgent
 
 
 logger = logging.getLogger("run_agent")  # origin module's name: log records / caplog filters unchanged
@@ -236,7 +241,7 @@ def sync_rewritten_tool_rows(agent, batch: list[dict], contents_before: list[Any
     from agent.agent_init_session import agent_interface
     session_db, session_id = getattr(agent, "_session_db", None), getattr(agent, "session_id", None)
     store = agent_interface(agent)
-    rewrite = getattr(session_db, "rewrite_pruned_rows", None)
+    rewrite: Callable[..., Any] | None = getattr(session_db, "rewrite_pruned_rows", None)
     if getattr(agent, "_persist_disabled", False) or not session_id or (store is None and not callable(rewrite)):
         return 0
     changed = [
@@ -471,10 +476,11 @@ def _db_flush_failed(agent, e: Exception, batch_rows: list[dict[str, Any]], adop
         # A replaced/quarantined handle will not take this batch again — keep it on disk, beside its store.
         try:
             # The CAS digest / adopted row are local repair bookkeeping, not transcript payload.
+            store: Any = agent_interface(agent)
             divert_session_transcript_jsonl(getattr(agent, "session_id", "") or "",
                                             [{k: v for k, v in r.items() if k not in REPAIR_BOOKKEEPING_FIELDS}
                                              for r in batch_rows],
-                                            sessions_dir=agent_interface(agent).scope.profile_dir / "sessions")
+                                            sessions_dir=store.scope.profile_dir / "sessions")
         except Exception:
             logger.warning("JSONL divert failed after state.db %s for %s",
                            agent._last_persistence_error_cause, getattr(agent, "session_id", None), exc_info=True)
@@ -490,6 +496,14 @@ def _db_flush_failed(agent, e: Exception, batch_rows: list[dict[str, Any]], adop
 
 class SessionPersistenceMixin:
     """Session DB flush and trajectory persistence (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _ensure_db_session = AIAgent._ensure_db_session
+        _session_db: Persistence | None
+        _session_db_created: bool
+        save_trajectories: bool
+        model: str
+        session_id: str | None
 
     def _apply_persist_user_message_override(self, messages: list[dict]) -> None:
         """Rewrite the current-turn user message in place: some paths send an API-only variant that must not

@@ -23,7 +23,7 @@ import tempfile
 import urllib.parse
 from datetime import datetime
 from pathlib import Path, PurePath, PurePosixPath
-from typing import Any, Dict, Optional
+from typing import Any, Dict, NoReturn, Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
@@ -256,7 +256,7 @@ _FS_MIME_TYPES = {
 }
 
 
-def _fs_mime_type(path: Path) -> str:
+def _fs_mime_type(path: PurePath) -> str:
     suffix = path.suffix.lower()
     if suffix in _FS_MIME_TYPES:
         return _FS_MIME_TYPES[suffix]
@@ -307,7 +307,7 @@ def _fs_sandbox_not_found_detail(path: Path, profile_home: Optional[Path] = None
     return SANDBOX_NOT_FOUND if unmapped else "File not found"
 
 
-def _fs_regular_file(path: Path, profile_home: Optional[Path] = None) -> tuple[Path, os.stat_result]:
+def _fs_regular_file(path: PurePath, profile_home: Optional[Path] = None) -> tuple[Path, os.stat_result]:
     # The caller already resolved *path* (a file: URL decoded once); decoding it again here would
     # read the name report%2fsecret.txt as report/secret.txt.
     target = _fs_path(str(path), decode_fallback=False)
@@ -520,7 +520,7 @@ def _remote_fs_backend(path: str, profile: Optional[str]):
     return _fs_backend(profile)
 
 
-def _raise_fs_backend_error(exc: Exception) -> None:
+def _raise_fs_backend_error(exc: Exception) -> NoReturn:
     from hermes_cli.ssh_workspace_fs import SshWorkspaceFsError
 
     if not isinstance(exc, SshWorkspaceFsError):
@@ -1736,7 +1736,8 @@ async def _ticketed_fs_download(
     from hermes_cli.web_server_file_response import OpenedFileResponse
 
     def checked():
-        _hosted_fs_read_guard(authority.target, request)
+        guarded: Any = authority.target  # a local file here: the ticket holds a real Path (workspace is None)
+        _hosted_fs_read_guard(guarded, request)
         target, _st = _fs_regular_file(authority.target, _fs_profile_home(profile))
         return target, None
 

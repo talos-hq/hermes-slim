@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from typing import Any
 
 from gateway.session_contract import SessionActor
 from gateway.session_authorities import owner_scope
@@ -307,7 +308,7 @@ class HostedRoomOwnerRPC(HostedRoomAuthorityRPC):
     def __init__(self, *, home, source_home, room_id, member_id, profile):
         self.home = Path(home)
         self.member_id = member_id
-        self.binding = {'source_home': str(Path(source_home)),
+        self.binding: dict[str, Any] = {'source_home': str(Path(source_home)),
                         'selector': dict(room_id=room_id, member_id=member_id, profile=profile)}
         self.callbacks = {}
         self._lock = threading.Lock()
@@ -326,6 +327,7 @@ class HostedRoomOwnerRPC(HostedRoomAuthorityRPC):
             from gateway.session_contract import SessionRef
             self.ref = SessionRef(str(self.home), result['session_id'])
         if operation == 'submit' and callback is not None:
+            assert result is not None  # a null result already raised TypeError on the next line
             with self._lock:
                 self.callbacks[result['admission_id']] = callback
                 if self._monitor is None or not self._monitor.is_alive():

@@ -3,6 +3,7 @@ Fable 5.1 via Nous and prints per-call cache hit ratios from agent.log. ~10 call
 Arm A = current code. Arm B = HERMES_KEEP_ALL_THINKING=1 monkeypatch of _manage_thinking_signatures
 that passes thinking blocks back unchanged for the Nous/Anthropic route."""
 import os, sys, re, tempfile, time, json
+from typing import Any
 # LIVE: real provider calls (cents). Usage: python cache_prefix_live.py <repo_root> <A|B>
 os.environ.setdefault("HERMES_HOME", os.path.expanduser("~/.hermes"))
 sys.path.insert(0, sys.argv[1])
@@ -18,11 +19,13 @@ if arm == "B":
                 if amc._block_type(b) in amc._THINKING_TYPES:
                     b.pop("cache_control", None)
             m.pop("_thinking_signature_invalidated", None)
-    amc._manage_thinking_signatures = _keep_all
+    amc_patch: Any = amc
+    amc_patch._manage_thinking_signatures = _keep_all
     # the adapter imports the name at call time via module attribute? verify binding
     import agent.anthropic_adapter as ad
+    ad_mod: Any = ad
     if hasattr(ad, "_manage_thinking_signatures"):
-        ad._manage_thinking_signatures = _keep_all
+        ad_mod._manage_thinking_signatures = _keep_all
 from run_agent import AIAgent
 from hermes_cli.runtime_provider import resolve_runtime_provider
 rt = resolve_runtime_provider(requested="nous", target_model="anthropic/claude-fable-5.1")

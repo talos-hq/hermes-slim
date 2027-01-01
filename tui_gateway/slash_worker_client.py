@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """The gateway side of the persistent slash worker: ``_SlashWorker`` starts ``tui_gateway.slash_worker`` as
 an owned child (``spawn_owned``), talks JSON lines to it, and stops its whole process group on close.
 
@@ -23,6 +24,10 @@ from hermes_constants import get_hermes_home
 
 from .method_ctx import bind_module
 from hermes_cli._startup_fast import project_root_str
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from .server import _SLASH_WORKER_TIMEOUT_S, _hermes_home
 
 
 def _prepend_tool_paths(env: dict[str, str]) -> dict[str, str]:
@@ -121,6 +126,7 @@ class _SlashWorker:
         with self._lock:
             self._seq += 1
             rid = self._seq
+            assert self.proc.stdin is not None
             self.proc.stdin.write(json.dumps({"id": rid, "command": command}) + "\n")
             self.proc.stdin.flush()
             while True:
@@ -152,7 +158,8 @@ class _SlashWorker:
         try:
             _stop_worker_group(proc)
         finally:
-            for stream in (proc.stdin, proc.stdout, proc.stderr):
+            streams: tuple[Any, ...] = (proc.stdin, proc.stdout, proc.stderr)
+            for stream in streams:
                 with contextlib.suppress(Exception):
                     stream.close()
 

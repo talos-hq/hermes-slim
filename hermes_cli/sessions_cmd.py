@@ -244,6 +244,7 @@ def _cmd_recover(args):
             report = inspect_session_database(source, work_dir=work_dir)
         else:
             print("Recovering canonical session data into a new database…")
+            assert output is not None  # the usage_errors loop above already returned 2 for this case
             progress = _RecoveryProgress()
             report = recover_session_database(
                 source, output, work_dir=work_dir, chunk_size=getattr(args, "chunk_size", 1000),
@@ -424,6 +425,7 @@ def _cmd_export(args, *, persistence=None):
         # A backup includes protected rows; prune's keep rules must not omit them.
         filters["archived"] = None
         filters["include_pinned"] = True
+    assert persistence is not None  # cmd_sessions always passes the open store
     if args.session_id and not persistence.sessions.resolve_id(args.session_id):
         return _not_found(args.session_id)
 
@@ -713,6 +715,7 @@ def _export_markdown_single(store, args, export_one, output_dir, lineage_is_logi
 # -- delete / prune / archive -------------------------------------------------
 
 def _cmd_delete(args, *, persistence=None):
+    assert persistence is not None  # cmd_sessions always passes the open store
     resolved_session_id = persistence.sessions.resolve_id(args.session_id)
     if not resolved_session_id:
         return _not_found(args.session_id)
@@ -861,6 +864,7 @@ def _cmd_prune_or_archive(args, action, *, persistence=None):
         filters["include_open"] = True
     if not filters["include_pinned"]:
         _note_pinned_skipped(persistence, filters, action)
+    assert persistence is not None  # cmd_sessions always passes the open store
     bounds, criteria = _prune_args(filters)
     # Prune deletes a compression lineage only as a unit; the preview must list the rows it deletes.
     candidates = persistence.maintenance.list_prune_candidates(**bounds, criteria=criteria, whole_lineages=prune)
@@ -926,6 +930,7 @@ def _cmd_prune_or_archive(args, action, *, persistence=None):
 # -- titles / pins -----------------------------------------------------------
 
 def _cmd_rename(args, *, persistence=None):
+    assert persistence is not None  # cmd_sessions always passes the open store
     resolved_session_id = persistence.sessions.resolve_id(args.session_id)
     if not resolved_session_id:
         return _not_found(args.session_id)
@@ -948,6 +953,7 @@ def _cmd_rename(args, *, persistence=None):
 
 def _cmd_pin(args, pinning, *, persistence=None):
     """Durable "keep" flag (exempt from sessions.auto_archive, always listed); every surface shares the store."""
+    assert persistence is not None  # cmd_sessions always passes the open store
     failures = 0
     # Pinned sessions are exempt from the sessions.auto_archive stale sweep and always surface in listings;
     # until now only the Desktop sidebar could write the flag. Inspired by Perplexity Computer's
@@ -966,6 +972,7 @@ def _cmd_pin(args, pinning, *, persistence=None):
 
 def _cmd_pinned(args, *, persistence=None):
     from persistence.conversation.sessions import SessionQuery, SessionWindow
+    assert persistence is not None  # cmd_sessions always passes the open store
     # limit=1 keeps the recency page minimal; include_pinned back-fills ALL pinned rows the page missed.
     rows = persistence.sessions.list_sessions(
         SessionQuery(include_pinned=True, exclude_sources=tuple(_default_exclude(args) or ())), SessionWindow(limit=1))
@@ -990,6 +997,7 @@ def _cmd_retitle_skills(args, *, persistence=None):
     from agent.title_generator import generate_title
     limit = max(1, int(getattr(args, "limit", 200) or 200))
     apply_changes = bool(getattr(args, "apply", False))
+    assert persistence is not None  # cmd_sessions always passes the open store
     candidates = persistence.sessions.list_skill_scaffolded_sessions(limit=limit)
     if not candidates:
         print("No sessions were titled from a /skill invocation.")
@@ -1030,6 +1038,7 @@ def _cmd_retitle_skills(args, *, persistence=None):
 
 def _cmd_browse(args, *, persistence=None):
     limit = getattr(args, "limit", 500) or 500
+    assert persistence is not None  # cmd_sessions always passes the open store
     sessions = _surface_reader(persistence).list_sessions_rich(limit=limit, **_listing_scope(args))
     if not sessions:
         persistence.close()
@@ -1085,6 +1094,7 @@ def _cmd_optimize(args, *, persistence=None):
 
 def _cmd_clean_markers(args, *, persistence=None):
     print(f"{'Dry run — scanning' if args.dry_run else 'Scanning'} for stale tool-call marker rows (#78148)…")
+    assert persistence is not None  # cmd_sessions always passes the open store
     report = persistence.messages.purge_stale_tool_call_markers(dry_run=args.dry_run, backup=not args.no_backup)
     if report.rows_affected == 0:
         print("✓ No affected rows found — nothing to clean.")
@@ -1154,6 +1164,7 @@ def _cmd_optimize_storage(args, *, persistence=None):
     if admin is None or not admin.fts_optimize_available():
         print("Search index is already on the compact layout — nothing to do.")
         return
+    assert db_path is not None  # _store_admin returns a store path whenever it returns an admin handle
     before_bytes = os.path.getsize(db_path) if db_path.exists() else 0
     before_mb = before_bytes / (1024 * 1024)
     # Disk preflight: the new index is built before the old is torn down, and VACUUM needs a full
@@ -1205,6 +1216,7 @@ def _cmd_optimize_storage(args, *, persistence=None):
 
 
 def _cmd_repair_routing(args, *, persistence=None):
+    assert persistence is not None  # cmd_sessions always passes the open store
     records = persistence.routing.orphaned_sessions(max_gap_s=getattr(args, "max_gap_seconds", None))
     adoptable = [r for r in records if r.adoptable]
     for record in records:
@@ -1284,7 +1296,9 @@ def _cmd_repair_prompts(args, *, persistence=None):
     """
     findings = []
     unverifiable = []
+    assert persistence is not None  # cmd_sessions always passes the open store
     target = getattr(args, "session_id", None)
+    session_id = None  # bound by the targeted branch; read only when target is set
     if target:
         session_id = persistence.sessions.resolve_id(target)
         if not session_id:
@@ -1396,6 +1410,7 @@ def _cmd_refresh_prompts(args, *, persistence=None):
     request is a refresh epoch in this profile's state.db, so it works with the gateway running
     and survives a restart. History and session ids are untouched.
     """
+    assert persistence is not None  # cmd_sessions always passes the open store
     target = getattr(args, "session", None)
     session_id = None
     if target:
@@ -1407,7 +1422,7 @@ def _cmd_refresh_prompts(args, *, persistence=None):
         session_id = persistence.lineage.tip(session_id) or session_id
         row = persistence.sessions.get(session_id)
         count = 1 if row is not None and row.system_prompt else 0
-    if not target:
+    else:
         count = persistence.sessions.count_with_stored_prompt()
     epoch = persistence.sessions.request_prompt_refresh(session_id)
     if getattr(args, "json", False):
@@ -1422,6 +1437,7 @@ def _cmd_refresh_prompts(args, *, persistence=None):
 
 def _cmd_stats(args, *, persistence=None):
     from persistence_assembly import store_location
+    assert persistence is not None  # cmd_sessions always passes the open store
     reader = _surface_reader(persistence)
     print(f"Total sessions: {persistence.sessions.count_sessions()}\nTotal messages: {persistence.messages.count_all()}")
     for src in ("cli", "telegram", "discord", "whatsapp", "slack"):
@@ -1668,6 +1684,7 @@ def cmd_sessions(args, sessions_parser=None):
     try:
         handler = _DB_HANDLERS.get(action)
         if handler is None:
+            assert sessions_parser is not None  # the CLI always passes its subparser
             sessions_parser.print_help()
             return
         if (action in _HELD_STORE_ACTIONS and not getattr(args, "dry_run", False) and not getattr(args, "force", False)

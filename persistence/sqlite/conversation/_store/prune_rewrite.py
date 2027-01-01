@@ -211,7 +211,7 @@ def rewrite_pruned_rows(holder: StoreHolder, session_id: str, changes: list[tupl
                                                 turn_lease_ttl_seconds=turn_lease_ttl_seconds)
         patch = model_config_patch is not None
         patched_model_config = _merge_model_config_json(holder,
-            conn, session_id, model_config_patch, on_missing="raise") if patch else None
+            conn, session_id, model_config_patch, on_missing="raise") if model_config_patch is not None else None
         updates: list[tuple[int, list[str], list[Any], Any, int, dict[str, Any]]] = []
         for original, replacement in changes:
             row = _resolve(conn, original)

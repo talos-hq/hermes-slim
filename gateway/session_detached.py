@@ -200,7 +200,7 @@ def detached_live(authority, route):
     from gateway.session_contract import SessionRef
     session_id = detached_session_id(route)
     live = authority.sessions.get(session_id) if session_id else None
-    if live is None or live.route != route:
+    if not session_id or live is None or live.route != route:
         return None
     return SessionRef(authority.profile_id, session_id), live
 

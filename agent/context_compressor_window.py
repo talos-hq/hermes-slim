@@ -9,6 +9,10 @@ from typing import Any, Optional
 
 from agent.context_compressor_tail import tail_cut_progress_floor
 from agent.prepared_compaction import PreparedCompaction, PreparedSummary
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.context_compressor import ContextCompressor
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +49,27 @@ def summary_view(
 
 class CompactionWindowMixin:
     """Window planning shared by compress() and the background pass."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _align_boundary_backward = ContextCompressor._align_boundary_backward
+        _align_boundary_forward = ContextCompressor._align_boundary_forward
+        _assemble_compressed = ContextCompressor._assemble_compressed
+        _assemble_head = ContextCompressor._assemble_head
+        _assemble_tail = ContextCompressor._assemble_tail
+        _demote_stale_tail_tools = ContextCompressor._demote_stale_tail_tools
+        _demote_tool_result_at = ContextCompressor._demote_tool_result_at
+        _drop_blank_echoes = ContextCompressor._drop_blank_echoes
+        _find_last_user_message_idx = ContextCompressor._find_last_user_message_idx
+        _find_tail_cut_by_tokens = ContextCompressor._find_tail_cut_by_tokens
+        _is_context_summary_message = ContextCompressor._is_context_summary_message
+        _previous_summary: str | None
+        _prune_old_tool_results = ContextCompressor._prune_old_tool_results
+        _session_id: str
+        _strip_context_summary_handoff_message = ContextCompressor._strip_context_summary_handoff_message
+        compression_count = ContextCompressor.compression_count
+        protect_first_n = ContextCompressor.protect_first_n
+        protect_last_n = ContextCompressor.protect_last_n
+        tail_token_budget = ContextCompressor.tail_token_budget
 
     # Set by agent_init when compression.prepare_ahead is on; None leaves compress() inline as before.
     prepared_compaction: Optional[PreparedCompaction] = None

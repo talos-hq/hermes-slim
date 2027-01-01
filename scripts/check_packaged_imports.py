@@ -19,6 +19,7 @@ import unicodedata
 from collections.abc import Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
+from typing import TypeGuard
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -60,7 +61,7 @@ def _same_scope(root: ast.AST):
             stack.extend(ast.iter_child_nodes(node))
 
 
-def _guards_imports(node: ast.AST) -> bool:
+def _guards_imports(node: ast.AST) -> TypeGuard[ast.Try | ast.TryStar | ast.If]:
     """``try`` with an ``except ImportError``/``ModuleNotFoundError`` handler that never re-raises,
     or ``if TYPE_CHECKING:``."""
     if isinstance(node, ast.Try | ast.TryStar):

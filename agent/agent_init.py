@@ -121,9 +121,7 @@ def _context_route_mismatch(
         # with a matching provider identity is the same route (gateway display paths
         # compare the raw empty model.base_url and must not drop model.context_length).
         return not (active_provider and configured_provider == active_provider)
-    return bool(
-        configured_provider and active_provider and configured_provider != active_provider
-    )
+    return bool(configured_provider and active_provider and configured_provider != active_provider)
 
 
 def _normalize_custom_provider_name(value: Any) -> str:
@@ -1138,6 +1136,7 @@ def _init_memory(agent, _agent_cfg, skip_memory, platform, memory_manager=None):
         "memory" in (agent.enabled_toolsets or [])
         and "memory" not in (agent.disabled_toolsets or [])
     )
+    mem_config: Any = _agent_cfg.get("memory")  # as configured, should the normalized read below fail
     if not skip_memory or _memory_toolset_requested:
         # Memory is optional — don't break agent init
         with suppress(Exception):
@@ -1170,7 +1169,7 @@ def _init_memory(agent, _agent_cfg, skip_memory, platform, memory_manager=None):
         agent._memory_manager = memory_manager
     elif not skip_memory:
         try:
-            _mem_provider_name = mem_config.get("provider", "") if mem_config else ""
+            _mem_provider_name = mem_config.get("provider", "") if isinstance(mem_config, dict) else ""
             if not is_core_memory_provider(_mem_provider_name):
                 from agent.memory_manager import MemoryManager as _MemoryManager
                 agent._memory_manager = _MemoryManager()
@@ -1937,7 +1936,7 @@ def _inject_context_engine_tools(agent):
     # context engine tools follow the same gating pattern as memory provider tools — without the gate,
     # `platform_toolsets: telegram: []` would still leak lcm_* tools into the tool surface and incur the
     # same local-model latency penalty.
-    agent._context_engine_tool_names: set = set()
+    agent._context_engine_tool_names = set()
     if (
         agent.context_compressor
         and agent.tools is not None
@@ -2048,8 +2047,8 @@ def init_agent(
     gateway_session_key: str | None = None, skip_context_files: bool = False,
     load_soul_identity: bool = False, skip_memory: bool = False,
     skip_background_review: bool = False, session_db=None, persistence=None, parent_session_id: str | None = None,
-    iteration_budget: IterationBudget = None, run_budget_seconds: Optional[float] = None,
-    fallback_model: dict[str, Any] | None = None, credential_pool=None, checkpoints_enabled: bool = False,
+    iteration_budget: IterationBudget | None = None, run_budget_seconds: Optional[float] = None,
+    fallback_model: dict[str, Any] | list[dict] | None = None, credential_pool=None, checkpoints_enabled: bool = False,
     checkpoint_max_snapshots: int = 20, checkpoint_max_total_size_mb: int = 500,
     checkpoint_max_file_size_mb: int = 10, pass_session_id: bool = False,
     requested_provider: str | None = None, capabilities: Optional[dict[str, bool]] = None, cwd: Optional[str] = None,
@@ -2083,9 +2082,9 @@ def init_agent(
     agent.log_prefix = f"{log_prefix} " if log_prefix else ""
     # Effective base URL for feature detection (prompt caching, reasoning, etc.)
     from hermes_cli.providers import is_actual_route
-    if is_actual_route(provider, base_url):
+    if is_actual_route(provider or "", base_url or ""):
         from hermes_cli.auth import normalize_actual_base_url
-        base_url = normalize_actual_base_url(base_url)
+        base_url = normalize_actual_base_url(base_url or "")
     agent.base_url = base_url or ""
     provider_name = provider.strip().lower() if isinstance(provider, str) and provider.strip() else None
     agent.provider = provider_name or ""

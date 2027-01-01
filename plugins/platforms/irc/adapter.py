@@ -142,7 +142,7 @@ class IRCAdapter(BasePlatformAdapter):
         if max_msg is None:
             with contextlib.suppress(Exception):
                 from gateway.platform_registry import platform_registry
-                max_msg = platform_registry.get("irc").max_message_length
+                max_msg = getattr(platform_registry.get("irc"), "max_message_length", None)
         self.max_message_length = int(max_msg or 450)
         self._reader: Optional[asyncio.StreamReader] = None
         self._writer: Optional[asyncio.StreamWriter] = None
@@ -504,7 +504,7 @@ async def _sa_register(conn: _StandaloneConn, nick_base: str, server_password: s
         await conn.raw(f"PASS {_strip_irc_control_chars(server_password)}")
     await conn.raw(f"NICK {standalone_nick}")
     await conn.raw(f"USER {standalone_nick} 0 * :Hermes Agent (cron)")
-    registered = await conn.pump(15.0, _on_registration)
+    registered: Any = await conn.pump(15.0, _on_registration)
     if registered is None:
         return _sa_error("registration timeout (no RPL_WELCOME)")
     if registered is _EOF:

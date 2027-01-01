@@ -521,7 +521,7 @@ def _provider_base(value: Any) -> Optional[type]:
     for ref in HOST_OBJECT_BASES.values():
         module, attr = ref.split(":")
         for name in (module, current_name(module, MOVES)):
-            base = getattr(sys.modules.get(name), attr, None)
+            base = getattr(sys.modules.get(name) if name is not None else None, attr, None)
             if isinstance(base, type) and isinstance(value, base):
                 return base
     return None

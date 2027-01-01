@@ -17,7 +17,7 @@ import inspect
 import logging
 import re
 import threading
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional
 
@@ -74,6 +74,8 @@ class Persistence:
     A repository, ``aio`` view or bound method taken before ``close`` belongs to the backend, not to this handle, and
     must not outlive it: the check runs on attribute lookup only. Once the backend's last handle closes, such a view
     refuses too."""
+
+    _context: ExitStack  # set by a browse caller that holds the reader's context open (hermes_cli.web_server_sessions)
 
     def __init__(self, scope: ProfileScope, *, read_only: bool, bind: Callable[[], Any], release: Callable[[], None]) -> None:
         self.scope = scope

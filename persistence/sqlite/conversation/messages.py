@@ -346,7 +346,7 @@ class SQLiteMessageRepository:
                         turn_lease_holder=turn_lease_holder, turn_lease_ttl_seconds=turn_lease_ttl_seconds)
                     committed.extend(_row_outcomes(chunk, inserted))
         except BaseException as exc:
-            exc.batch_progress = BatchAppendProgress(  # ty: ignore[missing-attribute]  # dynamic attachment read by batch_progress()
+            exc.__dict__["batch_progress"] = BatchAppendProgress(  # dynamic attachment read by batch_progress()
                 outcomes=tuple(committed),
                 uids=tuple(
                     RowUids(message_uid=msg.get("message_uid") or None, tool_call_uids=msg.get("_tool_call_uids"),

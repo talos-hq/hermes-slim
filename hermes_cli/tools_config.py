@@ -4,6 +4,7 @@ import json as _json
 import logging
 import os
 from pathlib import Path
+from collections.abc import Callable, Sequence
 from typing import Any, Dict, List, NoReturn, Optional, Set
 
 from hermes_cli.cli_output import print_info as _print_info
@@ -97,7 +98,10 @@ def _get_effective_configurable_toolsets():
         if projected is None:
             from hermes_cli.plugins import discover_plugins, get_plugin_toolsets
             discover_plugins()  # idempotent — ensures plugins are loaded
-        for entry in projected[0] if projected is not None else get_plugin_toolsets():
+            plugin_entries = get_plugin_toolsets()
+        else:
+            plugin_entries = projected[0]
+        for entry in plugin_entries:
             if entry[0] not in seen:
                 seen.add(entry[0])
                 result.append(entry)
@@ -140,9 +144,9 @@ def _key(key: str, prompt: str, url: str = "", **extra) -> dict:
     return {"key": key, "prompt": prompt, **extra, **({"url": url} if url else {})}
 
 
-def _row(name: str, badge: str = "", tag: str = "", env_vars: list = (), **markers) -> dict:
+def _row(name: str, badge: str = "", tag: str = "", env_vars: Sequence[dict] = (), **markers) -> dict:
     """One TOOL_CATEGORIES provider row; ``markers`` are the ``*_provider`` / ``post_setup`` / Nous keys."""
-    row = {"name": name}
+    row: dict[str, Any] = {"name": name}
     if badge:
         row["badge"] = badge
     if tag:
@@ -152,7 +156,7 @@ def _row(name: str, badge: str = "", tag: str = "", env_vars: list = (), **marke
     return row
 
 
-_NOUS = {"requires_nous_auth": True}
+_NOUS: dict[str, Any] = {"requires_nous_auth": True}
 _OPENAI_VOICE_KEY = _key("VOICE_TOOLS_OPENAI_KEY", "OpenAI API key", "https://platform.openai.com/api-keys")
 _ELEVENLABS_KEY = _key("ELEVENLABS_API_KEY", "ElevenLabs API key", "https://elevenlabs.io/app/settings/api-keys")
 _DEEPINFRA_KEY = _key("DEEPINFRA_API_KEY", "DeepInfra API key", "https://deepinfra.com/dash/api_keys")
@@ -514,17 +518,19 @@ def _prompt_toolset_checklist(platform_label: str, enabled: set[str], platform: 
         for ts_key, ts_label, ts_desc in effective]
     pre_selected = {i for i, (ts_key, _, _) in enumerate(effective) if ts_key in enabled}
 
-    status_fn = None
+    status_fn: Optional[Callable[[set], str]] = None
     if tool_tokens:
         ts_keys = [ts_key for ts_key, _, _ in effective]
 
-        def status_fn(chosen: set) -> str:
+        def _token_status(chosen: set) -> str:
             """Deduplicated token cost of the selected toolsets."""
             all_tools: set = set()
             for idx in chosen:
                 all_tools.update(resolve_toolset(ts_keys[idx]))
             total = sum(tool_tokens.get(name, 0) for name in all_tools)
             return f"Est. tool context: ~{total / 1000:.1f}k tokens" if total >= 1000 else f"Est. tool context: ~{total} tokens"
+
+        status_fn = _token_status
 
     chosen = curses_checklist(
         f"Tools for {platform_label}", labels, pre_selected, cancel_returns=pre_selected, status_fn=status_fn,

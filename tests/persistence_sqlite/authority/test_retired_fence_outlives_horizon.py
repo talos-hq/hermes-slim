@@ -12,6 +12,7 @@ from persistence.conversation.sessions import NewSession
 from persistence.core.errors import AuthorityRefusal
 from persistence.sqlite.authority._admission_store import admit_session_input, claim_session_input
 from persistence.sqlite.authority._mutation import mutate_runtime_session
+from persistence.sqlite.authority._runtime import identity_key, retry_terminal_admission
 from persistence.sqlite.authority._runtime_ends import begin_runtime_epoch
 from persistence.sqlite.conversation._store.retirement import RETIRED_PREFIX, create_conflict
 from persistence.sqlite.conversation._store.sessions import create_session, get_session
@@ -48,6 +49,18 @@ def test_a_deleted_session_is_never_recreated_after_the_horizon(store, tmp_path)
     with pytest.raises(AuthorityRefusal, match="not_found"):
         admit_session_input(holder, epoch=epoch, **args)  # the old exact retry
     assert get_session(holder, "s") is None
+
+
+def test_a_retry_whose_admission_row_is_gone_is_refused(store):
+    """The identity key outlives the admission it points at: a refusal, not a crash on the missing row."""
+    holder = store.holder()
+    epoch = begin_runtime_epoch(holder, instance_id="owner")
+    _create(store, "s", "api_server")
+    _delete_8_days_ago(holder, epoch, "s")
+    store.state_meta.set(identity_key("api", "s", "r1"), json.dumps("gone"))
+    with pytest.raises(AuthorityRefusal, match="not_found"):
+        retry_terminal_admission(holder, epoch=epoch, principal_id="api", session_id="s", request_id="r1",
+                                 payload={"text": "charge card"})
 
 
 def test_a_deleted_bot_chat_generation_is_never_reissued(store, tmp_path):

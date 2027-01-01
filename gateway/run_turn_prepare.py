@@ -32,8 +32,19 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from utils import base_url_hostname
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from gateway.config import GatewayConfig
+    from gateway.hooks import ProfileHookRegistries
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_notifications import GatewayNotificationsMixin
+    from gateway.run_notifications_ownership import GatewayNotificationOwnershipMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_topics import GatewayTopicThreadsMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_hygiene import GatewayTurnHygieneMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -193,7 +204,7 @@ def _resolve_channel_runtime(runner, source, model, runtime_kwargs) -> tuple[str
     from gateway.run import _get_channel_override, _resolve_runtime_agent_kwargs_for_provider
 
     cfg = runner._serving_channel_config(source) if source is not None else None
-    if cfg:
+    if cfg and source is not None:  # cfg is only ever set for a real source
         ch = _get_channel_override(
             cfg, source.platform, str(source.chat_id) if source.chat_id else "",
             thread_id=str(source.thread_id) if getattr(source, "thread_id", None) else None,
@@ -212,6 +223,44 @@ def _resolve_channel_runtime(runner, source, model, runtime_kwargs) -> tuple[str
 
 
 class GatewayTurnPrepareMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _apply_session_model_override = GatewayAgentCacheMixin._apply_session_model_override
+        _bind_adapter_run_generation = GatewayAgentCacheMixin._bind_adapter_run_generation
+        _cache_session_source = GatewayRunner._cache_session_source
+        _clear_conversation_scope = GatewayAgentCacheMixin._clear_conversation_scope
+        _clear_session_env = GatewayRunner._clear_session_env
+        _deliver_platform_notice = GatewayNotificationsMixin._deliver_platform_notice
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _hmwa_run_session_hygiene = GatewayTurnHygieneMixin._hmwa_run_session_hygiene
+        _is_session_run_current = GatewayAgentCacheMixin._is_session_run_current
+        _is_telegram_topic_lane = GatewayTopicThreadsMixin._is_telegram_topic_lane
+        _mark_durable_active_turn = GatewayInboundMixin._mark_durable_active_turn
+        _peek_session_state = GatewayRunner._peek_session_state
+        _pinned_session_context_prompt = GatewayAgentCacheMixin._pinned_session_context_prompt
+        _prepare_profile_scoped_inbound_message_text = GatewayInboundMixin._prepare_profile_scoped_inbound_message_text
+        _record_telegram_topic_binding = GatewayTopicThreadsMixin._record_telegram_topic_binding
+        _recover_telegram_lobby_thread_id = GatewayTopicThreadsMixin._recover_telegram_lobby_thread_id
+        _rehydrate_prompt_pins = GatewayAgentCacheMixin._rehydrate_prompt_pins
+        _rehydrate_session_model_override = GatewayAgentCacheMixin._rehydrate_session_model_override
+        _reset_notice_session_info = GatewayTurnMixin._reset_notice_session_info
+        _resolve_async_delegation_session = GatewayNotificationOwnershipMixin._resolve_async_delegation_session
+        _resolve_session_key_or_none = GatewayRunner._resolve_session_key_or_none
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _session_state = GatewayRunner._session_state
+        _set_pending_turn_sidecar_notes = GatewayAgentCacheMixin._set_pending_turn_sidecar_notes
+        _set_session_env = GatewayRunner._set_session_env
+        _sync_telegram_topic_binding = GatewayTopicThreadsMixin._sync_telegram_topic_binding
+        _telegram_topic_profile_name = GatewayTopicThreadsMixin._telegram_topic_profile_name
+        _telegram_topic_publication_moved = GatewayTopicThreadsMixin._telegram_topic_publication_moved
+        _telegram_topic_publication_token = GatewayTopicThreadsMixin._telegram_topic_publication_token
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        _voice_channel_sidecar_note = GatewayAgentCacheMixin._voice_channel_sidecar_note
+        async_session_store = GatewayRunner.async_session_store
+        hooks: ProfileHookRegistries
+        persistence = GatewayRuntimeInitMixin.persistence
+        config: GatewayConfig
+
     def _run_still_current_fn(self, session_key: Optional[str], run_generation: Optional[int]) -> Callable[[], bool]:
         """Predicate: does this run's generation still own ``session_key``? (always True when untracked)."""
         def _run_still_current() -> bool:
@@ -254,6 +303,9 @@ class GatewayTurnPrepareMixin:
         _override_state = self._peek_session_state(skey) if skey else None
         override = _override_state.conversation.model_override if _override_state else None
         managed_oauth = _session_override_uses_managed_oauth(override)
+        # Only read on paths where ``override`` is truthy, which is exactly when these are assigned below.
+        override_model = model
+        override_runtime: dict[str, Any] = {}
         if override:
             override_model = override.get("model", model)
             override_runtime = _session_override_snapshot(override)
@@ -328,7 +380,7 @@ class GatewayTurnPrepareMixin:
         model = _default_model_if_unset(model, runtime_kwargs)
         return _recover_or_remember_model(self, skey, model), runtime_kwargs
 
-    def _resolve_turn_agent_config(self, user_message: str, model: str, runtime_kwargs: dict, *,
+    def _resolve_turn_agent_config(self, user_message: str | None, model: str, runtime_kwargs: dict, *,
                                    tier: Any = _TIER_FROM_RUNNER) -> dict:
         """Effective model/runtime config for one turn. With `/fast` priority on, fast-mode
         ``request_overrides`` are deep-merged OVER the per-provider ones so both reach the model.
@@ -347,7 +399,7 @@ class GatewayTurnPrepareMixin:
         runtime["args"] = list(runtime["args"] or [])
         runtime["capabilities"] = dict(runtime["capabilities"] or {})
         base_request_overrides = dict(runtime_kwargs.get("request_overrides") or {})
-        route = {
+        route: dict[str, Any] = {
             "model": model,
             "runtime": runtime,
             "signature": (
@@ -372,7 +424,7 @@ class GatewayTurnPrepareMixin:
         route["request_overrides"] = _deep_merge_request_overrides(base_request_overrides, overrides or {})
         return route
 
-    def _sync_session_model_from_agent(self, session_id: str, agent: Any) -> None:
+    def _sync_session_model_from_agent(self, session_id: Optional[str], agent: Any) -> None:
         """Persist the runtime model/provider a gateway turn actually used (provider fallback can
         switch them after the row was created). Runs in the ``run_sync`` executor thread, so it
         calls the plain verbs, not their awaitable view."""
@@ -466,10 +518,12 @@ class GatewayTurnPrepareMixin:
             from gateway.session_authorities import active_authority
             from gateway.session_persistence import authority_persistence
             from persistence.core.errors import StoreUnavailable
-            authority, (owner, generation) = active_authority(self), claim
+            authority: Any = active_authority(self)
+            owner, generation = claim
             # /new and /reset latch a Stop for the claimed generation before they move the route;
             # /resume, /branch and compression don't, so those turns run where the route points.
             stopped = generation in (authority.pending_stops.get(owner), authority.delivered_stops.get(owner))
+            store: Any = None  # bound by the walrus below whenever the short-circuit reads it
             if stopped and (store := authority_persistence(authority)) is None:
                 raise StoreUnavailable(f"no storage handle for {authority.profile_id}")
             if stopped and session_entry.session_id not in await asyncio.to_thread(

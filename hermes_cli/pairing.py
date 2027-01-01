@@ -1,11 +1,17 @@
 """CLI commands for the DM pairing system."""
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
 def pairing_command(args):
     """Handle hermes pairing subcommands."""
     from gateway.pairing import PairingStore
 
     store = PairingStore()
-    handlers = {
+    handlers: dict[str | None, Callable[[], object]] = {
         "list": lambda: _cmd_list(store),
         "approve": lambda: _cmd_approve(store, args.platform, args.code),
         "revoke": lambda: _cmd_revoke(store, args.platform, args.user_id),

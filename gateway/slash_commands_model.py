@@ -18,6 +18,17 @@ from agent.i18n import t
 from gateway.platforms.event import MessageEvent
 from hermes_cli.config import atomic_config_write
 from utils import base_url_host_matches
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.platforms.base import _reply_anchor_for_event
+    from gateway.run import GatewayRunner
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
+    from gateway.slash_commands import GatewaySlashCommandsMixin
 
 logger = logging.getLogger("gateway.run")  # log-record parity with gateway/run.py
 
@@ -149,6 +160,37 @@ def _model_provider_listing_lines(providers) -> list[str]:
 
 class GatewayModelCommandsMixin:
     """Model-route slash commands (/model, /codex-runtime, /reasoning, /fast, /personality)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cached_agent_for = GatewaySlashCommandsMixin._cached_agent_for
+        _check_slash_access = GatewayBusySessionMixin._check_slash_access
+        _claim_one_turn_restore = GatewayAgentCacheMixin._claim_one_turn_restore
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _load_reasoning_config = GatewayConfigLoadersMixin._load_reasoning_config
+        _load_show_reasoning = GatewayConfigLoadersMixin._load_show_reasoning
+        _normalize_source_for_session_key = GatewayRunner._normalize_source_for_session_key
+        _parse_reasoning_command_args = GatewayConfigLoadersMixin._parse_reasoning_command_args
+        _peek_session_state = GatewayRunner._peek_session_state
+        _rehydrate_session_model_override = GatewayAgentCacheMixin._rehydrate_session_model_override
+        _reply_anchor_for_event = staticmethod(_reply_anchor_for_event)  # as run.py binds it
+        _reply_metadata = GatewaySlashCommandsMixin._reply_metadata
+        _request_slash_confirm = GatewayBusySessionMixin._request_slash_confirm
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _resolve_session_reasoning_config = GatewayConfigLoadersMixin._resolve_session_reasoning_config
+        _resolve_session_service_tier = GatewayConfigLoadersMixin._resolve_session_service_tier
+        _serving_channel_config = GatewayConfigLoadersMixin._serving_channel_config
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _session_model_overrides = GatewayRunner._session_model_overrides
+        _session_state = GatewayRunner._session_state
+        _set_session_reasoning_override = GatewayConfigLoadersMixin._set_session_reasoning_override
+        _set_session_service_tier_override = GatewayConfigLoadersMixin._set_session_service_tier_override
+        _snapshot_session_model_override = GatewayAgentCacheMixin._snapshot_session_model_override
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        _track_background_task = GatewaySlashCommandsMixin._track_background_task
+        _typed_command_prefix_for = GatewaySlashCommandsMixin._typed_command_prefix_for
+        async_session_store = GatewayRunner.async_session_store
 
     # ----------------------------------------------------------------- /model
 
@@ -376,7 +418,7 @@ class GatewayModelCommandsMixin:
         """This chat's ``channel_overrides`` entry (model/provider), or None."""
         from gateway.run import _get_channel_override
         cfg = self._serving_channel_config(source) if source is not None else None
-        if not cfg:
+        if source is None or not cfg:
             return None
         return _get_channel_override(
             cfg, source.platform, str(source.chat_id) if source.chat_id else "",
@@ -987,7 +1029,8 @@ class GatewayModelCommandsMixin:
         from gateway.approval_actor import opener_authority
         on_choice_selected.prompt_authority = opener_authority(event)  # only its opener (or an admin) taps it
         try:
-            result = await adapter.send_choice_picker(
+            picker: Any = adapter  # only the platform adapters that render choice pickers define this
+            result = await picker.send_choice_picker(
                 chat_id=event.source.chat_id, title=title, choices=choices, session_key=session_key,
                 on_choice_selected=on_choice_selected, metadata=self._reply_metadata(event),
             )
@@ -1032,7 +1075,7 @@ class GatewayModelCommandsMixin:
         _session_route = ((getattr(self, "_session_model_overrides", {}) or {}).get(session_key) or {})
         _model_cfg = {}
         with contextlib.suppress(Exception):  # fail-open on config read errors, like /model does
-            _model_cfg = _load_gateway_config(config_path=self.config_path).get("model", {}) or {}
+            _model_cfg = _load_gateway_config().get("model", {}) or {}
         _route = (
             _session_route.get("provider") or _model_cfg.get("provider"),
             _session_model or _model_cfg.get("default") or _model_cfg.get("model"),

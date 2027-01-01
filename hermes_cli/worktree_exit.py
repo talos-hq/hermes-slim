@@ -66,9 +66,9 @@ def ask_exit_choice(info: Optional[dict]) -> str:
         return KEEP
     if _still_in_use(info["path"]):
         return KEEP  # something still runs in there; never offer to delete it
-    from hermes_cli.curses_ui import curses_radiolist
+    from hermes_cli.curses_ui import RadioItem, curses_radiolist
     title = t(f"cli.worktree.exit_question_{state}", path=info["path"])
-    items = [t("cli.worktree.exit_choice_keep"), t("cli.worktree.exit_choice_archive"),
+    items: list[RadioItem] = [t("cli.worktree.exit_choice_keep"), t("cli.worktree.exit_choice_archive"),
              t("cli.worktree.exit_choice_discard")]
     try:  # Esc / Ctrl-C / a curses failure all resolve to Keep (index 0)
         idx = curses_radiolist(title, items, selected=0, cancel_returns=0)

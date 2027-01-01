@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Completion helpers (@-mention / path fuzzy ranking, repo file listing) for the complete.* RPCs.
 
 Bodies are rebound onto server.py's globals at install time (see
@@ -9,6 +10,16 @@ from __future__ import annotations
 import threading
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    import os
+    import subprocess
+    import time
+    from .agent_factory import _resolve_model
+    from .session_workdir import _normalize_completion_path
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -31,15 +42,15 @@ def _git_repo_files(root: str):
     if resolve_usable_git() is None:
         return
     from hermes_cli._subprocess_compat import noninteractive_git_env, windows_hide_flags
-    run_kw = dict(capture_output=True, timeout=2.0, check=False, stdin=subprocess.DEVNULL,
+    run_kw: dict[str, Any] = dict(capture_output=True, timeout=2.0, stdin=subprocess.DEVNULL,
                   creationflags=windows_hide_flags(), env=noninteractive_git_env())
     try:
-        top_result = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], **run_kw)
+        top_result = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], check=False, **run_kw)
         if top_result.returncode != 0:
             return
         top = top_result.stdout.decode("utf-8", "replace").strip()
         list_result = subprocess.run(
-            ["git", "-C", top, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], **run_kw)
+            ["git", "-C", top, "ls-files", "-z", "--cached", "--others", "--exclude-standard"], check=False, **run_kw)
         if list_result.returncode != 0:
             return
     except (OSError, subprocess.TimeoutExpired):

@@ -125,6 +125,7 @@ def build() -> dict[str, list]:
 
 
 def main() -> int:
+    assert __doc__ is not None  # the module docstring is the parser description
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail when the committed file is stale")
     args = parser.parse_args()

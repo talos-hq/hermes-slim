@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import suppress
 import json
 import logging
+from typing import Any
 import threading
 import urllib.request
 
@@ -133,7 +134,8 @@ def _kick_managed_boot(config: dict | None) -> None:
         try:
             from hermes_cli.local_runtime.bootstrap import ensure_local_runtime
 
-            ensure_local_runtime(_load_config_if_none(config))
+            runtime_config: Any = _load_config_if_none(config)
+            ensure_local_runtime(runtime_config)
         except Exception:
             logger.warning("on-demand managed-server boot failed", exc_info=True)
         finally:

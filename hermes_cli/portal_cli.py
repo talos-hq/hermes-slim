@@ -65,7 +65,8 @@ def _cmd_status(args) -> int:
         print("  Login:   hermes portal")
 
     # Provider selection (independent of auth)
-    model_cfg = config.get("model") if isinstance(config.get("model"), dict) else {}
+    model_raw = config.get("model")
+    model_cfg = model_raw if isinstance(model_raw, dict) else {}
     provider = str(model_cfg.get("provider") or "").strip().lower()
     if provider == "nous":
         print(f"  Model:   {color('✓ using Nous as inference provider', Colors.GREEN)}")

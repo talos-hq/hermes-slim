@@ -68,7 +68,7 @@ def _token_facts(k, process: int) -> tuple[str, int, int] | None:
     """``(user SID, TokenElevation, TokenSessionId)`` of *process*'s token, None when unreadable."""
     from gateway.runtime_bootstrap_windows import _token_sid
 
-    advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # ty: ignore[missing-attribute]
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # pyright: ignore[reportPlatformSpecificMember]
     advapi.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
     advapi.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
                                            ctypes.POINTER(wintypes.DWORD)]
@@ -99,7 +99,7 @@ def desktop_shell() -> Iterator[ShellProcess | None]:
     PID, so a shell that exits meanwhile cannot hand its PID (and the checks) to another process."""
     from gateway.runtime_bootstrap_windows import _process_sid
 
-    user32 = ctypes.WinDLL("user32", use_last_error=True)  # ty: ignore[missing-attribute]
+    user32 = ctypes.WinDLL("user32", use_last_error=True)  # pyright: ignore[reportPlatformSpecificMember]
     user32.GetShellWindow.restype = wintypes.HWND
     user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
     k = _kernel32()
@@ -140,7 +140,7 @@ class _ProcessInformation(ctypes.Structure):
 
 
 def _kernel32():
-    k = ctypes.WinDLL("kernel32", use_last_error=True)  # ty: ignore[missing-attribute]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)  # pyright: ignore[reportPlatformSpecificMember]
     k.GetCurrentProcess.restype = wintypes.HANDLE
     k.OpenProcess.restype = wintypes.HANDLE
     k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -160,8 +160,8 @@ def _kernel32():
 
 def _check(ok: int, what: str) -> None:
     if not ok:
-        err = ctypes.get_last_error()  # ty: ignore[missing-attribute]
-        raise OSError(0, f"{what}: {ctypes.FormatError(err).strip()}", None, err)  # ty: ignore[missing-attribute]
+        err = ctypes.get_last_error()  # pyright: ignore[reportPlatformSpecificMember]
+        raise OSError(0, f"{what}: {ctypes.FormatError(err).strip()}", None, err)  # pyright: ignore[reportPlatformSpecificMember]
 
 
 def _attribute_list(k, parent: wintypes.HANDLE, inherited) -> ctypes.Array:
@@ -191,7 +191,7 @@ def spawn_as_child_of(parent_process: int, argv: list[str], *, cwd: str, env: di
     remote, attrs = [], None
     try:
         with open(stdio_log, "ab", buffering=0) as out, open(os.devnull, "rb") as nul:
-            for local in (msvcrt.get_osfhandle(out.fileno()), msvcrt.get_osfhandle(nul.fileno())):  # ty: ignore[missing-attribute]
+            for local in (msvcrt.get_osfhandle(out.fileno()), msvcrt.get_osfhandle(nul.fileno())):  # pyright: ignore[reportPlatformSpecificMember]
                 dup = wintypes.HANDLE()
                 _check(k.DuplicateHandle(k.GetCurrentProcess(), local, parent, ctypes.byref(dup), 0, True,
                                          _DUPLICATE_SAME_ACCESS), "DuplicateHandle")
@@ -245,6 +245,7 @@ def exit_if_handed_to_shell(exit_diag) -> None:
         if not should_hand_to_shell(own_elevated=True, own_session=_session_of(os.getpid()), shell=shell):
             exit_diag("gateway.elevated_start", shell=repr(shell), outcome="runs elevated: no filtered desktop shell")
             return
+        assert shell is not None  # should_hand_to_shell is False for a missing shell
         argv = [sys.executable, *sys.orig_argv[1:]]
         try:
             # health: allow PS-P05 -- this same gateway relaunched: its own home and environment

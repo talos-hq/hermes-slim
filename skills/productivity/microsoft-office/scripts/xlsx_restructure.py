@@ -34,6 +34,7 @@ import argparse
 import json
 import re
 import sys
+from typing import Any
 
 from openpyxl import load_workbook
 from openpyxl.formatting.formatting import ConditionalFormattingList
@@ -99,6 +100,7 @@ def shift_range(rng, axis, idx, n, delete):
         if span is None:
             return None
         min_col, max_col = span
+    assert min_col is not None and max_col is not None
     start = f"{get_column_letter(min_col)}{min_row}"
     end = f"{get_column_letter(max_col)}{max_row}"
     return start if start == end and ":" not in rng else f"{start}:{end}"
@@ -113,6 +115,7 @@ class RefRewriter:
 
     def _shift_coord(self, coord):
         m = COORD_RE.match(coord)
+        assert m is not None
         col_abs, col, row_abs, row = m.groups()
         ci, ri = column_index_from_string(col.upper()), int(row)
         if self.axis == "rows":
@@ -132,6 +135,7 @@ class RefRewriter:
         if new_start is None or new_end is None:
             # spans may survive partial deletion: clamp via span math
             s, e = COORD_RE.match(start), COORD_RE.match(end)
+            assert s is not None and e is not None
             if self.axis == "rows":
                 span = shift_span(int(s.group(4)), int(e.group(4)),
                                   self.idx, self.n, self.delete)
@@ -248,6 +252,7 @@ def _rewrite_formulas(wb, rewriter, report):
 
 def _shift_freeze_panes(ws, axis, idx, n, delete, report):
     m = COORD_RE.match(ws.freeze_panes)
+    assert m is not None
     ci = column_index_from_string(m.group(2).upper())
     ri = int(m.group(4))
     if axis == "rows":
@@ -291,13 +296,14 @@ def main(argv=None):
 
     wb = load_workbook(args.file)
     ws = wb[args.sheet] if args.sheet else wb.active
+    assert ws is not None
     rewriter = RefRewriter(ws.title, axis, idx, n, delete)
-    report = {"ok": True, "sheet": ws.title, "axis": axis,
-              "op": "delete" if delete else "insert", "index": idx, "count": n,
-              "formulas": [], "merges": [], "tables": {}, "defined_names": {},
-              "validations": [], "conditional_formats": [],
-              "not_shifted": ["chart anchors", "images",
-                              "conditional-format rule formulas"]}
+    report: dict[str, Any] = {"ok": True, "sheet": ws.title, "axis": axis,
+                           "op": "delete" if delete else "insert", "index": idx, "count": n,
+                           "formulas": [], "merges": [], "tables": {}, "defined_names": {},
+                           "validations": [], "conditional_formats": [],
+                           "not_shifted": ["chart anchors", "images",
+                                           "conditional-format rule formulas"]}
 
     # 1. capture merge ranges (openpyxl does not move them), then unmerge
     old_merges = [str(r) for r in list(ws.merged_cells.ranges)]

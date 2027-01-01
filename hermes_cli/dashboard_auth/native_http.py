@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
@@ -88,10 +89,11 @@ async def _check_profile_scope(request, profile_id):
     elif path.startswith('/api/profiles/'):
         suffix = path.removeprefix('/api/profiles/')
         collection = profile_collection_route(path, request.method)
+        collection_key: Any = collection
         aggregate_selector = {
             'sessions': 'profile', 'sessions/sidebar': 'recents_profile',
             'projects/tree': 'profile', 'sessions/pull-requests': 'profile',
-        }.get(collection)
+        }.get(collection_key)
         if aggregate_selector:
             values = request.query_params.getlist(aggregate_selector)
             if not values:

@@ -327,7 +327,7 @@ def start_continuous(
     on_transcript: Callable[[str], None],
     on_status: Optional[Callable[[str], None]] = None,
     on_silent_limit: Optional[Callable[[], None]] = None,
-    silence_threshold: int = 200,
+    silence_threshold: float = 200,
     silence_duration: float = 3.0,
     auto_restart: bool = True,
     max_recording_seconds: float = 0.0,

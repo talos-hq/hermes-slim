@@ -216,11 +216,13 @@ def _pulse_socket_candidates() -> list[str]:
     # PULSE_SERVER may be "unix:/path", "unix:/path;..." or a bare path.
     parts = [p.strip() for p in env('PULSE_SERVER', '').split(';')]
     candidates = [p[len('unix:'):] for p in parts if p.startswith('unix:')]
-    if env('PULSE_RUNTIME_PATH'):
-        candidates.append(os.path.join(env('PULSE_RUNTIME_PATH'), 'native'))
-    if env('XDG_RUNTIME_DIR'):
-        candidates += [os.path.join(env('XDG_RUNTIME_DIR'), 'pulse', 'native'),
-                       os.path.join(env('XDG_RUNTIME_DIR'), 'pipewire-0')]
+    runtime_path = env('PULSE_RUNTIME_PATH')
+    if runtime_path:
+        candidates.append(os.path.join(runtime_path, 'native'))
+    xdg_runtime = env('XDG_RUNTIME_DIR')
+    if xdg_runtime:
+        candidates += [os.path.join(xdg_runtime, 'pulse', 'native'),
+                       os.path.join(xdg_runtime, 'pipewire-0')]
     return [c for c in candidates if c]
 
 
@@ -815,6 +817,7 @@ class AudioRecorder(_RecorderBase):
                 break
             except Exception as e:
                 with suppress(Exception):
+                    assert stream is not None
                     stream.close()
                 stream = None
                 # PortAudio paTimedOut (-9987): a cold host-API bridge (WSLg ALSA->Pulse

@@ -683,7 +683,7 @@ def _write_shared_nous_state(state: dict[str, Any], *, renewal: bool) -> None:
                 shared = {**held, _SHARED_RENEWAL_KEY: _nous_shared_shape(state)}
             else:
                 note_replacement(held, state)
-                if same and _SHARED_RENEWAL_KEY in held:
+                if same and held is not None and _SHARED_RENEWAL_KEY in held:  # same implies held is set
                     shared[_SHARED_RENEWAL_KEY] = held[_SHARED_RENEWAL_KEY]
             _save_private_json(path, shared, sort_keys=True)
         _oauth_trace(
@@ -1658,7 +1658,7 @@ def _nous_device_code_login(
     *, portal_base_url: Optional[str] = None, inference_base_url: Optional[str] = None,
     client_id: Optional[str] = None, scope: Optional[str] = None, open_browser: bool = True,
     timeout_seconds: float = 15.0, insecure: bool = False, ca_bundle: Optional[str] = None,
-    on_verification: Optional[Callable[[str, str], None]] = None) -> dict[str, Any]:
+    on_verification: Optional[Callable[[str, str], object]] = None) -> dict[str, Any]:
     """Run the Nous device-code flow and return full OAuth state without persisting."""
     from hermes_cli.auth import (
         PROVIDER_REGISTRY, _coerce_ttl_seconds, _is_remote_session, _optional_base_url,
@@ -1709,7 +1709,7 @@ def _nous_device_code_login(
         or requested_inference_url)
     if resolved_inference_url != requested_inference_url:
         print(f"Using portal-provided inference URL: {resolved_inference_url}")
-    auth_state = {
+    auth_state: dict[str, Any] = {
         "portal_base_url": portal_base_url, "inference_base_url": resolved_inference_url,
         "client_id": client_id, "scope": token_data.get("scope") or scope,
         "token_type": token_data.get("token_type", "Bearer"),
@@ -1749,7 +1749,7 @@ def _mirror_nous_state_best_effort(auth_state: dict[str, Any]) -> None:
 
 def step_up_nous_billing_scope(
     *, open_browser: bool = True, timeout_seconds: float = 15.0,
-    on_verification: Optional[Callable[[str, str], None]] = None) -> bool:
+    on_verification: Optional[Callable[[str, str], object]] = None) -> bool:
     """Re-run the device flow requesting ``billing:manage`` (step-up on 403 insufficient_scope).
 
     The user must be ADMIN/OWNER and select "Allow Remote Spending" in the portal, else the
@@ -1818,6 +1818,7 @@ def _pick_nous_model_after_login(
     unavailable_models: list = []
     unavailable_message = ""
     _policy_narrowed = False
+    pricing: dict[str, dict[str, str]] = {}  # bound in the block below; read only once model_ids is non-empty
     if model_ids:
         pricing = get_pricing_for_provider("nous")
         # Force fresh account data so recent credit purchases are reflected immediately.

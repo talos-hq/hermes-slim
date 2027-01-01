@@ -318,7 +318,8 @@ def _twilio_owned_numbers(limit: int = 50) -> list[OwnedTwilioNumber]:
     for item in items:
         if not isinstance(item, dict):
             continue
-        caps = item.get("capabilities") if isinstance(item.get("capabilities"), dict) else {}
+        raw_caps = item.get("capabilities")
+        caps = raw_caps if isinstance(raw_caps, dict) else {}
         results.append(
             OwnedTwilioNumber(
                 sid=str(item.get("sid", "")),
@@ -912,7 +913,7 @@ def _vapi_call(
         ("phone", "vapi", "model"),
         default=VAPI_DEFAULT_MODEL,
     )
-    assistant = {
+    assistant: dict[str, Any] = {
         "model": {
             "provider": "openai",
             "model": model,

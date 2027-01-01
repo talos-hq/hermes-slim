@@ -13,6 +13,7 @@ import urllib.request
 import urllib.response
 from concurrent.futures import Future
 from contextlib import suppress
+from typing import Any
 
 _MAX_OUTSTANDING_ATTEMPTS = 4
 _attempt_lock = threading.Lock()
@@ -73,15 +74,16 @@ class _DeadlineHandler(urllib.request.HTTPHandler, urllib.request.HTTPSHandler):
         super().__init__()
         self.budget = budget
 
-    def http_open(self, request):
+    def http_open(self, req):
         def connection(*args, **kwargs):
             client = http.client.HTTPConnection(*args, **kwargs)
-            client._create_connection = self.budget.connect
+            marked: Any = client
+            marked._create_connection = self.budget.connect
             return client
-        return self.do_open(connection, request)
+        return self.do_open(connection, req)
 
-    def https_open(self, request):
-        return self.do_open(lambda *a, **kw: _HTTPSConnection(*a, budget=self.budget, **kw), request)
+    def https_open(self, req):
+        return self.do_open(lambda *a, **kw: _HTTPSConnection(*a, budget=self.budget, **kw), req)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

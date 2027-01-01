@@ -12,6 +12,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+from typing import Any
 import uuid
 
 
@@ -144,6 +145,7 @@ def short_alias(directory: Path, link: Path) -> Path:
     native build outputs over 260 characters (LNK1104). uv keeps the spelling it
     is given, so builds run under the junction while the bytes stay in the cache.
     """
+    _winapi: Any
     import _winapi
 
     from pm.filesystem import is_junction
@@ -198,7 +200,7 @@ def native_cache_path(cache: Path, env: Mapping[str, str]) -> Path:
             "WindowsSdkDir", "INCLUDE", "LIB", "LIBPATH", "OPENSSL_DIR", "OPENSSL_LIB_DIR",
             "OPENSSL_INCLUDE_DIR", "OPENSSL_STATIC"}
     selected = {key: value for key, value in env.items() if key in keys or key.startswith("CC_")}
-    identity = {"recipe": 1, "target": target, "host": platform.platform(),
+    identity: dict[str, Any] = {"recipe": 1, "target": target, "host": platform.platform(),
                 "libc": platform.libc_ver(), "inputs": selected, "probes": [], "openssl": {}}
     commands = [["rustc", "-vV"]]
     if target.startswith("win32"):

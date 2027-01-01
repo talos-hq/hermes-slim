@@ -116,7 +116,7 @@ def is_viewer_turn_with_approver() -> bool:
         return any("session:approve" in member.capabilities for member in live.subscribers.values())
 
 
-def set_current_session_key(session_key: str) -> contextvars.Token[str]:
+def set_current_session_key(session_key: str | None) -> contextvars.Token[str]:
     """Bind the active approval session key to the current context."""
     return _approval_session_key.set(session_key or "")
 
@@ -217,7 +217,7 @@ _NOTIFIER_BLIND_APPROVAL_PLATFORMS = frozenset({"webhook", "msgraph_webhook"})
 # no one to answer it, so the turn resolves from ``approvals.unattended_mode`` like a webhook turn.
 # All three, or an unattended turn launders a refused write through a background process or a
 # delegation whose result turn would run it. A person's steer joining the turn clears its origin.
-_UNATTENDED_TURN_STARTERS = {"kanban_wake": "a Kanban notification",
+_UNATTENDED_TURN_STARTERS: dict[str | None, str] = {"kanban_wake": "a Kanban notification",
                              "process_notification": "a background process notification",
                              "delegation_result": "a background delegation's result"}
 

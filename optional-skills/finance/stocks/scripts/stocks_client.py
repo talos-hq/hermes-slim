@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone, UTC
 from http.cookiejar import CookieJar
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -196,7 +197,7 @@ def yf_chart(symbol: str, interval: str = "1d", range_: str = "1d") -> dict | No
         params["crumb"] = crumb
     qs = urllib.parse.urlencode(params)
     url = f"{YF_BASE}/v8/finance/chart/{urllib.parse.quote(symbol)}?{qs}"
-    data = fetch_url(url)
+    data: Any = fetch_url(url)
     if data is None:
         # fallback to query2
         url2 = f"{YF_BASE2}/v8/finance/chart/{urllib.parse.quote(symbol)}?{qs}"
@@ -211,7 +212,7 @@ def yf_search(query: str, count: int = 5) -> dict | None:
         params["crumb"] = crumb
     qs = urllib.parse.urlencode(params)
     url = f"{YF_BASE}/v1/finance/search?{qs}"
-    data = fetch_url(url)
+    data: Any = fetch_url(url)
     if data is None:
         url2 = f"{YF_BASE2}/v1/finance/search?{qs}"
         data = fetch_url(url2)
@@ -227,7 +228,7 @@ def yf_quote_summary(symbol: str) -> dict | None:
         params["crumb"] = crumb
     qs = urllib.parse.urlencode(params)
     url = f"{YF_BASE}/v11/finance/quoteSummary/{urllib.parse.quote(symbol)}?{qs}"
-    data = fetch_url(url)
+    data: Any = fetch_url(url)
     if data is None:
         url2 = f"{YF_BASE2}/v11/finance/quoteSummary/{urllib.parse.quote(symbol)}?{qs}"
         data = fetch_url(url2)
@@ -306,7 +307,7 @@ def extract_quote_from_chart(symbol: str, chart_data: dict) -> dict:
 
 def extract_quote_summary_fields(qs_data: dict) -> dict:
     """Extract PE, market cap, etc. from quoteSummary response."""
-    out = {
+    out: dict[str, object] = {
         "market_cap": None,
         "pe_ratio": None,
         "52w_high": None,
@@ -353,7 +354,7 @@ def cmd_quote(symbols: list[str]) -> None:
 
     for sym in symbols:
         sym = sym.upper().strip()
-        entry = {"symbol": sym, "data_source": "Yahoo Finance"}
+        entry: dict[str, object] = {"symbol": sym, "data_source": "Yahoo Finance"}
 
         # Fetch chart for price data
         chart_data = yf_chart(sym, interval="1d", range_="1d")

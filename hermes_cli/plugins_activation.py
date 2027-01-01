@@ -175,6 +175,7 @@ def activate_plugin_now(name: str, *, in_process: bool = True) -> dict[str, Any]
     if gateway_error := (gateway_activation or {}).get("load_error"):
         # The gateway's own import result decides what the gateway serves, whatever this process loaded.
         now = {k: v for k, v in ((activation or {}).get("activated_now") or {}).items() if k != "provider"}
+        assert gateway_activation is not None  # a load_error comes only from a gateway activation dict
         activation = {**(activation or gateway_activation), "activated_now": now, "load_error": gateway_error}
     result = {"gateway_reloaded": reloaded, "activation": activation,
               "restart_required": not reloaded or bool(missing)}
@@ -380,6 +381,8 @@ def activation_hint(result: dict[str, Any]) -> str:
         if has_activation_details or not _gateway_present():
             return "\n".join(lines)
         return "\n".join([*lines, "Restart the gateway for the plugin to take effect:\n  hermes gateway restart"])
+    now: dict[str, Any]
+    deferred: dict[str, Any]
     now, deferred = act.get("activated_now") or {}, act.get("deferred") or {}
     parts = []
     if now:

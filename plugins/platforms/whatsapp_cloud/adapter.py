@@ -24,20 +24,24 @@ import shutil
 import uuid
 from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Iterable, Optional
 
 try:
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+    web = None
 try:
     import httpx
     HTTPX_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     HTTPX_AVAILABLE = False
-    httpx = None  # type: ignore[assignment]
+    httpx = None
 
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms._shared import config_connected_extra
@@ -260,7 +264,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     def _normalize_allow_ids(cls, ids: set[str]) -> set[str]:
         return {cls._normalize_allow_id(entry) for entry in ids}
 
-    def _entry_matches(self, entries, target: str) -> bool:
+    def _entry_matches(self, entries: Optional[Iterable[str]], target: str) -> bool:
         """Match phone aliases while treating Cloud BSUIDs as exact principals."""
         entries = set(entries or ())
         target = str(target).strip()
@@ -353,7 +357,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     async def _post_messages(self, payload: dict[str, Any], *, fail_log: str, reject_log: str, reject_args: tuple = ()) -> tuple[list, Optional[str]]:
         """POST one /messages payload. Returns ``(response messages[], None)`` or ``([], error)``."""
         try:
-            resp = await self._http_client.post(self._graph_url("messages"), headers=self._auth_headers(), json=payload)
+            client: Any = self._http_client  # None raises inside this try, which logs and returns
+            resp = await client.post(self._graph_url("messages"), headers=self._auth_headers(), json=payload)
         except Exception as exc:
             logger.exception(fail_log)
             return [], str(exc) or type(exc).__name__
@@ -519,7 +524,7 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     def _approval_request_ids(self) -> OrderedDict[str, str]:
         """approval_id → ``approval.gate`` request id; created on first use, like Telegram's
         ``_approval_counter``, so adapters assembled without ``__init__`` still resolve."""
-        return self.__dict__.setdefault("_exec_approval_request_ids", OrderedDict())
+        return vars(self).setdefault("_exec_approval_request_ids", OrderedDict())
 
     async def _send_exec_approval_prompt(self, prompt: ExecApprovalPrompt) -> SendResult:
         """Approve / Deny buttons only (a 3-button cap leaves no room for the session/always
@@ -622,24 +627,28 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         return result
 
     # ``**kwargs`` absorbs base-class args (e.g. ``metadata``) the Cloud API has no use for.
-    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_image(self, chat_id: str, image_url: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+                         metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_from_path_or_link(chat_id, image_url, "image", caption=caption, reply_to=reply_to)
 
-    async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+                              metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_from_path_or_link(chat_id, image_path, "image", caption=caption, reply_to=reply_to)
 
-    async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+    async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
+                         metadata: Optional[dict[str, Any]] = None, **kwargs) -> SendResult:
         return await self._send_media_from_path_or_link(chat_id, video_path, "video", caption=caption, reply_to=reply_to)
 
     async def send_document(
-        self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None, reply_to: Optional[str] = None, **kwargs,
+        self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None, reply_to: Optional[str] = None,
+        metadata: Optional[dict[str, Any]] = None, **kwargs,
     ) -> SendResult:
         return await self._send_media_from_path_or_link(
             chat_id, file_path, "document", caption=caption, filename=file_name or os.path.basename(file_path), reply_to=reply_to,
         )
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None, reply_to: Optional[str] = None,
-                         is_voice: Optional[bool] = None, **kwargs) -> SendResult:
+                         metadata: Optional[dict[str, Any]] = None, is_voice: Optional[bool] = None, **kwargs) -> SendResult:
         """Voice message: ``audio/ogg; codecs=opus`` renders as a voice bubble, so a
         local MP3 (Hermes TTS output) is converted via ffmpeg first; other audio is sent as-is.
         A plain audio MEDIA file (``is_voice=False``) is never converted into a voice bubble."""
@@ -679,7 +688,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
     async def _graph_get(self, url: str, headers: dict[str, str], what: str, media_id: str) -> Any:
         """GET with the download path's uniform failure logging; None on exception or non-200."""
         try:
-            resp = await self._http_client.get(url, headers=headers)
+            client: Any = self._http_client  # None raises inside this try, which logs and returns None
+            resp = await client.get(url, headers=headers)
         except Exception:
             logger.exception("[whatsapp_cloud] media %s fetch raised (id=%s)", what, media_id)
             return None
@@ -1026,10 +1036,10 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
         return [local_path], [dl_mime or inbound_mime or "application/octet-stream"], body
 
     @staticmethod
-    def _inject_document_text(media_urls: list[str], body: str) -> tuple[str, list[bool]]:
+    def _inject_document_text(media_urls: list[str], body: str) -> tuple[str, list[Optional[bool]]]:
         """Prepend text-readable document contents (≤100KB) to the body; returns
         ``(body, media_text_inlined)`` with one flag per ``media_urls`` entry (True = injected)."""
-        inlined = [False] * len(media_urls)
+        inlined: list[Optional[bool]] = [False] * len(media_urls)
         for i, doc in enumerate(map(Path, media_urls)):
             if doc.suffix.lower() not in _TEXT_INJECT_EXTS:
                 continue
@@ -1074,7 +1084,8 @@ class WhatsAppCloudAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             return None
         if not self._should_process_message({"chatId": chat_id, "senderId": sender_id, "isGroup": False, "body": body}):
             return None
-        media_urls, media_types, media_text_inlined = [], [], []
+        media_urls, media_types = [], []
+        media_text_inlined: list[Optional[bool]] = []
         if msg_type_str in _INBOUND_MEDIA_KINDS:
             media_urls, media_types, body = await self._collect_inbound_media(msg_type_str, raw_message, body)
             if msg_type_str == "document" and media_urls and not caption_is_command(body):

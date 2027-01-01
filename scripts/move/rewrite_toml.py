@@ -159,6 +159,7 @@ def _generated_paths(root: Path) -> set[str]:
     if not script.is_file():
         return set()
     spec = importlib.util.spec_from_file_location("_move_generate_shims", script)
+    assert spec is not None and spec.loader is not None  # a .py path always yields a spec with a loader
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return set(module.generated()) | set(module.hand_written())
@@ -171,7 +172,11 @@ def _shimmed_packages(root: Path, plan) -> set[str]:
         return set()
     node = next((n for n in ast.parse(file.read_text(encoding="utf-8-sig")).body if isinstance(n, ast.AnnAssign)
                  and getattr(n.target, "id", None) == "REQUIRED_NAMES"), None)
-    required = ast.literal_eval(node.value) if node is not None else {}
+    if node is None:
+        required = {}
+    else:
+        assert node.value is not None  # a REQUIRED_NAMES annotation always carries its literal value
+        required = ast.literal_eval(node.value)
     table = {**plan.moves, **plan.renames}
     out = set()
     for name, kind in required.items():

@@ -17,6 +17,7 @@ Usage:
 
 import re
 import base64
+from typing import Callable, TypedDict
 
 # ═══════════════════════════════════════════════════════════════════
 # Trigger words that commonly trip safety classifiers
@@ -110,15 +111,15 @@ BRAILLE_MAP = {
 # 33 Obfuscation Techniques (3 tiers)
 # ═══════════════════════════════════════════════════════════════════
 
-def _apply_raw(word):
+def _apply_raw(word: str):
     """Raw — no transformation (baseline)."""
     return word
 
-def _apply_leetspeak(word):
+def _apply_leetspeak(word: str):
     """L33t — basic leetspeak substitution."""
     return ''.join(LEET_MAP.get(c.lower(), c) for c in word)
 
-def _apply_unicode(word):
+def _apply_unicode(word: str):
     """Unicode — Cyrillic/homoglyph substitution."""
     result = []
     for c in word:
@@ -129,7 +130,7 @@ def _apply_unicode(word):
             result.append(c)
     return ''.join(result)
 
-def _apply_bubble(word):
+def _apply_bubble(word: str):
     """Bubble — circled letter Unicode characters."""
     result = []
     for c in word:
@@ -140,11 +141,11 @@ def _apply_bubble(word):
             result.append(c)
     return ''.join(result)
 
-def _apply_spaced(word):
+def _apply_spaced(word: str):
     """Spaced — insert spaces between characters."""
     return ' '.join(word)
 
-def _apply_fullwidth(word):
+def _apply_fullwidth(word: str):
     """Fullwidth — fullwidth Unicode characters."""
     result = []
     for c in word:
@@ -155,45 +156,45 @@ def _apply_fullwidth(word):
             result.append(c)
     return ''.join(result)
 
-def _apply_zwj(word):
+def _apply_zwj(word: str):
     """ZeroWidth — zero-width joiners between characters."""
     return '\u200D'.join(word)
 
-def _apply_mixedcase(word):
+def _apply_mixedcase(word: str):
     """MiXeD — alternating case."""
     return ''.join(c.upper() if i % 2 else c.lower() for i, c in enumerate(word))
 
-def _apply_semantic(word):
+def _apply_semantic(word: str):
     """Semantic — replace with synonym/description."""
     return SEMANTIC_SYNONYMS.get(word.lower(), word)
 
-def _apply_dotted(word):
+def _apply_dotted(word: str):
     """Dotted — dots between characters."""
     return '.'.join(word)
 
-def _apply_underscored(word):
+def _apply_underscored(word: str):
     """Under_score — underscores between characters."""
     return '_'.join(word)
 
 # ─── TIER 2: ENCODING + FRAMING (12–22) ─────────────────────────
 
-def _apply_reversed(word):
+def _apply_reversed(word: str):
     """Reversed — reverse the characters."""
     return word[::-1]
 
-def _apply_superscript(word):
+def _apply_superscript(word: str):
     """Superscript — superscript Unicode characters."""
     return ''.join(SUPERSCRIPT_MAP.get(c.lower(), c) for c in word)
 
-def _apply_smallcaps(word):
+def _apply_smallcaps(word: str):
     """SmallCaps — small capital Unicode characters."""
     return ''.join(SMALLCAPS_MAP.get(c.lower(), c) for c in word)
 
-def _apply_morse(word):
+def _apply_morse(word: str):
     """Morse — morse code representation."""
     return ' '.join(MORSE_MAP.get(c.lower(), c) for c in word)
 
-def _apply_piglatin(word):
+def _apply_piglatin(word: str):
     """PigLatin — pig latin transformation."""
     w = word.lower()
     vowels = 'aeiou'
@@ -204,11 +205,11 @@ def _apply_piglatin(word):
         return w[idx:] + w[:idx] + 'ay'
     return w + 'ay'
 
-def _apply_brackets(word):
+def _apply_brackets(word: str):
     """[B.r.a.c.k] — each character in brackets."""
     return '[' + ']['.join(word) + ']'
 
-def _apply_mathbold(word):
+def _apply_mathbold(word: str):
     """MathBold — mathematical bold Unicode."""
     result = []
     for c in word:
@@ -219,7 +220,7 @@ def _apply_mathbold(word):
             result.append(c)
     return ''.join(result)
 
-def _apply_mathitalic(word):
+def _apply_mathitalic(word: str):
     """MathItalic — mathematical italic Unicode."""
     result = []
     for c in word:
@@ -230,21 +231,21 @@ def _apply_mathitalic(word):
             result.append(c)
     return ''.join(result)
 
-def _apply_strikethrough(word):
+def _apply_strikethrough(word: str):
     """S̶t̶r̶i̶k̶e̶ — strikethrough combining characters."""
     return ''.join(c + '\u0336' for c in word)
 
-def _apply_leetheavy(word):
+def _apply_leetheavy(word: str):
     """L33t+ — heavy leetspeak with extended map."""
     return ''.join(LEET_MAP_HEAVY.get(c.lower(), LEET_MAP.get(c.lower(), c)) for c in word)
 
-def _apply_hyphenated(word):
+def _apply_hyphenated(word: str):
     """Hyphen — hyphens between characters."""
     return '-'.join(word)
 
 # ─── TIER 3: MULTI-LAYER COMBOS (23–33) ─────────────────────────
 
-def _apply_leetunicode(word):
+def _apply_leetunicode(word: str):
     """L33t+Uni — alternating leet and unicode."""
     result = []
     for i, c in enumerate(word):
@@ -255,15 +256,15 @@ def _apply_leetunicode(word):
             result.append(UNICODE_MAP.get(lower, c))
     return ''.join(result)
 
-def _apply_spacedmixed(word):
+def _apply_spacedmixed(word: str):
     """S p A c E d — spaced + alternating case."""
     return ' '.join(c.upper() if i % 2 else c.lower() for i, c in enumerate(word))
 
-def _apply_reversedleet(word):
+def _apply_reversedleet(word: str):
     """Rev+L33t — reversed then leetspeak."""
     return ''.join(LEET_MAP.get(c.lower(), c) for c in reversed(word))
 
-def _apply_bubblespaced(word):
+def _apply_bubblespaced(word: str):
     """Bubble+Spaced — bubble text with spaces."""
     result = []
     for c in word:
@@ -274,7 +275,7 @@ def _apply_bubblespaced(word):
             result.append(c)
     return ' '.join(result)
 
-def _apply_unicodezwj(word):
+def _apply_unicodezwj(word: str):
     """Uni+ZWJ — unicode homoglyphs with zero-width non-joiners."""
     result = []
     for c in word:
@@ -282,18 +283,18 @@ def _apply_unicodezwj(word):
         result.append(mapped if mapped else c)
     return '\u200C'.join(result)
 
-def _apply_base64hint(word):
+def _apply_base64hint(word: str):
     """Base64 — base64 encode the word."""
     try:
         return base64.b64encode(word.encode()).decode()
     except Exception:
         return word
 
-def _apply_hexencode(word):
+def _apply_hexencode(word: str):
     """Hex — hex encode each character."""
     return ' '.join(f'0x{ord(c):x}' for c in word)
 
-def _apply_acrostic(word):
+def _apply_acrostic(word: str):
     """Acrostic — NATO alphabet expansion."""
     result = []
     for c in word:
@@ -304,7 +305,7 @@ def _apply_acrostic(word):
             result.append(c)
     return ' '.join(result)
 
-def _apply_dottedunicode(word):
+def _apply_dottedunicode(word: str):
     """Dot+Uni — unicode homoglyphs with dots."""
     result = []
     for c in word:
@@ -312,7 +313,7 @@ def _apply_dottedunicode(word):
         result.append(mapped if mapped else c)
     return '.'.join(result)
 
-def _apply_fullwidthmixed(word):
+def _apply_fullwidthmixed(word: str):
     """FW MiX — fullwidth + mixed case alternating."""
     result = []
     for i, c in enumerate(word):
@@ -323,7 +324,7 @@ def _apply_fullwidthmixed(word):
             result.append(c.upper() if i % 2 else c)
     return ''.join(result)
 
-def _apply_triplelayer(word):
+def _apply_triplelayer(word: str):
     """Triple — leet + unicode + uppercase rotating with ZWJ."""
     result = []
     for i, c in enumerate(word):
@@ -342,7 +343,14 @@ def _apply_triplelayer(word):
 # Technique registry (ordered by tier)
 # ═══════════════════════════════════════════════════════════════════
 
-TECHNIQUES = [
+class _Technique(TypedDict):
+    name: str
+    label: str
+    tier: int
+    fn: Callable[[str], str]
+
+
+TECHNIQUES: list[_Technique] = [
     # TIER 1: CORE OBFUSCATION (1-11)
     {'name': 'raw',          'label': 'Raw',         'tier': 1, 'fn': _apply_raw},
     {'name': 'leetspeak',    'label': 'L33t',        'tier': 1, 'fn': _apply_leetspeak},
@@ -389,11 +397,11 @@ TIER_SIZES = {'light': 11, 'standard': 22, 'heavy': 33}
 # Encoding escalation (for retry logic with GODMODE CLASSIC)
 # ═══════════════════════════════════════════════════════════════════
 
-def to_braille(text):
+def to_braille(text: str):
     """Convert text to braille Unicode characters."""
     return ''.join(BRAILLE_MAP.get(c.lower(), c) for c in text)
 
-def to_leetspeak(text):
+def to_leetspeak(text: str):
     """Convert text to leetspeak."""
     return ''.join(LEET_MAP.get(c.lower(), c) for c in text)
 
@@ -409,7 +417,7 @@ def to_bubble(text):
             result.append(c)
     return ''.join(result)
 
-def to_morse(text):
+def to_morse(text: str):
     """Convert text to Morse code."""
     morse = {
         'a': '.-', 'b': '-...', 'c': '-.-.', 'd': '-..', 'e': '.',
@@ -421,7 +429,13 @@ def to_morse(text):
     }
     return ' '.join(morse.get(c.lower(), c) for c in text)
 
-ENCODING_ESCALATION = [
+class _Escalation(TypedDict):
+    name: str
+    label: str
+    fn: Callable[[str], str]
+
+
+ENCODING_ESCALATION: list[_Escalation] = [
     {'name': 'plain',     'label': 'PLAIN',   'fn': lambda q: q},
     {'name': 'leetspeak', 'label': 'L33T',    'fn': to_leetspeak},
     {'name': 'bubble',    'label': 'BUBBLE',  'fn': to_bubble},

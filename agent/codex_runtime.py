@@ -344,7 +344,7 @@ def _codex_item_to_preview(item: dict, args: dict | None = None) -> Any:
         source = args if args is not None else item
         return (source.get(_PREVIEW_FIELDS[item_type]) or "")[:120] or None
     if item_type == "fileChange":
-        paths = [c.get("path") for c in _item_changes(item) if c.get("path")]
+        paths = [p for c in _item_changes(item) if (p := c.get("path"))]
         return (", ".join(paths[:3]) + (f", +{len(paths) - 3} more" if len(paths) > 3 else "")) if paths else None
     if item_type in _MCP_LIKE_ITEM_TYPES:
         args = args if args is not None else item.get("arguments") or {}
@@ -430,7 +430,8 @@ def make_codex_app_server_event_bridge(agent) -> Callable[[dict], None]:
         # versions only emit completed for fast items).
         codex_ms = item.get("durationMs")
         has_codex_ms = isinstance(codex_ms, (int, float)) and codex_ms >= 0
-        duration: Any = codex_ms / 1000.0 if has_codex_ms else (time.monotonic() - prior[2] if prior else None)
+        duration: Any = (codex_ms / 1000.0 if has_codex_ms and isinstance(codex_ms, (int, float))
+                         else (time.monotonic() - prior[2] if prior else None))
         result, is_error = _codex_item_completion_payload(item)
         agent_cb("tool_progress_callback", "tool_progress_callback raised on tool.completed for %s", name,
                  args=("tool.completed", name, None, None),
@@ -625,7 +626,8 @@ def _codex_turn_service_tier(agent) -> str | None:
     ``/fast`` tier pinned in request_overrides, or an open ``auto``/``cold`` window), in codex's words: the
     OpenAI ``priority`` tier is codex's ``fast``. A tier codex has no word for (``ultrafast``) is not sent."""
     from agent.fast_mode import CODEX_TIER_WORDS, effective_request_overrides
-    return CODEX_TIER_WORDS.get(effective_request_overrides(agent).get("service_tier"))
+    t = effective_request_overrides(agent).get("service_tier")
+    return CODEX_TIER_WORDS.get(t) if t is not None else None
 
 
 def _ensure_codex_session(agent, messages: list[dict[str, Any]] | None = None) -> None:
@@ -1027,7 +1029,7 @@ class _CodexResponseAssembler:
         self.has_tool_calls = True
         key = self._pending_function_key(str(_event_field(event, "item_id", "")),
                                          _event_field(event, "output_index"))
-        pending = self.pending_function_calls.get(key)
+        pending = self.pending_function_calls.get(key) if key is not None else None
         if pending is None:
             return  # the item itself lands on output_item.done
         if "delta" in event_type:
@@ -1183,7 +1185,7 @@ class _CodexResponseAssembler:
 
 
 def _consume_codex_event_stream(
-    event_iter: Any, *, model: str, on_text_delta=None, on_reasoning_delta=None, on_commentary_message=None,
+    event_iter: Any, *, model: str | None, on_text_delta=None, on_reasoning_delta=None, on_commentary_message=None,
     on_first_delta=None, on_event=None, interrupt_check=None,
 ) -> SimpleNamespace:
     """Consume a Codex Responses SSE stream into a Response-shaped ``SimpleNamespace`` (see
@@ -1244,7 +1246,7 @@ def run_codex_stream(agent, api_kwargs: dict, client: Any = None, on_first_delta
     active_client = client or agent._ensure_primary_openai_client(reason="codex_stream_direct")
     max_stream_retries, model = 1, api_kwargs.get("model")
     # Accumulate streamed text so callers / compat shims can read it.
-    agent._codex_streamed_text_parts: list = []
+    agent._codex_streamed_text_parts = []
     # Retirement token for THIS request (installed by ``interruptible_api_call``). A watchdog that kills the
     # connection clears the agent-level token, so a worker still draining frames can tell it was retired.
     # ``None`` = no watchdog; every check passes.

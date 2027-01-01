@@ -114,8 +114,9 @@ def setup_failure_class(exc: BaseException) -> str:
     from hermes_cli.auth_error_copy import is_cancelled, is_device_code_expired, is_network_error
 
     names = {cls.__name__ for cls in type(exc).__mro__}
-    if isinstance(getattr(exc, "setup_failure_class", None), str):  # classified where it was raised
-        return exc.setup_failure_class
+    classified = getattr(exc, "setup_failure_class", None)
+    if isinstance(classified, str):  # classified where it was raised
+        return classified
     # Esc in the setup menus, or consent declined on the provider's page.
     if is_cancelled(exc) or "_SetupCancelled" in names or getattr(exc, "oauth_error_code", "") == "access_denied":
         return "cancelled"

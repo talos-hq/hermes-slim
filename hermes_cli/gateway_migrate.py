@@ -30,10 +30,13 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Callable, Iterator, Optional
+from typing import TYPE_CHECKING, Callable, Iterator, Optional
 
 from agent.deadline import poll_until
 from hermes_cli.config import _set_nested, _write_user_config, require_readable_config_before_write
+
+if TYPE_CHECKING:
+    from gateway.config import GatewayConfig
 
 logger = logging.getLogger(__name__)
 
@@ -438,7 +441,7 @@ def _write_multiplex_flag(default_home: Path, value: bool) -> None:
 # --------------------------------------------------------------------------- preflight checks
 
 
-def _profile_gateway_config(home: Path):
+def _profile_gateway_config(home: Path) -> GatewayConfig:
     """This profile's ``GatewayConfig`` read exactly the way the multiplexer reads it: under the
     profile's own secret scope with multiplexing active, so a missing token stays missing instead of
     borrowing the CLI process's ``os.environ`` (which holds the launch profile's ``.env``).
@@ -562,7 +565,7 @@ def duplicate_credential_findings() -> list[str]:
     return duplicate_credential_lines(configs, homes)
 
 
-def _check_duplicate_credentials(plan: MigrationPlan, configs: dict[str, object]) -> None:
+def _check_duplicate_credentials(plan: MigrationPlan, configs: dict[str, GatewayConfig]) -> None:
     """BLOCKER: the same bot credential configured on two profiles — the multiplexer would park
     the duplicate adapter, so one profile's bot would go silent after migration."""
     plan.blockers.extend(duplicate_credential_lines(
@@ -633,7 +636,7 @@ def _listener_url(default_cfg, platform_value: str, profile: str) -> str:
     return f"http://{format_url_host(host)}:{port}/p/{profile}{tail}"
 
 
-def _check_secondary_port_binders(plan: MigrationPlan, configs: dict[str, object]) -> None:
+def _check_secondary_port_binders(plan: MigrationPlan, configs: dict[str, GatewayConfig]) -> None:
     """BLOCKER when a secondary enables a port-binding platform with no ``/p/<profile>/`` ingress
     (the multiplexer skips the whole profile); NOTICE (URL changes) when the ingress exists."""
     from gateway.config import SHARED_LISTENER_MIRROR_PLATFORMS, Platform, platform_binds_port
@@ -676,14 +679,14 @@ def _check_secondary_port_binders(plan: MigrationPlan, configs: dict[str, object
                 )
 
 
-_PREFLIGHT_CHECKS: tuple[Callable[[MigrationPlan, dict[str, object]], None], ...] = (
+_PREFLIGHT_CHECKS: tuple[Callable[[MigrationPlan, dict[str, GatewayConfig]], None], ...] = (
     _check_duplicate_credentials,
     _check_secondary_port_binders,
 )
 
 
-def _load_profile_configs(plan: MigrationPlan) -> dict[str, object]:
-    configs: dict[str, object] = {}
+def _load_profile_configs(plan: MigrationPlan) -> dict[str, GatewayConfig]:
+    configs: dict[str, GatewayConfig] = {}
     with _multiplex_read_mode():
         for profile in plan.profiles:
             try:

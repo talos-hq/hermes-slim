@@ -203,7 +203,7 @@ def _stored_breakdown(row, conversation, usage, *, tip, store) -> dict:
     from agent.usage_anchor import USAGE_ANCHOR_MODEL_CONFIG_KEY, anchored_reading
     breakdown = {'categories': [], 'estimated_total': 0}
     # No prompt until an agent first built one: nothing to measure yet, the contract's pre-build shape.
-    if prompt := (row.system_prompt if row is not None else None):
+    if row is not None and (prompt := row.system_prompt):
         breakdown = stored_context_breakdown(prompt, pinned_tool_defs(row.tool_pin), conversation)
     # The last provider reading while it still prices this transcript (what a resident agent would show).
     used, source = anchored_reading(conversation, (row.model_config if row is not None else {}).get(
@@ -277,7 +277,8 @@ def _idle_route(config: dict, model: str, row) -> tuple[str, str]:
     runtime resolver chose it, mirrors and env included) while the session's model and provider are still
     the ones it ran, else the route *config* names (a switch not sent on yet)."""
     from agent.usage_anchor import CONTEXT_ROUTE_MODEL_CONFIG_KEY
-    model_cfg = config.get('model') if isinstance(config.get('model'), dict) else {}
+    model_section = config.get('model')
+    model_cfg = model_section if isinstance(model_section, dict) else {}
     provider = str(model_cfg.get('provider') or '')
     ran = (row.model_config if row is not None else {}).get(CONTEXT_ROUTE_MODEL_CONFIG_KEY) or {}
     # The endpoint the call actually used wins over any reading of config: the runtime resolver ranks env

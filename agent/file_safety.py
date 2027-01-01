@@ -684,7 +684,7 @@ def classify_sandbox_mirror_target(path: str) -> Optional[dict]:
          if part == "sandboxes" and i + 5 < len(parts) and parts[i + 3] == "home" and parts[i + 4] == ".hermes"),
         None,
     )
-    if inner_idx is None:
+    if target is None or inner_idx is None:
         return None
     inner = str(Path(*parts[inner_idx + 1:])) if inner_idx + 1 < len(parts) else ""
     return _mirror_info(target, Path(*parts[: inner_idx + 1]), inner)

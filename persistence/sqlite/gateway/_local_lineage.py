@@ -22,7 +22,7 @@ def moved_receipts(conn, target_ids=None):
     # Match the partial expression index. TEXT is the affinity of sessions.id, including
     # when an older receipt contains a numeric JSON id. Only the fixed prefix is SQL text.
     target = "CAST(CASE WHEN json_valid(m.value) THEN json_extract(m.value, '$.entry.session_id') END AS TEXT)"
-    params = [len(POLICY_PREFIX) + 1]
+    params: list[int | str] = [len(POLICY_PREFIX) + 1]
     rows = "state_meta m JOIN sessions s"
     if target_ids is not None:
         if not target_ids:

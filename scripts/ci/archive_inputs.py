@@ -59,7 +59,7 @@ def historical_url(url: str) -> str | None:
 def _pin(name: str, row: dict, kind: str) -> InputPin:
     if not isinstance(row, dict) or not isinstance(row.get("url"), str):
         raise ValueError(f"{name}: invalid pinned input row")
-    return InputPin(name, row["url"], row.get("sha256"), kind)
+    return InputPin(name, row["url"], str(row.get("sha256") or ""), kind)
 
 
 def pinned_inputs(repo: Path, *, target: str | None = None, packages: set[str] | None = None) -> list[InputPin]:

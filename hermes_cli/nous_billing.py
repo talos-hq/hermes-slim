@@ -228,11 +228,11 @@ def _retry_after_seconds(headers: Any) -> Optional[int]:
 # server sent no ``message``). Business 403s (cli_billing_disabled / role_required /
 # no_payment_method / monthly_cap_exceeded / …) fall through to a generic BillingError carrying
 # code/recovery, using the raw error code as the message.
-_ERRORS_BY_CODE: dict[str, tuple[type[BillingError], str]] = {
+_ERRORS_BY_CODE: dict[str | None, tuple[type[BillingError], str]] = {
     "stripe_unavailable": (BillingStripeUnavailable, "Stripe is temporarily unavailable — try again shortly."),
     "upgrade_cap_exceeded": (BillingUpgradeCapExceeded, "Daily plan-change limit reached — try again tomorrow."),
 }
-_ERRORS_BY_STATUS_CODE: dict[tuple[int, str], tuple[type[BillingError], str]] = {
+_ERRORS_BY_STATUS_CODE: dict[tuple[int, str | None], tuple[type[BillingError], str]] = {
     (401, "session_revoked"): (BillingSessionRevoked, "Your session was logged out — log in again."),
     (403, "remote_spending_revoked"): (BillingRemoteSpendingRevoked, "Remote spending was stopped for this terminal."),
     (403, "insufficient_scope"): (BillingScopeRequired, "This action needs the billing:manage scope."),
@@ -257,7 +257,7 @@ def _raise_for_error(status: int, payload: dict[str, Any], headers: Any = None) 
     """
     p = payload if isinstance(payload, dict) else {}
     error = p.get("error")
-    common = {
+    common: dict[str, Any] = {
         "status": status, "error": error, "portal_url": _absolutize_portal_url(p.get("portalUrl")),
         "retry_after": _retry_after_seconds(headers), "payload": p,
         "actor": p.get("actor"), "code": p.get("code"), "recovery": p.get("recovery"),

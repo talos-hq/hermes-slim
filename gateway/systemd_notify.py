@@ -7,6 +7,7 @@ import contextlib
 import math
 import os
 import socket
+from typing import Any
 
 
 def _notify_socket() -> str:
@@ -59,7 +60,8 @@ class SystemdWatchdog:
     def _lag_tolerance(self) -> float:
         default = max(0.1, (self.interval_seconds or 0.0) * 0.25)
         with contextlib.suppress(TypeError, ValueError):
-            value = float(self._lag_tolerance_seconds)
+            tolerance: Any = self._lag_tolerance_seconds
+            value = float(tolerance)
             return max(0.0, value) if math.isfinite(value) else default
         return default
 

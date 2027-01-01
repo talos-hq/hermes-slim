@@ -10,6 +10,7 @@ from pathlib import Path
 import sys
 import tempfile
 import time
+from typing import Any
 
 
 def _exited(psutil, pid):
@@ -22,6 +23,9 @@ def _exited(psutil, pid):
 def main():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import psutil
+
+    # Annotated Any: the probe swaps psutil's private _ppid_map for the duration of one run.
+    psutil_hook: Any = psutil
 
     # Confine adoption to this disposable probe, not the test runner or gateway.
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
@@ -48,7 +52,7 @@ def main():
             "time.sleep(60)\n",
             encoding="utf-8",
         )
-        original = psutil._ppid_map
+        original = psutil_hook._ppid_map
         schedules = []
 
         def scheduling_map():
@@ -66,13 +70,13 @@ def main():
             schedules.append(len(mapping))
             return mapping
 
-        psutil._ppid_map = scheduling_map
+        psutil_hook._ppid_map = scheduling_map
         try:
             start = time.monotonic()
             result = _run_job_script(str(script), workdir=root)
             elapsed = time.monotonic() - start
         finally:
-            psutil._ppid_map = original
+            psutil_hook._ppid_map = original
         owned = psutil.Process().children(recursive=True)
         try:
             ids = json.loads(marker.read_text(encoding="utf-8"))

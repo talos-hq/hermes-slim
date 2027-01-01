@@ -21,6 +21,7 @@ import asyncio
 import json
 from dataclasses import asdict, replace
 from functools import partial
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -77,7 +78,7 @@ def _list(store, limit):
     # an item costs two more queries, so only the newest LIST_MAX are read; the unread badge counts that
     # window. The page is its newest *limit* by delivery time.
     ids = store.sessions.recent_model_config_key_ids(INBOX_MARKER, LIST_MAX)
-    items = [item for sid in ids if (item := _item(store, sid)) is not None]
+    items: list[dict[str, Any]] = [item for sid in ids if (item := _item(store, sid)) is not None]
     items.sort(key=lambda item: item['delivered_at'], reverse=True)
     return {'items': items[:limit], 'unread_count': sum(item['unread'] for item in items)}
 

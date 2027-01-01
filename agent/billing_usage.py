@@ -183,7 +183,8 @@ def usage_model_from_wire(value: Any) -> Optional[UsageModel]:
         return None
     known = {f.name for f in fields(UsageModel)}
     bars = {key: UsageBar(**bar) if isinstance(bar := value.get(key), dict) else None for key in ("plan_bar", "topup_bar")}
-    return UsageModel(**{**{k: v for k, v in value.items() if k in known}, **bars})
+    fields_kwargs: dict[str, Any] = {**{k: v for k, v in value.items() if k in known}, **bars}
+    return UsageModel(**fields_kwargs)
 
 
 def build_usage_model(*, timeout: float = 10.0) -> UsageModel:

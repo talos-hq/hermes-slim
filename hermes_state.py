@@ -311,11 +311,12 @@ class _SessionDB:
     @_held
     def create_session(self, session_id: "str", source: "str", **kwargs: "Any") -> "str":
         from persistence.conversation.sessions import NewSession
+        from persistence.core.identity import SessionId
 
         origin_json = kwargs.pop("origin_json", None)
         if origin_json is not None:
             kwargs["origin"] = _json.loads(origin_json)
-        return self._store.sessions.create(NewSession(session_id=session_id, source=source, **kwargs))
+        return self._store.sessions.create(NewSession(session_id=SessionId(session_id), source=source, **kwargs))
 
     @_held
     def end_session(self, session_id: "str", end_reason: "str") -> None:
@@ -452,9 +453,12 @@ class _SessionDB:
         include_ancestors: "bool" = False,
     ) -> "list[dict[str, Any]]":
         from persistence.conversation.messages import TranscriptRead
+        from persistence.core.identity import MessageId
 
         request = TranscriptRead(view=_transcript_view(include_inactive, include_compacted), limit=limit,
-                                 offset=offset, latest=latest, after_id=after_id, include_lineage=include_ancestors)
+                                 offset=offset, latest=latest,
+                                 after_id=None if after_id is None else MessageId(after_id),
+                                 include_lineage=include_ancestors)
         return [row.as_wire_row() for row in self._store.messages.read_transcript(session_id, request)]
 
     @_held

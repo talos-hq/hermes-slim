@@ -108,7 +108,7 @@ def _format_timestamp(ts: float | str | None) -> str:
                   "Failed to format timestamp %s: %s", ts, with_exc=True)
 
 
-def _get_session_meta(persistence, session_id: str) -> Optional[SessionRecord]:
+def _get_session_meta(persistence, session_id: str | None) -> Optional[SessionRecord]:
     """``sessions.get`` that degrades to None on error."""
     return _quiet(lambda: persistence.sessions.get(session_id), None,
                   "get_session failed for %s: %s", session_id, with_exc=True)
@@ -138,7 +138,7 @@ def _is_compaction_summary(content: str) -> bool:
     return bool(content) and content.lstrip().startswith(_COMPACTION_PREFIXES)
 
 
-def _resolve_to_parent(persistence, session_id: str) -> tuple[str, bool]:
+def _resolve_to_parent(persistence, session_id: str | None) -> tuple[str | None, bool]:
     """Walk parent_session_id to the root -> ``(root_id, has_compression_hop)``; the flag
     separates a compression-split lineage (parent summarised away) from a delegation
     lineage (child still visible to the parent)."""
@@ -154,7 +154,7 @@ def _resolve_to_parent(persistence, session_id: str) -> tuple[str, bool]:
     return cur, has_compression
 
 
-def _resolve_lineage(persistence, session_id: str) -> str:
+def _resolve_lineage(persistence, session_id: str | None) -> str | None:
     return _resolve_to_parent(persistence, session_id)[0]
 
 
@@ -232,12 +232,12 @@ def _excluded_lineage_roots(persistence, exclude_session_ids: list[str]) -> set[
     return roots
 
 
-def _same_lineage(persistence, a: str, b: str) -> bool:
+def _same_lineage(persistence, a: str | None, b: str | None) -> bool:
     a_root = _resolve_lineage(persistence, a)
     return bool(a_root and a_root == _resolve_lineage(persistence, b))
 
 
-def _session_left_live_context(persistence, session_id: str) -> bool:
+def _session_left_live_context(persistence, session_id: str | None) -> bool:
     """True when the transcript left everyone's live context: ``compression``
     (summarised into the child) or a fresh reset (child starts empty). Live delegation
     children (``end_reason is None``) and ``branched`` parents (copied verbatim into
@@ -516,7 +516,7 @@ def _derived_snippet(fts_snippet: Any, anchor: Optional[MessageRecord]) -> str:
     return ("..." if start else "") + window + ("..." if end < len(text) else "")
 
 
-def _hydrate_hit(persistence, lineage_root: str, hit: SearchHit, result_detail: str) -> Optional[dict[str, Any]]:
+def _hydrate_hit(persistence, lineage_root: str | None, hit: SearchHit, result_detail: str) -> Optional[dict[str, Any]]:
     """Discovery result from a surviving FTS row; None (dropped) if the view can't load."""
     hit_sid, msg_id = hit.session_id or lineage_root, hit.message_id
     try:
@@ -588,6 +588,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         exclude_sources=list(_HIDDEN_SESSION_SOURCES)), "FTS5 search failed: %s", "Search failed")
     if err:
         return err
+    assert raw_results is not None  # _loud returns an error whenever it returns no result
     # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
     # can't starve the user's own sessions out of the top `limit`; stable sort keeps BM25
     # order within each class.
@@ -599,7 +600,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             "broaden with OR (`alpha OR beta`), exact-match with quoted "
             "phrases, exclude with NOT, or prefix-match with `deploy*`."),
             **({"relaxed_from": relaxed_from} if relaxed_from is not None else {}))
-    seen_sessions: dict[str, Optional[SearchHit]] = {}
+    seen_sessions: dict[str | None, Optional[SearchHit]] = {}
     results = [title_result] if title_result else []
     if title_result and (title_lineage := title_result.pop("_lineage_root", None)):
         seen_sessions[title_lineage] = None  # the title match holds this lineage
@@ -711,11 +712,13 @@ def _search_session(persistence, session_id: str, query: str, role_filter: Optio
                 if own_sid else ((), None))
     if err:
         return err
+    assert own is not None  # _loud returns an error whenever it returns no result
     others = [sid for sid in scope if sid != own_sid]
     raw_results, err = (_loud(lambda: _search(_DISCOVER_SCAN_LIMIT, session_ids=others), "FTS5 search failed: %s",
                               "Search failed") if others and len(own) < limit else ((), None))
     if err:
         return err
+    assert raw_results is not None  # _loud returns an error whenever it returns no result
     # The default visibility hides a demoted tool result's superseded original (its full text), so a
     # compression continuation or another caller would lose it: add each other session's left-live rows.
     seen_ids = {r.message_id for r in (*own, *raw_results)}
@@ -800,6 +803,7 @@ def _read_session(persistence, session_id: str, head: int = 20, tail: int = 10, 
                       session_id)
     if err:
         return err
+    assert rows is not None  # _loud returns an error whenever it returns no result
     shaped = [_shape_message(m, max_content_len=_READ_MAX_CONTENT) for m in rows]
     total, truncated = len(shaped), len(shaped) > head + tail
     return _ok(mode="read", session_id=session_id, link=_session_link(session_id, link_profile),
@@ -863,7 +867,10 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
             "or session_id+around_message_id to scroll. " + _RESUME_HINT))
 
     out, err = _loud(_browse, "Error listing recent sessions: %s", "Failed to list recent sessions")
-    return err or out
+    if err:
+        return err
+    assert out is not None  # _loud returns an error whenever it returns no result
+    return out
 
 
 def _clamp_int(value, default: int, lo: int, hi: int) -> int:
@@ -874,7 +881,7 @@ def _clamp_int(value, default: int, lo: int, hi: int) -> int:
     return max(lo, min(value, hi))
 
 
-def _anchor_in_live_context(persistence, anchor_state, anchor_sid: str, current_session_id: str) -> bool:
+def _anchor_in_live_context(persistence, anchor_state, anchor_sid: str | None, current_session_id: str) -> bool:
     """True when the scroll anchor is still in the caller's active context (reject).
     Same-lineage history that LEFT live context (compacted rows, compression-ended
     parents, /new-reset predecessors) passes, so scroll never rejects a discovery result.
@@ -925,6 +932,7 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
                       "get_messages_around failed: %s", "failed to load messages")
     if err:
         return err
+    assert view is not None  # _loud returns an error whenever it returns no result
     messages = view.window
     extra = {}
     if not messages and owning and owning != session_id:

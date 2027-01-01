@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Completion / model-key / paste JSON-RPC handlers.
 
 Rebound onto server.py's globals at install time (``method_ctx.bind_module``), so
@@ -5,6 +6,30 @@ bodies reference server globals bare (``_ok``, ``_err``, ``_sessions``, ...).
 """
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    import contextlib
+    import os
+    from .agent_factory import _resolve_session_platform
+    from .server import _paste_counter
+    from .methods_complete_helpers import (
+        _FUZZY_FALLBACK_EXCLUDES,
+        _abs_completion_prefix_exists,
+        _fuzzy_basename_rank,
+        _list_repo_files,
+        _model_picker_context,
+    )
+    from .methods_tools import _session_home_scope
+    from .server import _err, _hermes_home, _ok, _sessions
+    from .session_workdir import (
+        _completion_cwd,
+        _effective_terminal_backend,
+        _is_remote_launch_cwd,
+        _normalize_completion_path,
+        _terminal_task_cwd,
+    )
 
 _registry = HandlerRegistry()
 method = _registry.method

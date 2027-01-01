@@ -146,8 +146,13 @@ def _resolve_model_for_modality(model: Optional[str], *, modality: str, explicit
 class XAIVideoGenProvider(VideoGenProvider):
     """xAI Grok Imagine video backend."""
 
-    name = "xai"
-    display_name = "xAI"
+    @property
+    def name(self) -> str:
+        return "xai"
+
+    @property
+    def display_name(self) -> str:
+        return "xAI"
 
     def is_available(self) -> bool:
         return has_xai_video_credentials()

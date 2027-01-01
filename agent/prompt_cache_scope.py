@@ -12,7 +12,7 @@ walk and is hashed to ``gwk_<sha256[:24]>`` (it embeds platform/chat/user identi
 
 import hashlib
 import logging
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from utils import base_url_hostname
 
@@ -56,7 +56,7 @@ def conversation_id(agent: Any) -> str:
     # refuses a synchronous read for the rest of the turn (#139029): both walks run off the loop.
     from agent.agent_init_session import agent_interface
     from agent.runtime_session_store import call_off_event_loop
-    db = getattr(agent, "_session_db", None)
+    db: Any = getattr(agent, "_session_db", None)
     store = agent_interface(agent)
     root = call_off_event_loop(_lineage_root, sid, db, persistence=store) if sid else None
     if root == sid:
@@ -113,7 +113,7 @@ def _conversation_generation(session_key: str, source: str, session_db: Any, *, 
         from persistence.conversation.messages import ConversationPeer
         generation = persistence.messages.latest_conversation_boundary(ConversationPeer(session_key, source))
         return "" if generation is None else str(int(generation))
-    reader = getattr(session_db, "latest_conversation_boundary", None)
+    reader: Optional[Callable[..., Optional[int]]] = getattr(session_db, "latest_conversation_boundary", None)
     if not callable(reader):
         return ""
     generation = reader(session_key, source)

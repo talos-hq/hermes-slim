@@ -275,7 +275,8 @@ def release(commit: str, *, bump: str, repo: Path, remote: str, repository: str,
             "     Do this before step 2: once the retry claims this attempt, changelog numbers the next one.\n"
             "  2. Re-run the same release command with --no-changelog.\n"
             "  3. Edit changelog.md down in your editor and paste it into the draft release body.")
-    if refusal is not None:
+    # A refusal is only built for an outstanding attempt, and raised when nobody can confirm its abandon.
+    if refusal is not None and outstanding is not None and confirm_abandon is not None:
         # Everything that can refuse the new cut has run, so a yes cannot
         # destroy the old attempt and then fail to replace it. The attempt
         # number ignores markers, so abandoning does not change ``tag``.
@@ -641,7 +642,7 @@ def cmd_release(args) -> None:
         raise SystemExit(f"release: remote {remote!r} does not point at a GitHub repository")
     commit = _git(repo, "rev-parse", "--verify", f"{args.commit}^{{commit}}")
 
-    def execute(command: list[str]) -> None:
+    def execute(command: list[str]) -> str:
         completed = subprocess.run(command, cwd=repo, capture_output=True, text=True, encoding="utf-8", check=False)
         if completed.returncode != 0:
             raise RuntimeError(completed.stderr.strip() or "release command failed")
@@ -714,7 +715,9 @@ def abandon_steps(results: list[dict]) -> str:
     for result in results:
         lines.append(f"Cleared {result['tag']}. The marker {result['marker']} records it.")
         lines.extend(f"Cancelled {url}" for url in result.get("cancelled", []))
-    _version, last = parse_attempt_ref(results[-1]["tag"])
+    parsed = parse_attempt_ref(results[-1]["tag"])
+    assert parsed is not None  # the tag of an attempt this module created always parses
+    _version, last = parsed
     lines.append(f"v{version} is not spent. The next cut is rc.{last + 1}-v{version}.")
     return "\n".join(lines)
 

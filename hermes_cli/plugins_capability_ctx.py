@@ -11,6 +11,11 @@ from typing import Optional
 from hermes_cli.plugin_capabilities import plugin_capability_granted
 from hermes_cli.plugins_loader import _plugin_home_scope
 from hermes_cli.plugins_state import _plugin_settings_entry
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes_cli.plugins import PluginManager
+    from hermes_cli.plugins_manifest import PluginManifest
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +33,13 @@ def _core_tool_grants(granted) -> frozenset:
 
 class PluginCapabilityCtxMixin:
     """Mixed into :class:`hermes_cli.plugins.PluginContext` (``manifest``, ``_manager``, ``plugin_id``)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _manager: PluginManager
+        manifest: PluginManifest
+        @property
+        def plugin_id(self) -> str:
+            raise NotImplementedError
 
     # -- capability probing (#64228) -----------------------------------------
     def has_capability(self, capability: str) -> bool:

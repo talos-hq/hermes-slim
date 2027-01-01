@@ -14,7 +14,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from agent.compression_marker import _COMPRESSION_MARKER_ARTIFACT_RE
 from agent.message_metadata import stamp_message_timestamp
@@ -152,12 +152,11 @@ def _peel_bridge_call(tool_name: str, function_args: dict) -> tuple[str, dict]:
     bridge call stays a sequential barrier and fails at dispatch as before.
     """
     try:
-        from tools.deferral import (
-            CONNECTOR_BATCH_SENTINEL,
-            TOOL_CALL_NAME,
-            is_connector_name,
-            resolve_underlying_call,
-        )
+        if TYPE_CHECKING:
+            from tools.connectors import CONNECTOR_BATCH_SENTINEL, is_connector_name
+        else:
+            from tools.deferral import CONNECTOR_BATCH_SENTINEL, is_connector_name
+        from tools.deferral import TOOL_CALL_NAME, resolve_underlying_call
         if tool_name != TOOL_CALL_NAME:
             return tool_name, function_args
         underlying, underlying_args, err = resolve_underlying_call(function_args)
@@ -436,7 +435,7 @@ def _normalize_tool_call_id(tool_call_id: Any) -> Any:
 def make_tool_result_message(
     name: str,
     content: Any,
-    tool_call_id: str,
+    tool_call_id: str | None,
     *,
     effect_disposition: str | None = None,
 ) -> dict:

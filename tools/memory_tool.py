@@ -442,7 +442,7 @@ MEMORY_SCHEMA: dict[str, Any] = {
 
 
 # Schema text when only one built-in store is enabled: (target description, TARGETS replacement).
-_SINGLE_TARGET_TEXT = {
+_SINGLE_TARGET_TEXT: dict[tuple[str, ...], tuple[str, str]] = {
     ("memory",): ("The enabled built-in store: 'memory' for personal notes.",
                   "TARGET: only 'memory' is enabled for personal notes (environment, conventions, "
                   "tool quirks, lessons)."),

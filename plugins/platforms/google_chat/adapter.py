@@ -1253,7 +1253,7 @@ class GoogleChatAdapter(BasePlatformAdapter):
         return chunks
 
     @classmethod
-    def format_message(cls, content: str) -> str:
+    def format_message(cls, content: str) -> str:  # pyright: ignore[reportIncompatibleMethodOverride]  # also called on the class
         """Convert standard Markdown to Google Chat's dialect (see ``cards.format_message``).
 
         Pattern lifted from PR #14965.
@@ -1432,21 +1432,28 @@ class GoogleChatAdapter(BasePlatformAdapter):
             chat_id, path, caption, mime_hint=mime_hint, thread_id=thread_id, override_filename=override_filename)
 
     async def send_image_file(self, chat_id: str, image_path: str, caption: Optional[str] = None,
-                              reply_to: Optional[str] = None, **kwargs: Any) -> SendResult:
+                              reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                              **kwargs: Any) -> SendResult:
+        kwargs["metadata"] = metadata  # _send_file_reply reads the thread from kwargs["metadata"]
         return await self._send_file_reply(chat_id, image_path, caption, reply_to, kwargs, "image/*")
 
     async def send_document(
         self, chat_id: str, file_path: str, caption: Optional[str] = None, file_name: Optional[str] = None,
-        reply_to: Optional[str] = None, **kwargs: Any,
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any,
     ) -> SendResult:
+        kwargs["metadata"] = metadata  # _send_file_reply reads the thread from kwargs["metadata"]
         return await self._send_file_reply(chat_id, file_path, caption, reply_to, kwargs, None, file_name)
 
     async def send_voice(self, chat_id: str, audio_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, **kwargs: Any) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         **kwargs: Any) -> SendResult:
+        kwargs["metadata"] = metadata  # _send_file_reply reads the thread from kwargs["metadata"]
         return await self._send_file_reply(chat_id, audio_path, caption, reply_to, kwargs, "audio/ogg")
 
     async def send_video(self, chat_id: str, video_path: str, caption: Optional[str] = None,
-                         reply_to: Optional[str] = None, **kwargs: Any) -> SendResult:
+                         reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+                         **kwargs: Any) -> SendResult:
+        kwargs["metadata"] = metadata  # _send_file_reply reads the thread from kwargs["metadata"]
         return await self._send_file_reply(chat_id, video_path, caption, reply_to, kwargs, "video/mp4")
 
     async def send_animation(

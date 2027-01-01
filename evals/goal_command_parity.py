@@ -10,13 +10,14 @@ import os
 from pathlib import Path
 import queue
 import sys
+from typing import Any
 
 root, home, out = map(Path, sys.argv[1:4])
 home.mkdir(parents=True, exist_ok=False)
 os.environ['HERMES_HOME'] = str(home)
 os.environ['HERMES_NIX_BUILD'] = '1'
 sys.path.insert(0, str(root))
-commands = importlib.import_module("hermes_cli.cli_commands_mixin")
+commands: Any = importlib.import_module("hermes_cli.cli_commands_mixin")  # annotated Any: the probe patches _cp
 GoalManager = importlib.import_module("hermes_cli.goals").GoalManager
 
 manager = GoalManager(session_id='cli-oracle', default_max_turns=17)

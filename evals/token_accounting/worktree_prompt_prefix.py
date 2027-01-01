@@ -5,6 +5,7 @@ The subprocesses use isolated HOME/HERMES_HOME and a localhost dummy provider.
 """
 
 import os, sys, json, subprocess, pathlib, hashlib, dataclasses
+from typing import Any
 sys.path.append(str(pathlib.Path(__file__).resolve().parents[2]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
 
@@ -130,7 +131,7 @@ else:
     from agent.prompt_builder import build_context_files_prompt
     from agent.prompt_caching import build_prompt_cache_plan
 
-    agent = AIAgent(
+    agent: Any = AIAgent(
         api_key="offline-not-a-credential",
         base_url="http://127.0.0.1:9/v1",
         provider="openai-compat",

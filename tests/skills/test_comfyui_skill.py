@@ -328,3 +328,15 @@ def test_run_cmd_redacts_supplied_token_from_output(monkeypatch):
     _record_subprocess(monkeypatch, mod, stdout=f"using token {secret}")
     _code, out = mod.run_cmd(["comfy"], env_overlay={"HF_API_TOKEN": secret})
     assert secret not in out
+
+
+def test_malformed_workflow_json_is_reported_as_invalid_json(tmp_path):
+    """JSONDecodeError is a ValueError, so a ValueError clause listed first hid this message."""
+    broken = tmp_path / "broken.json"
+    broken.write_text("{not json", encoding="utf-8")
+    for script, args in (("check_deps.py", []), ("extract_schema.py", []), ("run_workflow.py", ["--workflow"])):
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPTS / script), *args, str(broken)],
+            capture_output=True, text=True, encoding="utf-8", timeout=60, check=False)
+        assert proc.returncode == 1, script
+        assert "invalid json" in (proc.stdout + proc.stderr).lower(), script

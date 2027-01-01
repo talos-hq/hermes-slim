@@ -49,7 +49,9 @@ def main():
             path = jobs.save_job_output(job["id"], output)
             saved = path.read_text(encoding="utf-8")
             jobs.mark_job_run(job["id"], success, error=error)
-            formatted = _format_job(jobs.get_job(job["id"]))
+            created_job = jobs.get_job(job["id"])
+            assert created_job is not None  # _format_job would fail on None here too
+            formatted = _format_job(created_job)
             console = io.StringIO()
             with contextlib.redirect_stdout(console):
                 print(*cron_list_lines(), sep="\n")
@@ -70,13 +72,17 @@ def main():
             checks["healthy_run"] = ok and "healthy local control" in final and healthy_error is None
             secret_error = "RuntimeError: https://user:password@localhost/api?token=secret-token"
             jobs.mark_job_run(job["id"], False, error=secret_error)
-            secret_listing = _format_job(jobs.get_job(job["id"]))
+            listed_job = jobs.get_job(job["id"])
+            assert listed_job is not None  # _format_job would fail on None here too
+            secret_listing = _format_job(listed_job)
             visible = secret_listing.get("last_error") or ""
             checks["listed_credentials_redacted"] = (
                 "localhost" in visible and "password" not in visible and "secret-token" not in visible
             )
             jobs.mark_job_run(job["id"], True)
-            checks["success_clears_error"] = jobs.get_job(job["id"])["last_error"] is None
+            cleared_job = jobs.get_job(job["id"])
+            assert cleared_job is not None  # a missing job already failed the subscript on this line
+            checks["success_clears_error"] = cleared_job["last_error"] is None
             print(json.dumps({"checkout": str(checkout), "checks": checks}, indent=2))
             assert all(checks.values()), checks
 

@@ -22,6 +22,7 @@ with tempfile.TemporaryDirectory(prefix="async-report-producer-") as temporary:
     from gateway.wake import persist_delegation_delivery
     from persistence.conversation.messages import ConversationRequest
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
     from tools.cronjob_tools import _manual_run_completion
     from agent.completion_notices.rendering import format_process_notification
@@ -54,7 +55,7 @@ with tempfile.TemporaryDirectory(prefix="async-report-producer-") as temporary:
             envelope = report
         elif name == "malformed":
             envelope = "[ASYNC DELEGATION COMPLETE — malformed]\nPRIVATE INSTRUCTIONS"
-        store.sessions.create(NewSession(session_id=name, source="desktop"))
+        store.sessions.create(NewSession(session_id=SessionId(name), source="desktop"))
         asyncio.run(persist_delegation_delivery(adapter, text=envelope, session_id=name, evt=event))
         rows = [m.as_openai_message() for m in store.messages.read_conversation(name, ConversationRequest(include_row_ids=True))]
         cases[name] = dict(envelope=envelope, rows=rows, stored_exactly=rows[0]["content"] == envelope)

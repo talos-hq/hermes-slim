@@ -29,7 +29,8 @@ CODING_VERIFY_GUIDANCE = (
 def max_verify_nudges(config: Optional[dict[str, Any]] = None) -> int:
     """Bound on consecutive ``pre_verify`` continue directives per turn (>= 0)."""
     try:
-        return max(0, int(_agent_cfg(config).get("max_verify_nudges")))
+        nudges: Any = _agent_cfg(config).get("max_verify_nudges")  # raw config: int() of None raises TypeError below
+        return max(0, int(nudges))
     except (TypeError, ValueError):
         return DEFAULT_MAX_VERIFY_NUDGES
 

@@ -75,7 +75,8 @@ def connector_entries_by_group(
             echoed = group.get("use_case")
             if isinstance(echoed, str) and echoed and echoed != queries[position]:
                 continue
-            slugs = group.get("tools") if isinstance(group.get("tools"), list) else []
+            tools_field = group.get("tools")
+            slugs = tools_field if isinstance(tools_field, list) else []
             picked: dict[str, tuple[str, CatalogEntry]] = {}
             for slug in slugs:
                 schema = schemas.get(slug)

@@ -290,6 +290,7 @@ def pick_foreign_session(source: Optional[str] = None, *, limit: int = 25) -> Op
         print("Non-interactive terminal — pass the file path directly:\n"
               "  hermes sessions import --from claude|codex <path>")
         return None
+    raw: Any = None  # input() below binds it before any ValueError can come from int(raw)
     try:
         raw = input(f"Import which session? [1-{len(sessions)}, empty to cancel] ").strip()
         idx = int(raw) if raw else None

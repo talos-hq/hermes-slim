@@ -226,6 +226,7 @@ class _PathReadBudget:
                 if not member.read_only and member._conn is not None
             )
             warn = (handles > _HANDLES_PER_PATH_WARN and not self._duplicate_handles_warned)
+            creation_sites = ""
             if warn:
                 self._duplicate_handles_warned = True
                 # Same population as `handles`: the read-only attaches the count skips

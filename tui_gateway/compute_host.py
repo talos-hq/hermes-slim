@@ -207,10 +207,11 @@ class ComputeHost:
         one ``method`` (the parent's own cancel never reaches a wait owned here)."""
         def body(server: Any, sid: str, request_id: Any) -> None:
             params = frame.get("params")
-            error = ("session not found" if sid not in server._sessions
-                     else None if isinstance(params, dict) else "response params must be an object")
-            if error:
-                self._reply("respond.error", sid, request_id, message=error)
+            if sid not in server._sessions:
+                self._reply("respond.error", sid, request_id, message="session not found")
+                return
+            if not isinstance(params, dict):
+                self._reply("respond.error", sid, request_id, message="response params must be an object")
                 return
             from tui_gateway import server_requests
             if isinstance(params, dict) and isinstance(params.get("lock"), dict):
@@ -219,7 +220,8 @@ class ComputeHost:
                 withdrawn = server_requests.cancel(sid, str(cancel.get("reason") or "resolved"), method=str(cancel["method"]))
                 response = {"jsonrpc": "2.0", "id": request_id, "result": {"cancelled": withdrawn}}
             else:
-                response_frame = params.get("frame") if isinstance(params.get("frame"), dict) else params
+                raw_frame = params.get("frame")
+                response_frame = raw_frame if isinstance(raw_frame, dict) else params
                 resolved = server_requests.resolve_response(response_frame)
                 response = {"jsonrpc": "2.0", "id": request_id, "result": {"status": "ok" if resolved else "expired"}}
             self._reply("respond.ack", sid, request_id, response=response)
@@ -342,7 +344,8 @@ class ComputeHost:
     def _build_server_session(self, server: Any, frame: dict[str, Any], sid: str) -> dict:
         """Build the agent under the frame's profile scope and register the session."""
         key = str(frame.get("session_key") or sid)
-        history = frame.get("history") if isinstance(frame.get("history"), list) else []
+        raw_history = frame.get("history")
+        history = raw_history if isinstance(raw_history, list) else []
         profile_home = str(frame.get("profile_home") or "")
         session_db = persistence = home_token = secret_token = None
         owns_db = False
@@ -449,7 +452,7 @@ class ComputeHost:
                 self._reply("control.error", sid, request_id, message=error)
             elif route_name == "reload.mcp":
                 self._handle_reload_mcp({**frame, "type": "reload_mcp"})
-            else:
+            elif session is not None:  # no error reported, so the session exists
                 ack = self._control_ack(server, frame, session)
                 if "error" in ack:
                     self._reply("control.error", sid, request_id, message=ack["error"],

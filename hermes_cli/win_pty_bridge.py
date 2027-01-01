@@ -159,8 +159,9 @@ class WinPtyBridge:
             entered.set()
             write = self._write_blocking
         else:
-            def write(chunk: bytes):
+            def _fenced_write(chunk: bytes):
                 return fence(lambda: enter_conpty(chunk))
+            write = _fenced_write
         write_future = loop.run_in_executor(None, write, data)
         deadline = _WRITE_TIMEOUT if timeout is None else max(0.0, timeout)
         try:

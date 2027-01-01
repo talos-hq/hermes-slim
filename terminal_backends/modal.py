@@ -14,7 +14,7 @@ import weakref
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from hermes_constants import get_hermes_home, hermes_home_key
 from terminal_backends.environment import BaseEnvironment, _update_json_store
@@ -23,6 +23,9 @@ from terminal_backends.file_sync import (
     FileSyncManager, iter_sync_files, quoted_mkdir_command, quoted_rm_command, unique_parent_dirs)
 from terminal_backends.remote_common import bash_argv, ensure_lazy_dep
 from utils import read_json_or_empty
+
+if TYPE_CHECKING:
+    import modal
 
 logger = logging.getLogger(__name__)
 
@@ -281,7 +284,8 @@ class ModalEnvironment(BaseEnvironment):
                  persistent_filesystem: bool = True, task_id: str = "default"):
         super().__init__(cwd=cwd, timeout=timeout)
         self._persistent, self._task_id = persistent_filesystem, task_id
-        self._sandbox = self._app = None
+        self._sandbox: modal.Sandbox | None = None
+        self._app: modal.App | None = None
         self._worker = _AsyncWorker()
         self._sync_manager: FileSyncManager | None = None  # initialized after sandbox creation
         restored_snapshot_id, restored_from_legacy_key = (
@@ -346,6 +350,7 @@ class ModalEnvironment(BaseEnvironment):
         """Run ``bash -c cmd`` in the sandbox. ``stdin`` is streamed in chunks; ``capture`` returns
         stdout; ``fail_label`` turns a non-zero exit into RuntimeError (with stderr unless capturing)."""
         async def _run():
+            assert self._sandbox is not None  # _exec only runs once the sandbox exists
             proc = await self._sandbox.exec.aio("bash", "-c", cmd)
             if stdin is not None:
                 await _stream_stdin(proc, stdin, self._STDIN_CHUNK_SIZE)
@@ -385,10 +390,12 @@ class ModalEnvironment(BaseEnvironment):
         self._exec(quoted_rm_command(remote_paths), timeout=15)
 
     def _before_execute(self) -> None:
+        assert self._sync_manager is not None  # set in _create before any execute
         self._sync_manager.sync()  # rate-limited internally
 
     def _run_bash(self, cmd_string: str, *, login: bool = False, timeout: int = 120, stdin_data: str | None = None):
-        sandbox, worker = self._sandbox, self._worker
+        sandbox: Any = self._sandbox  # None only before _create; cancel and exec run after it
+        worker = self._worker
 
         def cancel():
             worker.run_coroutine(sandbox.terminate.aio(), timeout=15)
@@ -416,10 +423,11 @@ class ModalEnvironment(BaseEnvironment):
             except Exception as e:  # still snapshot (if persistent) and terminate below
                 logger.warning("Modal: sync_back failed: %s", e, exc_info=True)
         if self._persistent:
-            async def _snapshot():
+            owner: Any = self  # the late read of self._sandbox, as before, inside the closure
+            async def _snapshot() -> str:
                 # ttl=None: the SDK default (30 days) would silently expire an idle
                 # persistent sandbox's snapshot; Hermes owns its lifetime.
-                return (await self._sandbox.snapshot_filesystem.aio(ttl=None)).object_id
+                return (await owner._sandbox.snapshot_filesystem.aio(ttl=None)).object_id
             try:
                 snapshot_id = self._worker.run_coroutine(_snapshot(), timeout=60)
             except Exception:

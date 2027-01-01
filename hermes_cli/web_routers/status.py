@@ -79,7 +79,7 @@ _GATEWAY_HEALTH_ROUTE_TIMEOUT = 1.0
 _HEALTHY_PLATFORM_STATES = {"connected", "running", "ok"}
 
 
-def _safe_call(mod, fn_name: str, default):
+def _safe_call(mod, fn_name: str, default) -> Any:  # returns whatever the named callable returns
     try:
         fn = getattr(mod, fn_name, None)
         return fn() if callable(fn) else default

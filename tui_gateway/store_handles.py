@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session store handles and their storage interface handles. Bodies are rebound onto server.py's globals at install
 time (method_ctx.bind_module), so they reference server.py globals bare.
 
@@ -11,6 +12,11 @@ from __future__ import annotations
 import contextlib
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from .server import _db, _get_db
 
 
 def _is_handle(db) -> bool:

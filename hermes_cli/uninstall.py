@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 from hermes_constants import get_hermes_home
 from pm.filesystem import is_junction
@@ -428,8 +429,9 @@ def _edit_user_environment(edit, *, warn_label: str) -> list[str]:
     except ImportError:
         return removed  # not on Windows, nothing to do
     try:
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
-                            winreg.KEY_READ | winreg.KEY_WRITE) as key:
+        win_winreg: Any = winreg
+        with win_winreg.OpenKey(win_winreg.HKEY_CURRENT_USER, "Environment", 0,
+                                win_winreg.KEY_READ | win_winreg.KEY_WRITE) as key:
             edit(winreg, key, removed)
     except OSError as e:
         log_warn(f"{warn_label}: {e}")

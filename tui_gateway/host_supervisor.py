@@ -55,13 +55,13 @@ def append_log_record(path: str | Path, record: str) -> None:
     """Append one log record using O_APPEND and exactly one os.write call."""
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     text = record if record.endswith("\n") else f"{record}\n"
-    if os.name == "nt":
+    if sys.platform == "win32":
         # CRT O_APPEND is seek+write, not an atomic append across handles.
         # FILE_APPEND_DATA without FILE_WRITE_DATA makes the kernel append.
         import win32con
         import win32file
         from ntsecuritycon import FILE_APPEND_DATA
-        handle = win32file.CreateFile(
+        handle: Any = win32file.CreateFile(
             str(path), FILE_APPEND_DATA,
             win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE | win32con.FILE_SHARE_DELETE,
             None, win32con.OPEN_ALWAYS, win32con.FILE_ATTRIBUTE_NORMAL, None,
@@ -148,7 +148,7 @@ class HostSupervisor:
     def __init__(
         self, *, registry_path: str | Path | None = None, argv: list[str] | None = None,
         cwd: str | Path | None = None, env: dict[str, str] | None = None,
-        rpc_sink: Callable[[dict], None] | None = None, respawn_max: int = 3,
+        rpc_sink: Callable[[dict], object] | None = None, respawn_max: int = 3,
         heartbeat_secs: int = 15, expected_build_sha: str | None = None,
         expected_hermes_home: str | None = None, autostart: bool = True) -> None:
         self.registry_path = (

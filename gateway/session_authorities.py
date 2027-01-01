@@ -15,10 +15,13 @@ import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from hermes_constants import get_hermes_home, get_hermes_home_override, hermes_home_key
 from persistence.core.errors import AuthorityRefusal
+
+if TYPE_CHECKING:
+    from gateway.session_authority import SessionAuthority
 
 
 class SessionAuthorities:
@@ -26,7 +29,7 @@ class SessionAuthorities:
 
     def __init__(self, launch_home, *, multiplexed=False):
         self.launch_key = hermes_home_key(launch_home)
-        self._by_key: dict[str, object] = {}
+        self._by_key: dict[str, SessionAuthority | None] = {}  # None while a home's slot is being built
         self._names: dict[str, str | None] = {}
         # One event per slot reserved by ``add(home, None)`` while its authority is being built: set
         # when ``replace`` fills the slot or ``remove`` drops it (the build failed).
@@ -100,7 +103,7 @@ class SessionAuthorities:
         return hermes_home_key(home) in self._by_key
 
     @property
-    def launch(self):
+    def launch(self) -> SessionAuthority | None:
         return self._by_key[self.launch_key]
 
     def for_home(self, home):

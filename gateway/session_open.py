@@ -10,6 +10,7 @@ A profile whose loaded plugins hold no consumer starts no thread.
 ``on_session_start`` stays the first-turn hook.
 """
 import asyncio
+from typing import Any
 import logging
 from pathlib import Path
 
@@ -72,7 +73,8 @@ class _Open:
             reset_hermes_home_override(token)
         if self.opened is not None and not unused:
             from gateway.session_commands import _on_own_thread
-            await _on_own_thread(lambda: self._deliver(*self.opened))
+            owner: Any = self  # the lambda runs later on the thread: it reads self.opened at that time, as before
+            await _on_own_thread(lambda: owner._deliver(*owner.opened))
 
     def _deliver(self, policy, route):
         from gateway.run import _profile_runtime_scope

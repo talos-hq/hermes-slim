@@ -8,7 +8,8 @@ seam so ``monkeypatch.setattr(<owning module>, ...)`` keeps working.
 """
 
 import asyncio
-from typing import Optional
+import functools
+from typing import Any, Optional
 
 from fastapi import APIRouter, HTTPException
 from starlette.concurrency import run_in_threadpool
@@ -124,6 +125,7 @@ async def update_skills_hub(
         log_msg="Failed to spawn skills update", prefix="Failed to update skills")
 
 
+@functools.partial(coalesced_read, thread_runner=lambda func: run_in_threadpool(func))
 def _check_hub_updates(profile: Optional[str]):
     from tools.skills_hub_install import check_for_skill_updates
 
@@ -132,10 +134,6 @@ def _check_hub_updates(profile: Optional[str]):
         return {"updates": [
             {k: row.get(k, "") for k in ("name", "identifier", "source")}
             for row in rows if row.get("status") == "update_available"]}
-
-
-_check_hub_updates = coalesced_read(
-    _check_hub_updates, thread_runner=lambda func: run_in_threadpool(func))
 
 
 @hub_router.get("/api/skills/hub/updates")
@@ -180,7 +178,7 @@ async def list_skills_hub_sources(profile: Optional[str] = None):
         featured = []
         for src in sources:
             sid = src.source_id()
-            entry = {"id": sid, "label": _SKILL_HUB_SOURCE_LABELS.get(sid, sid)}
+            entry: dict[str, Any] = {"id": sid, "label": _SKILL_HUB_SOURCE_LABELS.get(sid, sid)}
             # GitHub exposes a rate-limit flag; the index an availability flag.
             if sid == "github":
                 entry["rate_limited"] = _flag(src, "is_rate_limited")

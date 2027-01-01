@@ -133,7 +133,7 @@ def _dispatch(raw_target: str, content: str, sender: Sender, *, wake: Any) -> st
 
     root, me, roster_homes, peers = sender.root, sender.me, sender.roster_homes, sender.peers
     roster = list(roster_homes)
-    delivery = dict(task_id=sender.task_id, agent=sender.agent, wake=wake)
+    delivery: dict[str, Any] = dict(task_id=sender.task_id, agent=sender.agent, wake=wake)
     # Attribution for the recipient's memory hooks; the text prefix stays the human-facing signature.
     author = {"id": f"bot:{me}", "name": _handle(me, roster), "is_bot": True, **sender.chain}
 
@@ -379,7 +379,9 @@ class LiveTargetRegistryUnprovableError(LiveTargetHeldError):
     """The same settled no-send when the owner could not read its active-session registry: closed,
     because no writer could be ruled out, but there is no holder session to wait for."""
 
-    resend = "once that registry (runtime/active_sessions.json) is repaired"
+    @property
+    def resend(self) -> str:
+        return "once that registry (runtime/active_sessions.json) is repaired"
 
     def _describe(self, refusal: dict) -> str:
         self.surface = None

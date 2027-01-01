@@ -30,6 +30,7 @@ own, foreign = [kb.create_task(conn, title=x) for x in ("owner", "foreign")]
 for t in (own, foreign):
     kb.claim_task(conn, t)
 task = kb.get_task(conn, own)
+assert task is not None and task.claim_lock is not None  # env values must be str; None already failed here
 os.environ.update({"HERMES_KANBAN_DB": str(db), "HERMES_KANBAN_BOARD": "default", "HERMES_KANBAN_TASK": own, "HERMES_KANBAN_RUN_ID": str(task.current_run_id), "HERMES_KANBAN_CLAIM_LOCK": task.claim_lock})
 ch = home / "codex"
 ch.mkdir()
@@ -55,7 +56,10 @@ with CodexAppServerClient(codex_bin=shutil.which("codex") or "codex", codex_home
     for name, tid in (("foreign", foreign), ("own", own)):
         report[name] = c.request("mcpServer/tool/call", {"threadId": thread_id, "server": "hermes-tools", "tool": "kanban_complete", "arguments": {"task_id": tid, "summary": "supervised parent handoff"}}, timeout=50)
     report["stderr"] = c._stderr_lines[-8:]
-report["readback"] = {"own": kb.get_task(conn, own).status, "foreign": kb.get_task(conn, foreign).status, "integrity": conn.execute("PRAGMA integrity_check").fetchone()[0]}
+own_task = kb.get_task(conn, own)
+foreign_task = kb.get_task(conn, foreign)
+assert own_task is not None and foreign_task is not None  # both rows were created above
+report["readback"] = {"own": own_task.status, "foreign": foreign_task.status, "integrity": conn.execute("PRAGMA integrity_check").fetchone()[0]}
 print(json.dumps(report, indent=2))
 assert report["readback"] == {"own": "done", "foreign": "running", "integrity": "ok"}, report
 native = json.loads(report["native_child"]["stdout"])

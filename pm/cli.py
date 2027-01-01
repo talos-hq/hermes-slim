@@ -10,6 +10,7 @@ import sys
 import time
 import urllib.error
 from pathlib import Path
+from typing import Any
 
 from pm import termux_libs
 from pm.install import _facts, _lockfile, _reclaim_set_aside, _store, ensure, stage_only
@@ -227,7 +228,7 @@ def _install_names(names: list[str], target: str | None = None, *, verify: bool 
     failed = 0
     with _install_operation() as operation:
         for name in names:
-            progress = _live_progress(name)
+            progress: Any = _live_progress(name)
             try:
                 if target is not None:
                     # Cross-target staging: publish the entry, touch no facts.
@@ -353,7 +354,7 @@ def cmd_install(args) -> int:
     cross_target = getattr(args, "target", None)
     # Source-install launchers require the store interpreter, even though
     # Python remains optional when provisioning individual tools.
-    extras = list(dict.fromkeys(getattr(args, "extra", None) or ()))
+    extras: list[str] = list(dict.fromkeys(getattr(args, "extra", None) or ()))
     tools_only = bool(getattr(args, "tools_only", False))
     trust_recorded = bool(getattr(args, "trust_recorded", False))
     test_environment = getattr(args, "test_environment", None)
@@ -1048,7 +1049,8 @@ def main(argv=None) -> int:
     # status glyphs crash the command reporting them. line_buffering:
     # pm output must stream live in a piped (CI) log, not sit in a block
     # buffer and flush only at exit.
-    for stream in (sys.stdout, sys.stderr):
+    streams: tuple[Any, ...] = (sys.stdout, sys.stderr)
+    for stream in streams:
         try:
             stream.reconfigure(errors="replace", line_buffering=True)
         except (AttributeError, OSError):

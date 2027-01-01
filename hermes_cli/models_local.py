@@ -639,7 +639,7 @@ def _load_ollama_cloud_cache(*, ignore_ttl: bool = False) -> Optional[dict]:
     try:
         data = _read_json_cache(_ollama_cloud_cache_path())
         models = data.get("models") if data is not None else None
-        if not (isinstance(models, list) and models):
+        if data is None or not (isinstance(models, list) and models):
             return None
         if not ignore_ttl and (time.time() - data.get("cached_at", 0)) > _OLLAMA_CLOUD_CACHE_TTL:
             return None  # stale

@@ -646,11 +646,12 @@ class Task:
         g = lambda col, default=None: _lossy_text(_row_get(row, col, default))
         parsed = _json_or(g("skills"))
         skills_value = [str(s) for s in parsed if s] if isinstance(parsed, list) else None
+        empty_is_null: dict[str, Any] = {col: g(col) or None for col in _TASK_EMPTY_IS_NULL_COLUMNS}
         return cls(
             **{col: _lossy_text(row[col]) for col in _TASK_REQUIRED_COLUMNS},
             **{col: _to_epoch(g(col)) for col in _TASK_EPOCH_COLUMNS},  # outside writers may store text: epoch or None
             **{col: g(col) for col in _TASK_OPTIONAL_COLUMNS},
-            **{col: g(col) or None for col in _TASK_EMPTY_IS_NULL_COLUMNS},
+            **empty_is_null,
             # Pre-migration fallbacks (spawn_failures / last_spawn_error) are only
             # reachable on a DB never opened since the rename migration landed.
             consecutive_failures=g("consecutive_failures", g("spawn_failures", 0)),
@@ -2240,7 +2241,7 @@ def goal_run_status(
             (int(expected_run_id), task_id),
         ).fetchone()
         outcome = str(row["outcome"]) if row and row["outcome"] is not None else None
-        terminal_status = _RUN_OUTCOME_TERMINAL_STATUS.get(outcome)
+        terminal_status = _RUN_OUTCOME_TERMINAL_STATUS.get(outcome) if outcome is not None else None
         if terminal_status is not None:
             return terminal_status
         if outcome is not None or task.current_run_id != int(expected_run_id):
@@ -2566,9 +2567,7 @@ class EmptyCompletionError(ValueError):
 
     def __init__(self, task_id: str):
         self.task_id = task_id
-        super().__init__(
-            f"completion blocked: {task_id} has no result or summary evidence"
-        )
+        super().__init__(f"completion blocked: {task_id} has no result or summary evidence")
 
 
 class ArtifactPreservationError(RuntimeError):
@@ -3352,7 +3351,7 @@ def request_review(
     return _ret(True)
 
 
-def _prior_reviewer(conn: sqlite3.Connection, task_id: str):
+def _prior_reviewer(conn: sqlite3.Connection, task_id: str) -> Any:
     """Reviewer recorded by the latest ``changes_requested`` run's event.
     ``None`` = first review (no such run); ``False`` = a run exists but its
     provenance is missing/malformed."""
@@ -3897,7 +3896,7 @@ def _counts_by_assignee(conn: sqlite3.Connection) -> dict[str, dict[str, int]]:
     return counts
 
 
-def _to_epoch(val) -> Optional[int]:
+def _to_epoch(val) -> Any:
     """Epoch seconds from int/float/numeric string/ISO-8601; None for empty/invalid."""
     if val is None:
         return None

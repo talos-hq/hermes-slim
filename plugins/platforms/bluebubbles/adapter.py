@@ -11,7 +11,7 @@ from collections import OrderedDict
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 from urllib.parse import parse_qs, quote
 
 import httpx
@@ -377,9 +377,10 @@ class BlueBubblesAdapter(BasePlatformAdapter):
     # --- Text sending ---
 
     @staticmethod
-    def truncate_message(content: str, max_length: int = MAX_TEXT_LENGTH) -> list[str]:
+    def truncate_message(content: str, max_length: int = MAX_TEXT_LENGTH,
+                         len_fn: Optional[Callable[[str], int]] = None) -> list[str]:
         # Base splitter minus "(1/3)" pagination suffixes — iMessage bubbles flow naturally.
-        return [_PAGINATION_SUFFIX_RE.sub("", c) for c in BasePlatformAdapter.truncate_message(content, max_length)]
+        return [_PAGINATION_SUFFIX_RE.sub("", c) for c in BasePlatformAdapter.truncate_message(content, max_length, len_fn)]
 
     async def send(self, chat_id: str, content: str, reply_to: Optional[str] = None,
                    metadata: Optional[dict[str, Any]] = None) -> SendResult:
@@ -446,18 +447,22 @@ class BlueBubblesAdapter(BasePlatformAdapter):
         except Exception:
             return await super().send_image(chat_id, image_url, caption, reply_to)
 
-    async def send_image_file(self, chat_id, image_path, caption=None, reply_to=None, **kw) -> SendResult:
+    async def send_image_file(self, chat_id, image_path, caption=None, reply_to=None,
+                              metadata: Optional[dict[str, Any]] = None, **kw) -> SendResult:
         return await self._send_attachment(chat_id, image_path, caption=caption)
 
-    async def send_voice(self, chat_id, audio_path, caption=None, reply_to=None, is_voice=None, **kw) -> SendResult:
+    async def send_voice(self, chat_id, audio_path, caption=None, reply_to=None,
+                         metadata: Optional[dict[str, Any]] = None, is_voice=None, **kw) -> SendResult:
         # is_voice=False is a plain audio MEDIA file (music, a sound effect): a normal attachment,
         # never an iMessage voice memo.
         return await self._send_attachment(chat_id, audio_path, caption=caption, is_audio_message=is_voice is not False)
 
-    async def send_video(self, chat_id, video_path, caption=None, reply_to=None, **kw) -> SendResult:
+    async def send_video(self, chat_id, video_path, caption=None, reply_to=None,
+                         metadata: Optional[dict[str, Any]] = None, **kw) -> SendResult:
         return await self._send_attachment(chat_id, video_path, caption=caption)
 
-    async def send_document(self, chat_id, file_path, caption=None, file_name=None, reply_to=None, **kw) -> SendResult:
+    async def send_document(self, chat_id, file_path, caption=None, file_name=None, reply_to=None,
+                            metadata: Optional[dict[str, Any]] = None, **kw) -> SendResult:
         return await self._send_attachment(chat_id, file_path, filename=file_name, caption=caption)
 
     async def send_animation(self, chat_id, animation_url, caption=None, reply_to=None, metadata=None) -> SendResult:
@@ -609,7 +614,7 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             return _ok()
         text = self._value(record.get("text"), record.get("message"), record.get("body")) or ""
         chat_guid, chat_identifier, sender = self._resolve_chat_and_sender(payload, record)
-        session_chat_id = chat_guid or chat_identifier
+        session_chat_id: Any = chat_guid or chat_identifier
         is_group = bool(record.get("isGroup")) or (";+;" in (chat_guid or ""))
         # Mention gate BEFORE the attachment downloads: an unmentioned group message must not
         # pull every attachment through the REST API only to be dropped.
@@ -642,7 +647,7 @@ class BlueBubblesAdapter(BasePlatformAdapter):
             msg_type = MessageType.VOICE
         if not text and (media_urls or has_attachments):
             text = "(attachment)"
-        if not sender or not (chat_guid or chat_identifier) or not text:
+        if not sender or not session_chat_id or not text:  # session_chat_id is chat_guid or chat_identifier
             return web.json_response({"error": "missing message fields"}, status=400)
         source = self.build_source(chat_id=session_chat_id, chat_name=chat_identifier or sender,
                                    chat_type=chat_type, user_id=sender, user_name=sender,

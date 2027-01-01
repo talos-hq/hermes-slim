@@ -672,7 +672,8 @@ def _desktop_owns_gateway_lifecycle() -> bool:
 def _win_service(name: str):
     """``(psutil, service)`` for the named SCM service (psutil imported here so tests can stub the module)."""
     import psutil
-    return psutil, psutil.win_service_get(name)
+    win_psutil: Any = psutil
+    return psutil, win_psutil.win_service_get(name)
 
 
 def _sc_exe(verb: str, name: str, service, settled_status: str) -> None:
@@ -794,7 +795,8 @@ def _windows_cold_start_plan() -> dict | None:
     with _best_effort('Could not check Windows gateway autostart state before update: %s'):
         if not gateway_windows.is_installed():
             return None
-        token = {"resume_needed": True, "profiles": {}, "unmapped_pids": [], "unmapped": [], "cold_start_if_installed": True}
+        token: dict[str, object] = {
+            "resume_needed": True, "profiles": {}, "unmapped_pids": [], "unmapped": [], "cold_start_if_installed": True}
         with _best_effort('Could not check Desktop gateway-lifecycle ownership before update: %s'):
             if _desktop_owns_gateway_lifecycle():
                 generation = gateway_windows.attested_death_generation(current_pids=[])
@@ -978,7 +980,7 @@ def _pause_windows_gateways_for_update() -> dict | None:
         host = _try_call(lambda a=argv, p=int(pid): restart_argv_is_host_gateway(list(a), pid=p, home=homes[p]),
                          "Could not classify unmapped gateway %s: %s", int(pid)) if argv else None
         unmapped.append({"pid": int(pid), "argv": argv, "home": homes[int(pid)], "ct": born[int(pid)], "host": host})
-    intended = {
+    intended: dict[str, object] = {
         "resume_needed": True, "unmapped_pids": unmapped_pids, "unmapped": unmapped,
         "profiles": {str(profile_processes[pid].profile): int(pid) for pid in running_pids
                      if pid in profile_processes and pid not in service_gateway_pids},

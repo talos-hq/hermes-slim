@@ -124,7 +124,7 @@ def fetch(
                     if did:
                         masters[did] = r
 
-    out_rows: list[dict[str, str]] = []
+    out_rows: list[dict[str, str | None]] = []
     for p in parties:
         did = p.get("document_id", "") or ""
         m = masters.get(did, {})

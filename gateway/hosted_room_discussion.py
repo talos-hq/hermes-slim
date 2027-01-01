@@ -320,6 +320,7 @@ def validate_roster(value: Any, *, local_profiles: Iterable[str]) -> tuple[Discu
     member_ids: set[str] = set()
     for index, raw in enumerate(value):
         member = _validate_member(raw, index, known_profiles)
+        assert member.target is not None
         unique = "profiles" if member.target.get("kind") == "local" else "targets"
         for key, seen, message in (
             (compact_json(member.target, ensure_ascii=False).casefold(), targets, f"member {unique} must be unique"),
@@ -512,6 +513,7 @@ def _validate_event(raw: Any, *, room: DiscussionRoom, previous_seq: int) -> _Va
     if (historical := raw.get("_historical_members")) is not None:
         # History may name a profile that has since been removed from the room and deleted.
         room = replace(room, members=validate_roster(historical, local_profiles={m["profile"] for m in historical}))
+    assert isinstance(kind, str) and isinstance(actor, Mapping) and isinstance(payload, Mapping)  # checked above
     if (validator := _EVENT_VALIDATORS.get(kind)) is not None:
         payload = validator(kind, payload, actor, room)
     handle = _member_by_id(room, payload["member_id"]).handle if kind == "message.member" else None
@@ -589,6 +591,7 @@ def _scheduled_job(event: _ValidatedEvent | None) -> str | None:
 
 
 def _format_message(event: _ValidatedEvent) -> str:
+    job: str | None = None
     if event.kind == "message.user" and (job := _scheduled_job(event)) is None:
         return f"User (user): {event.payload['text']}"
     # Scheduled output is agent-written too (often a summary of fetched content), so it gets the same
@@ -692,7 +695,7 @@ def _make_task_plan(
     identity = HostedTaskIdentity(
         room_id=room.room_id, task_id=f"dtask:{hashlib.sha256(seed.encode('utf-8')).hexdigest()[:48]}",
         thread_id=str(discussion_event.payload["thread_id"]), turn_id=turn_id)
-    payload = {
+    payload: dict[str, Any] = {
         "target_member_id": member.member_id, "target_profile": member.profile, "prompt": prompt,
         "source_event_seq": discussion_event.seq}
     if attachments:
@@ -845,7 +848,7 @@ def plan_next_task(
     thread_messages, discussion_messages, member_messages = _thread_messages(validated, discussion)
     if len(member_messages) >= max_messages:
         return decide("bounded", "max_messages")
-    routed = router.routed_responders(room, discussion, validated, context)
+    routed: Any = router.routed_responders(room, discussion, validated, context)
     if routed is router.ROUTE_PENDING:
         # The router's answer is recorded as ``room.routed`` before any turn is planned, so replay never re-asks.
         return decide("route", "router_pending")

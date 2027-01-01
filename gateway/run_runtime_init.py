@@ -2,10 +2,37 @@
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_voice import GatewayVoiceMixin
 
 logger = logging.getLogger("gateway.run")  # log-record parity with gateway/run.py
 
 class GatewayRuntimeInitMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _active_profile_name = GatewayRunner._active_profile_name
+        _busy_text_timing_from_config = GatewayConfigLoadersMixin._busy_text_timing_from_config
+        _human_delay_from_config = GatewayConfigLoadersMixin._human_delay_from_config
+        _load_busy_input_mode = GatewayConfigLoadersMixin._load_busy_input_mode
+        _load_busy_text_mode = GatewayConfigLoadersMixin._load_busy_text_mode
+        _load_cron_drain_timeout = GatewayConfigLoadersMixin._load_cron_drain_timeout
+        _load_fallback_model = GatewayConfigLoadersMixin._load_fallback_model
+        _load_launchd_exit_timeout = GatewayConfigLoadersMixin._load_launchd_exit_timeout
+        _load_prefill_messages = GatewayConfigLoadersMixin._load_prefill_messages
+        _load_provider_routing = GatewayConfigLoadersMixin._load_provider_routing
+        _load_reasoning_config = GatewayConfigLoadersMixin._load_reasoning_config
+        _load_restart_after_turn_timeout = GatewayConfigLoadersMixin._load_restart_after_turn_timeout
+        _load_restart_drain_timeout = GatewayConfigLoadersMixin._load_restart_drain_timeout
+        _load_service_tier = GatewayConfigLoadersMixin._load_service_tier
+        _load_show_reasoning = GatewayConfigLoadersMixin._load_show_reasoning
+        _load_signal_interrupt_grace_timeout = GatewayConfigLoadersMixin._load_signal_interrupt_grace_timeout
+        _load_voice_modes = GatewayVoiceMixin._load_voice_modes
+        _open_session_db_for_active_scope = GatewayRunner._open_session_db_for_active_scope
+        config = GatewayRunner.config
+
     def _init_runtime_settings(self) -> None:
         """Load ephemeral per-call config (prefill, reasoning, busy modes, timeouts, routing)."""
         from gateway.run import (Dict, Optional, _load_gateway_config)
@@ -105,7 +132,7 @@ class GatewayRuntimeInitMixin:
         self._session_stall_notified: Dict[str, bool] = {}
         # Consecutive "persisted transcript lagged live cached history" turns per session key; see
         # run_turn_runner._load_turn_history (#114266). Cleared on /new.
-        self._transcript_lag_streaks: Dict[str, int] = {}
+        self._transcript_lag_streaks: Dict[str | None, int] = {}
         # Startup restore gate: while restart-interrupted sessions auto-resume, real inbound messages
         # queue instead of competing with the synthetic resume turns; drained after all resume tasks end.
         self._startup_restore_in_progress = False

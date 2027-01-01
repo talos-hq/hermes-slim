@@ -383,12 +383,12 @@ def _ask(prompt: str, reader: Callable[[str], str] | None = None) -> str | None:
         return None
 
 
-def _add_nous_oauth_credential(args, provider: str) -> PooledCredential:
+def _add_nous_oauth_credential(args, provider: str) -> PooledCredential | None:
     """``hermes auth add nous --type oauth``: shared-credential import, else device-code login."""
     custom_label = (getattr(args, "label", None) or "").strip() or None
     timeout = getattr(args, "timeout", None) or 15.0
 
-    def _persist(creds: dict, what: str) -> PooledCredential:
+    def _persist(creds: dict, what: str) -> PooledCredential | None:
         # `--label` is embedded into providers.nous so label_from_token doesn't overwrite it on every
         # subsequent load_pool("nous").
         from hermes_cli.anon_auth import settle_after_upgrade
@@ -514,12 +514,15 @@ def auth_add_command(args) -> None:
     except CredentialNotSavedError as exc:
         raise SystemExit(str(exc)) from exc
     if wanted_priority is not None:
+        if entry is None:
+            raise SystemExit(f"Saved the {provider} login, but found no pool entry to give priority {wanted_priority}; "
+                             f"check `hermes auth list {provider}`.")
         placed_pool = load_pool(provider)
         moved = placed_pool.move_entry(entry.id, int(wanted_priority))
         _report_priority(provider, placed_pool, moved, int(wanted_priority), "Placed", "at")
 
 
-def _add_credential(args, provider: str, pool, requested_type: str) -> PooledCredential:
+def _add_credential(args, provider: str, pool, requested_type: str) -> PooledCredential | None:
     if requested_type == AUTH_TYPE_API_KEY:
         return _add_api_key_credential(args, provider, pool)
     if provider == "nous":
@@ -868,7 +871,7 @@ def _profile_disconnect_account(provider: str, sub: str | None) -> bool:
     from providers import get_provider_profile
 
     profile = get_provider_profile(provider) if provider else None
-    disconnect_fn = getattr(profile, "disconnect_account", None)
+    disconnect_fn: Callable[..., Any] | None = getattr(profile, "disconnect_account", None)
     if not callable(disconnect_fn):
         return False
     target_sub = str(sub or "").strip() or None
@@ -979,8 +982,10 @@ def _interactive_auth() -> None:
     for i, choice in enumerate(choices, 1):
         print(f"  {i}. {choice}")
     raw = _ask("\nChoice: ")
-    handler = {"1": _interactive_add, "2": _interactive_remove, "3": _interactive_reset,
-               "4": _interactive_strategy}.get(raw)
+    handlers: dict[str | None, Callable[[], None]] = {
+        "1": _interactive_add, "2": _interactive_remove, "3": _interactive_reset,
+        "4": _interactive_strategy}
+    handler = handlers.get(raw)
     if handler is not None:
         handler()
 

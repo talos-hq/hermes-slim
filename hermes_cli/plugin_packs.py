@@ -11,7 +11,10 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import TYPE_CHECKING, Any, List, Optional
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -149,7 +152,8 @@ def parse_pack(text: str, *, source: str = "<pack>") -> PluginPack:
         raise PackError(f"Pack {source} must be a YAML mapping.")
 
     # Accept the nested form (pack: {name: ...}) as sugar.
-    meta = raw.get("pack") if isinstance(raw.get("pack"), dict) else raw
+    pack_meta = raw.get("pack")
+    meta = pack_meta if isinstance(pack_meta, dict) else raw
     name = meta.get("name")
     if not isinstance(name, str) or not name.strip():
         raise PackError(f"Pack {source} is missing a 'name'.")
@@ -371,15 +375,17 @@ def install_pack_plugins(
     for rp in resolved:
         display = rp.entry.display
         if rp.identifier is None:
+            assert rp.resolve_error is not None  # resolve_pack_plugins sets an error whenever it leaves identifier None
             _fail(display, rp.resolve_error)
             continue
+        identifier = rp.identifier
         console.print(f"[dim]Installing {display} @ {rp.entry.ref[:12]}...[/dim]")
         try:
             if not rp.entry.repo:  # a name-only recall names the catalog entry; the core sees only its repo
                 raise_if_removed(rp.entry.name or "")
             # A bare pack name resolved through the plugin catalog; repo entries are custom sources.
             _target, manifest, installed_name = recorded_install(
-                lambda: _install_plugin_core(rp.identifier, force=force, ref=rp.entry.ref),
+                lambda: _install_plugin_core(identifier, force=force, ref=rp.entry.ref),
                 catalog_name=None if rp.entry.repo else rp.entry.name, identifier=rp.identifier)
         except PluginOperationError as exc:
             _fail(display, str(exc))
@@ -578,7 +584,7 @@ def pack_command(args) -> None:
     handler(args)
 
 
-_PACK_ACTIONS = {
+_PACK_ACTIONS: dict[str | None, Callable[[Any], object]] = {
     "install": lambda args: cmd_pack_install(args.source, force=getattr(args, "force", False)),
     "export": lambda args: cmd_pack_export(
         enabled_only=getattr(args, "enabled_only", False),

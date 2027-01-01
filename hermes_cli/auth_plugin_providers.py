@@ -105,18 +105,20 @@ class HomeScopedRegistry(dict):
         return default if row is None else row
 
     def __contains__(self, key: object) -> bool:
-        return self.get(key) is not None
+        lookup: Any = key  # dict's contract takes any object; get() is typed for str keys
+        return self.get(lookup) is not None
 
-    def items(self) -> list[tuple[str, Any]]:
+    # Snapshot lists, not dict views: a view is not a supertype of list, so the overrides are typed Any.
+    def items(self) -> Any:
         self._ready()
         resolve = _resolver()
         views = ((key, self._view(key, row, resolve)) for key, row in dict.items(self))
         return [(key, row) for key, row in views if row is not None]
 
-    def keys(self) -> list[str]:
+    def keys(self) -> Any:
         return [key for key, _ in self.items()]
 
-    def values(self) -> list[Any]:
+    def values(self) -> Any:
         return [row for _, row in self.items()]
 
     def __iter__(self):

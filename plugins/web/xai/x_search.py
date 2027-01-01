@@ -239,7 +239,7 @@ def x_search_tool(
         return tool_error(str(exc))
 
     try:
-        payload = {
+        payload: dict[str, Any] = {
             "model": str(_load_x_search_config().get("model") or "").strip() or DEFAULT_X_SEARCH_MODEL,
             "input": [{"role": "user", "content": query.strip()}],
             "tools": [tool_def],

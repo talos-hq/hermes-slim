@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 import urllib.request
 sys.path.append(str(Path(__file__).resolve().parents[2]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
@@ -22,7 +23,9 @@ from tests.fixtures.child_env import hermes_child_env
 
 def backend(port):
     from hermes_cli.web_server import app, start_server
-    from tui_gateway import server as gw
+    from tui_gateway import server
+    # Split-module helpers are bound onto the server module at runtime (method_ctx.bind_module).
+    gw: Any = server
 
     work = {}
 
@@ -78,7 +81,7 @@ def backend(port):
 def fixture(port):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
         def do_POST(self):
             req = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -144,7 +147,7 @@ memory:
     processes = []
     logs = []
     service = fixture(18042)
-    results = {'sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip(),
+    results: dict[str, Any] = {'sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True, timeout=10).strip(),
                'home': str(home), 'fidelity': 'real backend subprocesses + WebSocket; deterministic local HTTP inference; lost-timer fault injection', 'checks': []}
     def check(name, ok, detail=None):
         results['checks'].append({'name': name, 'pass': bool(ok), 'detail': detail})

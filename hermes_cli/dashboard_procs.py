@@ -4,6 +4,7 @@ Helpers defined in ``hermes_cli.main_dashboard`` / ``hermes_cli.main_install_rep
 call time so imports stay one-way (both of those modules import this one lazily).
 """
 
+from typing import Any
 import contextlib
 import os
 import subprocess
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from hermes_cli._startup_fast import is_desktop_ssh_backend_argv
 
-_PS_RUN_KWARGS = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
+_PS_RUN_KWARGS: dict[str, Any] = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def _empty_result() -> dict[str, list]:

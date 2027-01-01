@@ -620,7 +620,9 @@ async def get_action_status(name: str, lines: int = 200, action_id: Optional[str
         # dashboard's profile home: read it where it is written.
         from hermes_cli.logs import log_file_path
 
-        durable_update_action_id = _durable_completed_update_action_id(_tail_lines(log_file_path("update"), 2000))
+        update_log = log_file_path("update")
+        assert update_log is not None  # "update" is a fixed LOG_FILES key; None would crash in _tail_lines anyway
+        durable_update_action_id = _durable_completed_update_action_id(_tail_lines(update_log, 2000))
         action_log_tail = _tail_lines(log_dir / log_file_name, 2000)
         spawned_action_id = (_latest_spawned_update_action_id(action_log_tail)
                              or _persisted_action_id(log_dir, name) or _ACTION_IDS.get(name))

@@ -195,7 +195,8 @@ def _ensure_bot_chat(base: str, key: str) -> str:
                 f"session there: PATCH /api/sessions/<id> {{\"hidden\": false}}.") from exc
         raise
     # Real api_server wraps the row: {"object": "hermes.session", "session": {...}}.
-    session = created.get("session") if isinstance(created.get("session"), dict) else created
+    wrapped = created.get("session")
+    session = wrapped if isinstance(wrapped, dict) else created
     session_id = str(session.get("id") or session.get("session_id") or "")
     if not session_id:
         raise RuntimeError("Peer did not return a session id for the new Bot Chat")

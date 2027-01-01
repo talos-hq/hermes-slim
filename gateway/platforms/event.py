@@ -10,7 +10,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, List, Optional, cast
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, cast
 
 from gateway.session import SessionSource
 
@@ -173,6 +173,21 @@ class MessageEvent:
     _mute_exempt: bool = field(default=False, kw_only=True, repr=False, compare=False)
     _interrupt_accepted: bool = field(default=False, init=False, repr=False, compare=False)
     _adapter_drains_after: bool = field(default=False, init=False, repr=False, compare=False)
+
+    if TYPE_CHECKING:  # set on single events at runtime, read with getattr defaults; never real fields
+        _activity_authorized: Any = field(init=False)
+        _bot_loop_admitted: Any = field(init=False)
+        _clarify_superseded: Any = field(init=False)
+        _fifo_only: Any = field(init=False)
+        _gateway_active_turn_session_key: Any = field(init=False)
+        _gateway_active_turn_token: Any = field(init=False)
+        _gateway_pending_stt_text: Any = field(init=False)
+        _heartbeat_execution_started: Any = field(init=False)
+        _heartbeat_session_id: Any = field(init=False)
+        _on_commit: Any = field(init=False)
+        _rewritten_from: Any = field(init=False)
+        _signal_eyes_sent: Any = field(init=False)
+        _stop_epoch: Any = field(init=False)
     _claimed_owner: Optional[tuple[str, Any]] = field(default=None, init=False, repr=False, compare=False)
     _turn_marker_handoff: bool = field(default=False, init=False, repr=False, compare=False)
 

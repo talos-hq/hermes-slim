@@ -9,6 +9,7 @@ Usage: python stampede_ab.py <repo_root> <n_agents>
 """
 import base64, json, os, sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 root, n = sys.argv[1], int(sys.argv[2])
 sys.path.insert(0, root)
@@ -28,7 +29,7 @@ lock = threading.Lock()
 
 
 class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
+    def log_message(self, format, *a): pass
     def do_POST(self):
         self.rfile.read(int(self.headers.get("content-length", 0)))
         auth = self.headers.get("authorization", "")
@@ -53,9 +54,11 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serv
 base = f"http://127.0.0.1:{srv.server_address[1]}/v1"
 
 import hermes_cli.auth as auth_mod
-auth_mod.resolve_nous_runtime_credentials = lambda **kw: {"api_key": FRESH, "base_url": base}
+auth_patch: Any = auth_mod
+auth_patch.resolve_nous_runtime_credentials = lambda **kw: {"api_key": FRESH, "base_url": base}
 import hermes_cli.nous_auth_keepalive as ka
-ka.start_nous_auth_keepalive = lambda **kw: None  # thread itself is out of scope here; we test adoption
+ka_patch: Any = ka
+ka_patch.start_nous_auth_keepalive = lambda **kw: None  # thread itself is out of scope here; we test adoption
 
 from run_agent import AIAgent
 

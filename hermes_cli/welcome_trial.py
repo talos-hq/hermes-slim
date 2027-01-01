@@ -149,7 +149,8 @@ def settle_interrupted_claim() -> bool:
     if not trial_reserved():
         return False
     stores = (anon_auth.current_nous_state(), _read_shared_nous_state())
-    if not any(anon_auth.is_guest_state(s) and s.get(anon_auth.WELCOME_CLAIM_FLAG) is True for s in stores):
+    if not any(isinstance(s, dict) and anon_auth.is_guest_state(s) and s.get(anon_auth.WELCOME_CLAIM_FLAG) is True
+               for s in stores):
         return False
     mark_machine_used()
     logger.info("Nous free tier: an interrupted welcome-trial claim was settled")

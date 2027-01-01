@@ -3,6 +3,7 @@
 First-party Python only (excludes tests/, node_modules, apps/, website, build, .venv, skills md).
 """
 import ast, collections, io, json, os, shutil, subprocess, sys, time, tokenize
+from typing import Any
 
 TREE, LABEL = sys.argv[1], sys.argv[2]
 SKIP = {".git", "node_modules", "apps", "website", "build", ".venv", "venv", "MagicMock", "__pycache__", ".worktrees", "dist", "evals", "skills", "optional-skills", "docs"}
@@ -32,8 +33,10 @@ def code_lines(src):
     try:
         tree = ast.parse(src)
         for n in ast.walk(tree):
-            if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant) and isinstance(n.body[0].value.value, str):
-                for r in range(n.body[0].lineno, n.body[0].end_lineno + 1): doc_rows.add(r)
+            if isinstance(n, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and n.body and isinstance(n.body[0], ast.Expr) and isinstance(getattr(n.body[0], "value", None), ast.Constant) and isinstance(getattr(n.body[0].value, "value", None), str):
+                first = n.body[0]
+                assert first.end_lineno is not None  # ast.parse always sets it; the try catches Exception only
+                for r in range(first.lineno, first.end_lineno + 1): doc_rows.add(r)
     except Exception:
         pass
     for t in toks:
@@ -44,7 +47,7 @@ def code_lines(src):
     return len(code_rows - comment_rows), len(comment_rows - code_rows), len(doc_rows)
 
 def analyse(files):
-    m = {}; per_file = []; funcs = []; if_chains = []; nest = []
+    m: dict[str, Any] = {}; per_file = []; funcs = []; if_chains = []; nest = []
     mods = {}; edges = collections.defaultdict(set)
     t0 = time.perf_counter()
     for p in files:
@@ -61,6 +64,7 @@ def analyse(files):
         mods[rel] = p
         for n in ast.walk(tree):
             if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                assert n.end_lineno is not None  # ast.parse always sets it; the try catches Exception only
                 L = n.end_lineno - n.lineno + 1; funcs.append(L)
                 m["functions"] = m.get("functions", 0) + 1
                 # nesting depth
@@ -128,7 +132,7 @@ def radon(files):
     """radon cc + mi over the file list (JSON), aggregated."""
     R = shutil.which("radon") or os.path.join(os.path.dirname(sys.executable), "radon")
     import tempfile
-    out = {}
+    out: dict[str, Any] = {}
     # radon can't take a list file; run per-directory roots instead
     roots = sorted({os.path.relpath(f, TREE).split(os.sep)[0] if os.sep in os.path.relpath(f, TREE) else os.path.relpath(f, TREE) for f in files})
     roots = [r for r in roots if r != "tests"]
@@ -148,7 +152,7 @@ def radon(files):
     return out
 
 src_files = sorted(py_files(TREE, False)); test_files = sorted(py_files(TREE, True))
-res = {"label": LABEL, "tree": TREE, "source": analyse(src_files), "tests": analyse(test_files)}
+res: dict[str, Any] = {"label": LABEL, "tree": TREE, "source": analyse(src_files), "tests": analyse(test_files)}
 res["source"].update({"radon_" + k: v for k, v in radon(src_files).items()})
 OUT = os.environ.get("NAV_OUT", "."); os.makedirs(OUT, exist_ok=True)
 json.dump(res, open(os.path.join(OUT, f"{LABEL}.static.json"), "w", encoding="utf-8"), indent=1, default=str)

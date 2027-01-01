@@ -68,6 +68,7 @@ def _load_provider_from_dir(provider_dir: Path) -> Optional[ComputerUseProvider]
     from tools.computer_use.backend import ComputerUseProvider
     name = provider_dir.name
     is_bundled = provider_dir.parent == _CU_PLUGINS_DIR
+    assert __package__ is not None
     mod = _loader.load_plugin_module(
         f"{__package__}.{name}" if is_bundled else f"{_USER_NAMESPACE}.{name}", provider_dir,
         parents=(__package__.rpartition(".")[0], __package__), logger=logger,

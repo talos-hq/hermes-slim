@@ -18,6 +18,7 @@ import tempfile
 import termios
 import time
 import fcntl
+from typing import Any
 sys.path.append(str(Path(__file__).resolve().parents[1]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
 
@@ -91,7 +92,7 @@ def run_case(root, output, name, behind, early=False, cancel=False):
             proc.wait(timeout=30)
             text = bytes(data).decode(errors="replace")
             (output / f"{name}.pty").write_bytes(data)
-            result = {"case": name, "ready": ready, "exited": exited,
+            result: dict[str, Any] = {"case": name, "ready": ready, "exited": exited,
                       "returncode": proc.returncode, "garbled": "?[1;33m" in text,
                       "notice": "commits behind" in text or "update available" in text,
                       "loaded_worktree": str(root / "hermes_cli/banner.py") in text,

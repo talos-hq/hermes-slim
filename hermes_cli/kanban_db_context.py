@@ -31,6 +31,8 @@ def _relative_age(ts: Optional[int], now: Optional[int] = None) -> str:
     """``just now`` / ``18h ago`` / ``3d ago``; "" for a missing/invalid ts. An LLM
     reads a bare absolute timestamp as current fact — the relative age is what
     prompts a worker to re-verify stale sibling work."""
+    if ts is None:
+        return ""
     try:
         ts = int(ts)
     except (TypeError, ValueError):

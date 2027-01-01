@@ -11,7 +11,7 @@ import os
 import signal as _signal
 import threading
 import time
-from collections.abc import Generator, Iterable
+from collections.abc import Callable, Coroutine, Generator, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -121,7 +121,8 @@ def _running_loop() -> Optional[asyncio.AbstractEventLoop]:
     return loop if loop is not None and loop.is_running() else None
 
 
-def _run_on_mcp_loop(coro_or_factory, timeout: float = 30):
+def _run_on_mcp_loop(coro_or_factory: Coroutine[Any, Any, Any] | Callable[[], Coroutine[Any, Any, Any]],
+                     timeout: float = 30):
     from agent.async_utils import safe_schedule_threadsafe  # health: allow PLC0415 -- avoid runtime<->agent startup import
 
     loop = _running_loop()
@@ -294,7 +295,7 @@ def _wake_if_disconnected_and_wait(
             blocked.set()
             return
         reconnect_event = getattr(srv, "_reconnect_event", None)
-        if hasattr(reconnect_event, "set"):
+        if reconnect_event is not None and hasattr(reconnect_event, "set"):
             reconnect_event.set()
 
     logger.info("MCP server '%s': %s requesting conditional wake", server_name, op_description)
@@ -334,10 +335,10 @@ def _signal_reconnect_and_wait(
         if cur_session is not None and cur_session is not old_session and _server_is_ready(srv):
             return
         ready = getattr(srv, "_ready", None)
-        if hasattr(ready, "clear"):
+        if ready is not None and hasattr(ready, "clear"):
             ready.clear()
         reconnect_event = getattr(srv, "_reconnect_event", None)
-        if hasattr(reconnect_event, "set"):
+        if reconnect_event is not None and hasattr(reconnect_event, "set"):
             reconnect_event.set()
 
     logger.info("MCP server '%s': %s requesting transport reconnect", server_name, op_description)

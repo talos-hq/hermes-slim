@@ -27,6 +27,23 @@ from hermes_cli.cli_abandoned_turn import (
     wait_for_abandoned_turn,
 )
 from hermes_cli.cli_agent_setup_mixin import _retire_agent
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Any
+
+    from rich.console import Console
+
+    from cli import HermesCLI
+    from hermes_cli.cli_agent_setup_mixin import CLIAgentSetupMixin
+    from hermes_cli.cli_commands_mixin import CLICommandsMixin
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.cli_modal_mixin import CLIModalMixin
+    from hermes_cli.cli_model_switch_mixin import CLIModelSwitchMixin
+    from hermes_cli.cli_status_bar_mixin import CLIStatusBarMixin
+    from hermes_cli.cli_stream_mixin import CLIStreamMixin
+    from hermes_cli.cli_terminal_mixin import CLITerminalMixin
+    from hermes_cli.cli_voice_mixin import CLIVoiceMixin
 
 
 def _program_outcome(result):
@@ -48,6 +65,57 @@ def _program_outcome(result):
 
 class CLIChatTurnMixin:
     """chat() and its per-turn phase helpers."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _approval_callback = CLIModalMixin._approval_callback
+        _clear_active_overlays_for_interrupt = CLIModalMixin._clear_active_overlays_for_interrupt
+        _drain_interrupt_queue_to_pending_input = HermesCLI._drain_interrupt_queue_to_pending_input
+        _emit_focus_recovery_line = CLICommandsMixin._emit_focus_recovery_line
+        _ensure_runtime_credentials = CLIAgentSetupMixin._ensure_runtime_credentials
+        _flush_credit_notices = CLIStreamMixin._flush_credit_notices
+        _flush_stream = CLIStreamMixin._flush_stream
+        _init_agent = CLIAgentSetupMixin._init_agent
+        _invalidate = CLITerminalMixin._invalidate
+        _preprocess_images_with_vision = CLIStreamMixin._preprocess_images_with_vision
+        _reset_stream_state = CLIStreamMixin._reset_stream_state
+        _resolve_turn_agent_config = CLIAgentSetupMixin._resolve_turn_agent_config
+        _restore_model_runtime_snapshot = CLIModelSwitchMixin._restore_model_runtime_snapshot
+        _ring_bell = CLIModalMixin._ring_bell
+        _scrollback_box_width = CLIStatusBarMixin._scrollback_box_width
+        _secret_capture_callback = CLIModalMixin._secret_capture_callback
+        _status_bar_display_width = CLIStatusBarMixin._status_bar_display_width
+        _sudo_password_callback = CLIModalMixin._sudo_password_callback
+        _vault_code_callback = CLIModalMixin._vault_code_callback
+        _vault_save_login_callback = CLIModalMixin._vault_save_login_callback
+        _vault_unlock_callback = CLIModalMixin._vault_unlock_callback
+        _voice_full_duplex_listener = CLIVoiceMixin._voice_full_duplex_listener
+        _voice_speak_response_async = CLIVoiceMixin._voice_speak_response_async
+        # Instance attributes set in CLIInitMixin / HermesCLI (no class-level value to alias): declared by type.
+        _active_agent_route_signature: str | None
+        _clarify_freetext: bool
+        _clarify_state: dict[str, Any] | None
+        _interrupt_queue: queue.Queue
+        _pending_input: queue.Queue
+        _should_exit: bool
+        _stream_box_opened: bool
+        _stream_started: bool
+        _voice_barge_capture: threading.Event
+        _voice_mode: bool
+        _voice_recording: bool
+        _voice_tts: bool
+        _voice_tts_done: threading.Event
+        agent: Any | None
+        console: Console
+        final_response_markdown: str
+        model: str
+        provider: str
+        reasoning_full: bool
+        requested_provider: str
+        session_id: str
+        show_reasoning: bool
+        show_timestamps: bool
+        streaming_enabled: bool
+        timestamp_format: str
 
     # Last completed turn's raw agent result. chat() returns only the rendered
     # response string, so one-shot callers that must map an outcome onto a
@@ -338,6 +406,8 @@ class CLIChatTurnMixin:
         vision_analyze each image and prepend the description. Decision: agent/image_routing.py.
         """
         from cli import _DIM, _RST, _cprint, _split_model_config_default
+        if TYPE_CHECKING:  # the lazy import in the try below binds it; the "native" branch runs only after that
+            from agent.image_routing import build_native_content_parts
         if not images:
             return message
         text = message if isinstance(message, str) else ""
@@ -399,6 +469,8 @@ class CLIChatTurnMixin:
 
     def _chat_setup_turn_audio(self, turn, message, voice_input):
         """Arm the full-duplex listener and the streaming-TTS pipeline for this turn (voice mode only)."""
+        if TYPE_CHECKING:  # bound by the lazy import in the try below; streaming TTS is armed only after it
+            from speech.synthesis.speaker import stream_tts_to_speaker
         from cli import _ACCENT, _RST, _STREAM_PAD, _cprint, datetime
         if getattr(turn, "mute_notification_reply", False):
             return
@@ -488,6 +560,7 @@ class CLIChatTurnMixin:
             reset_current_session_key = None  # type: ignore[assignment]
             _approval_session_token = None
         agent_message = turn.voice_prefix + message if turn.voice_prefix else message
+        assert self.agent is not None  # a None agent already failed on the next line (AttributeError)
         self.agent._voice_turn_pending = bool(turn.voice_prefix)  # auxiliary.voice_chat route
         # One-shot /model and /reload skills notes; _prepend_note_to_message also handles
         # multimodal content-part lists (string concat raised TypeError with an image).
@@ -631,6 +704,7 @@ class CLIChatTurnMixin:
             if turn.stop_event is not None:
                 turn.stop_event.set()
             interrupted_agent = self.agent
+            assert interrupted_agent is not None  # a None agent already failed on the next line (AttributeError)
             interrupted_agent.interrupt(interrupt_msg)
             # Modal prompts gate input until reset — otherwise the CLI freezes after an
             # interrupt until the prompt's own timeout.

@@ -190,6 +190,7 @@ def merge(commit: str, message: str, state: dict | None = None) -> None:
 def old_spelling(state: dict):
     """A function that spells the moved names of every chunk in ``state`` with their old names again."""
     renames = move_module("renames")
+    assert renames is not None  # move_module returns None only for a name other than renames
     pairs: dict[str, str] = {}
     for rename in state["chunks"]:
         for old, new in renames.module_renames(Path.cwd(), rename).items():
@@ -297,8 +298,10 @@ def _one_sided(base: list[str], renamed: list[str], edited: list[str], plain_bas
         if any(token in gone for line in added for token in _TOKEN.findall(line)):
             if last - first != edit_last - edit_first:
                 return None
-            added = [_rename_like(old, new, mine) for old, new, mine in zip(base[first:last], renamed[first:last], added)]
-            if None in added or any(token in gone for line in added for token in _TOKEN.findall(line)):
+            rebuilt = [_rename_like(old, new, mine)
+                       for old, new, mine in zip(base[first:last], renamed[first:last], added)]
+            added = [line for line in rebuilt if line is not None]
+            if len(added) != len(rebuilt) or any(token in gone for line in added for token in _TOKEN.findall(line)):
                 return None
         merged.extend(added)
     return merged
@@ -339,7 +342,9 @@ def relocate(chunk: Chunk, state: dict) -> None:
     if chunk.rename in state["relocated"]:
         return
     directories: dict[str, str] = {}
-    for old, new in move_module("renames").renamed_paths(Path.cwd(), chunk.rename):
+    renames = move_module("renames")
+    assert renames is not None
+    for old, new in renames.renamed_paths(Path.cwd(), chunk.rename):
         old_dir, new_dir = PurePosixPath(old).parent, PurePosixPath(new).parent
         while str(old_dir) not in (".", str(new_dir)) and old_dir.name == new_dir.name:
             directories.setdefault(str(old_dir), str(new_dir))
@@ -428,7 +433,9 @@ def added_lines(onto: str) -> dict[str, dict[int, str]]:
             if path and (path.endswith(".py") or path.startswith(_DATA_DIRS) or _python_script(path)):
                 path = None
         elif line.startswith("@@") and path:
-            number = int(re.match(r"@@ -\S+ \+(\d+)", line).group(1))
+            hunk = re.match(r"@@ -\S+ \+(\d+)", line)
+            assert hunk is not None  # git always writes a hunk header in this shape
+            number = int(hunk.group(1))
         elif line.startswith("+") and path:
             found.setdefault(path, {})[number] = line[1:]
             number += 1
@@ -475,6 +482,7 @@ def rewrite_docs(state: dict) -> None:
 def stale_names(state: dict) -> list[str]:
     """``path:line`` for every non-Python line the branch added that names a moved module or path."""
     renames = move_module("renames")
+    assert renames is not None
     names: set[str] = set()
     paths: set[str] = set()
     for rename in state["chunks"]:
@@ -551,6 +559,7 @@ def start(onto_ref: str, push: bool, accept_flags: bool) -> dict:
     state = {"onto": onto, "onto_ref": onto_ref, "base": out("merge-base", "HEAD", onto),
              "orig_head": out("rev-parse", "HEAD"), "branch": branch, "push": push_target(branch) if push else None,
              "accept_flags": accept_flags, "chunks": [], "relocated": [], "rewritten": []}
+    assert isinstance(state["base"], str)  # out() always returns a str
     if find_chunks(state["base"], onto):
         extract_codemod(onto)
     save_state(state)
@@ -616,6 +625,7 @@ def finish(state: dict) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    assert __doc__ is not None
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--onto", default="origin/main", help="target that holds the moves (default origin/main)")
     parser.add_argument("--push", action="store_true", help="push to the branch's own name when done (never forced)")

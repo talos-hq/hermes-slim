@@ -12,7 +12,7 @@ import sqlite3
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence
+from typing import Any, Callable, Iterator, Optional, Sequence
 
 from session_rules.session_ids import is_known_session_id  # every minted id shape: sentinel for schema-less rows
 from sqlite_support import is_sqlite_wal_reset_vulnerable as _wal_reset_vulnerable
@@ -750,7 +750,7 @@ def map_lost_and_found_rows(lf_conn: sqlite3.Connection, dest: sqlite3.Connectio
         ]
         report["lost_and_found_tables"] = lf_tables
 
-        def records():
+        def records() -> Iterator[tuple[Optional[str], Any, int, tuple[Any, ...]]]:
             """Yield (kind, lf_rowid, nfield, cells) for every classifiable lost_and_found row."""
             for lf_table in lf_tables:
                 if _table_columns(lf_conn, lf_table)[:3] != ["rootpgno", "pgno", "nfield"]:

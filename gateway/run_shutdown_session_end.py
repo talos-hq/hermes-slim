@@ -8,12 +8,28 @@ from __future__ import annotations
 import asyncio
 import logging
 from typing import Any, List, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
 
 logger = logging.getLogger("gateway.run")
 
 
 class GatewaySessionEndMixin:
     """Bounded off-loop ``finalize_session`` plus out-of-band delivery of what plugins return."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _FINALIZE_TIMEOUT_S = GatewayRunner._FINALIZE_TIMEOUT_S
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _run_housekeeping_in_executor = GatewayRunner._run_housekeeping_in_executor
+        _run_release_in_profile_scope = GatewayAgentCacheMixin._run_release_in_profile_scope
+        _send_notice_logged = GatewayShutdownMixin._send_notice_logged
+        _shutdown_notification_target = GatewayShutdownMixin._shutdown_notification_target
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
 
     async def _deliver_session_end_messages(
         self, messages: list[str], *, source: Any = None, session_key: Optional[str] = None,
@@ -29,6 +45,7 @@ class GatewaySessionEndMixin:
         if adapter is None:
             logger.info("Session-end plugin message(s) dropped: no chat for session %s", session_key)
             return
+        assert source is not None  # a delivery adapter exists only for a source
         metadata = self._thread_metadata_for_source(source)
         for message in messages:
             await self._send_notice_logged(

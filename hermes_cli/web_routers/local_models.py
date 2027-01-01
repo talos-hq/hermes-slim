@@ -132,7 +132,7 @@ def _quiet(fn: Callable[[], Any], default: Any, *, warn: str | None = None, debu
 
 # ── jobs ─────────────────────────────────────────────────────
 def _job(kind: str, target: str, model_id: str | None = None) -> dict[str, Any]:
-    job = {
+    job: dict[str, Any] = {
         "job_id": uuid.uuid4().hex[:12], "kind": kind, "target": target,
         "model_id": model_id,       # catalog id for downloads; None otherwise
         "status": "running",        # running | paused | done | error
@@ -768,7 +768,9 @@ def _download_target(model_id: str):
 @router.post("/api/local-models/download")
 def local_models_download(body: ModelDownloadBody):
     """Accepts either a family id (downloads this machine's selected variant) or an exact variant model_id."""
-    entry, variant = _download_target(body.model_id)
+    # The catalog-miss branch of _download_target ends in _entry_or_404, which always raises there.
+    target: Any = _download_target(body.model_id)
+    entry, variant = target
     plan = _download_plan(entry, variant)
     if plan and all(dest.is_file() for _, dest, _ in plan):
         return {"job_id": None, "already_downloaded": True, "model_id": variant.model_id}

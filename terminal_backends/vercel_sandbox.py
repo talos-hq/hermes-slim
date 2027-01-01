@@ -190,6 +190,7 @@ class VercelSandboxEnvironment(BaseEnvironment):
             "image": None if runtime else (image or DEFAULT_VERCEL_IMAGE),
             "resources": Resources(vcpus=vcpus, memory=memory_mb) if (vcpus, memory_mb) != (None, None) else None}
         self._attach_fresh_sandbox(cwd)
+        assert self._sync_manager is not None  # _attach_fresh_sandbox sets it; no handler wraps this call
         self._sync_manager.sync(force=True)
         self.init_session()
 
@@ -264,16 +265,19 @@ class VercelSandboxEnvironment(BaseEnvironment):
 
     @staticmethod
     def _close_sandbox_client(sandbox: Sandbox | None) -> None:
-        with contextlib.suppress(Exception):  # None sandbox -> AttributeError -> no-op
-            sandbox.client.close()
+        with contextlib.suppress(Exception):  # None sandbox -> no-op
+            if sandbox is not None:
+                sandbox.client.close()
 
     @staticmethod
     def _stop_sandbox(sandbox: Sandbox | None) -> None:
-        with contextlib.suppress(Exception):  # None sandbox -> AttributeError -> no-op
-            try:
-                sandbox.stop(blocking=True, timeout=timedelta(seconds=15), poll_interval=timedelta(milliseconds=500))
-            except TypeError:  # older SDKs: stop() takes no arguments
-                sandbox.stop()
+        with contextlib.suppress(Exception):  # None sandbox -> no-op
+            if sandbox is not None:
+                try:
+                    sandbox.stop(blocking=True, timeout=timedelta(seconds=15),
+                                 poll_interval=timedelta(milliseconds=500))
+                except TypeError:  # older SDKs: stop() takes no arguments
+                    sandbox.stop()
 
     def _snapshot_sandbox(self, sandbox: Sandbox) -> None:
         if not self._persistent or not self._task_id:
@@ -384,11 +388,12 @@ class VercelSandboxEnvironment(BaseEnvironment):
                     if state["cancelled"]:
                         return ("", 130)
                 remote_stdin = self._staged_stdin_path()
+                staged_stdin: str = stdin_data  # the parameter is never rebound, so the closure reads the same value
                 _retry_vercel_call(
                     "stdin upload",
                     lambda: sandbox.write_files([{
                         "path": remote_stdin,
-                        "content": stdin_data.encode("utf-8", "surrogateescape"),
+                        "content": staged_stdin.encode("utf-8", "surrogateescape"),
                         "mode": 0o600,
                     }]),
                     attempts=_WRITE_RETRY_ATTEMPTS,

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import time
+from typing import Any
 
 from persistence.authority.vocabulary import RETRY_HORIZON_S, STEERING
 
@@ -24,7 +25,7 @@ MAX_ROWS = 64
 MAX_CHARS = 16 * 1024 * 1024
 
 
-def _state(conn):
+def _state(conn) -> dict[str, Any]:
     """``{'marks': [[at, newest seq], ...], 'seq': cursor, 'waiting': {seq: None | settled_at}}``, empty when unset
     or unreadable."""
     saved = conn.execute('SELECT value FROM state_meta WHERE key=?', (STATE_KEY,)).fetchone()
@@ -53,7 +54,7 @@ def _ready_waiting(state, now, older_than):
                   if at is not None and at <= now - older_than and int(key) <= state['seq'])
 
 
-def settled_results_due(conn, older_than=RETRY_HORIZON_S, *, ttl_seconds=DEFAULT_ADMISSION_RESULT_TTL_S):
+def settled_results_due(conn, older_than=RETRY_HORIZON_S, *, ttl_seconds: float | None = DEFAULT_ADMISSION_RESULT_TTL_S):
     """True when :func:`compact_settled_results` has a mark to record, a result to compact, or an expired row to prune."""
     state, now = _state(conn), time.time()
     mark_due, aged = _due(state, now, older_than)
@@ -98,7 +99,7 @@ def compact_settled_results(
     *,
     max_rows=MAX_ROWS,
     max_chars=MAX_CHARS,
-    ttl_seconds=DEFAULT_ADMISSION_RESULT_TTL_S,
+    ttl_seconds: float | None = DEFAULT_ADMISSION_RESULT_TTL_S,
 ):
     """Compact the stored results of live sessions' admissions settled more than *older_than* seconds
     ago, as retirement compacts a deleted session's: the reply, flags and usage stay, the transcript

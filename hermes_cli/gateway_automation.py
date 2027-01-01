@@ -11,6 +11,7 @@ running main's own code, unchanged, against the same state object.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from hermes_cli.gateway_client import GatewayClientError
 
@@ -160,7 +161,8 @@ class GatewayGoalManager(_Remote):
         result = self._rpc("command", arg, last_user_message)
         if not isinstance(result, dict):
             return GoalCommandResult("Goal unavailable: the gateway did not answer.", error=True)
-        return GoalCommandResult(**{k: v for k, v in result.items() if k in GoalCommandResult.__dataclass_fields__})
+        fields: dict[str, Any] = {k: v for k, v in result.items() if k in GoalCommandResult.__dataclass_fields__}
+        return GoalCommandResult(**fields)
 
     def evaluate_after_turn(self, last_response, *, user_initiated=True, background_processes=None,
                             active_delegations=0):
@@ -265,7 +267,8 @@ def dispatch_goal_command(mgr, arg, *, authorize_gate, last_user_message=None, p
         if progress is not None:
             progress("Drafting completion contract…")
         return mgr.command(arg, last_user_message)
-    return goal_command.dispatch_goal_command(mgr, arg, authorize_gate=authorize_gate,
+    proxy: Any = mgr  # the CLI's own manager, or a gateway manager whose non-draft forms run over the proxy
+    return goal_command.dispatch_goal_command(proxy, arg, authorize_gate=authorize_gate,
                                               last_user_message=last_user_message, progress=progress)
 
 

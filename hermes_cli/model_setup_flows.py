@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import argparse
 import os
+from typing import Any
 
 from hermes_cli.config import clear_model_endpoint_credentials
 from hermes_cli.model_setup_flows_common import (
@@ -852,6 +853,7 @@ def _model_flow_anthropic(config, current_model=""):
     # Check ALL credential sources
     existing_key = get_anthropic_key()
     cc_available = False
+    _is_oauth_token: Any = None
     with contextlib.suppress(Exception):
         from agent.anthropic_credentials import read_claude_code_credentials, is_claude_code_token_valid, _is_oauth_token
         cc_creds = read_claude_code_credentials()
@@ -1046,6 +1048,7 @@ def _model_flow_plugin_provider(config, provider_id, current_model=""):
     from hermes_cli.models import merge_profile_catalog
     del config
     profile = plugin_profile(provider_id)
+    assert profile is not None  # the only caller checks _is_profile_plugin_flow_provider first
     creds = _PLUGIN_FLOW_CREDENTIALS[profile.auth_type](provider_id, profile)
     if creds is None:
         return

@@ -197,8 +197,9 @@ def build_slide(prs, spec):
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Create a .pptx deck from a JSON spec.",
         epilog=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

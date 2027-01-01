@@ -149,6 +149,9 @@ def _launcher_correlation_id() -> Optional[str]:
 class UpdateReceipt:
     """Collects the observable facts of one ``hermes update`` run."""
 
+    #: Set by ``_current.set`` when this receipt becomes the current one (never at construction).
+    current_token: contextvars.Token[Optional[UpdateReceipt]]
+
     def __init__(self) -> None:
         self.data: dict[str, Any] = {
             "schema": 1, "kind": "update", "started_at": _utc_now_iso(), "finished_at": None,
@@ -1289,7 +1292,10 @@ def _socket_identity(home: Path) -> Optional[tuple[int, dict]]:
         from gateway.control_socket import identify_gateway
 
         identity = identify_gateway(home)
-        return (int(identity.get("pid")), identity) if identity else None
+        if not identity:
+            return None
+        pid_value: Any = identity.get("pid")  # JSON from the gateway: None when absent, and int() raises
+        return (int(pid_value), identity)
     except Exception:  # probe failure, no gateway, or an unparseable pid
         return None
 
@@ -1324,7 +1330,8 @@ def _gateway_code_root(pid: int, home: Path) -> Optional[Path]:
         from gateway.status import read_runtime_status
 
         record = read_runtime_status(home / "gateway_state.json") or {}
-        if int(record.get("pid")) == pid:
+        record_pid: Any = record.get("pid")  # JSON from the status file: None when absent, and int() raises
+        if int(record_pid) == pid:
             for probe in record.get("argv") or []:
                 root = _code_root_for_path(probe)
                 if root:
@@ -1447,7 +1454,8 @@ def collect_fleet_versions(
             if not record:
                 continue
             try:
-                pid = int(record.get("pid"))
+                record_pid: Any = record.get("pid")
+                pid = int(record_pid)
             except (TypeError, ValueError):
                 continue
             # A state file is only a fallback claim. Its SHA is evidence about
@@ -1486,7 +1494,7 @@ def collect_fleet_versions(
     return results
 
 
-_FLEET_ROW_LINES = {
+_FLEET_ROW_LINES: dict[str | None, str] = {
     "current": "  ✓ {profile} (pid {pid}) @ {short} — up to date",
     "stale": "  ✗ {profile} (pid {pid}) @ {short} — STALE (pre-update code)",
     "down": "  ✗ {profile} — DOWN (gateway was running before the update; pid {pid} is gone and nothing replaced it)",

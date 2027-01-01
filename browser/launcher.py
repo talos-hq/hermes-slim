@@ -507,7 +507,9 @@ def _attach_running(key: str, user_data_dir: str, home_key: str) -> Optional[Lau
         from browser import launcher_holders as holders
         _bind_launch_record(records, browser)
         _adopt_record(browser)
-        holders.write_lease(_record_path(browser), browser)  # its launcher's exit must not stop it under us
+        record = _record_path(browser)
+        assert record is not None  # _record_path is None only when _state_dir is
+        holders.write_lease(record, browser)  # its launcher's exit must not stop it under us
     return browser
 
 
@@ -543,7 +545,9 @@ def _attach_foreign(key: str, user_data_dir: str, home_key: str, pid: int) -> Op
     if records is not None:
         from browser import launcher_holders as holders
         _bind_launch_record(records, browser)
-        holders.write_lease(_record_path(browser), browser)  # its launcher's exit must not stop it under us
+        record = _record_path(browser)
+        assert record is not None  # _record_path is None only when _state_dir is
+        holders.write_lease(record, browser)  # its launcher's exit must not stop it under us
     return browser
 
 
@@ -663,11 +667,13 @@ def launch_chromium(key: str, *, executable: Optional[str] = None, user_data_dir
                 return None, hint
             executable = _resolve_executable()
         udd = user_data_dir or _default_user_data_dir(key, home_key)
-        launch = dict(packaged=packaged, headed=headed, extra_args=extra_args, env=env, timeout=timeout,
+        launch: dict[str, Any] = dict(packaged=packaged, headed=headed, extra_args=extra_args, env=env, timeout=timeout,
                       sandbox_bypass=sandbox_bypass)
+        # None only if the packaged Chromium vanished after chromium_ready() said it was there (a race).
+        launch_exe: Any = executable
         if ephemeral:  # a per-process dir: nobody else starts or attaches to it
-            return _launch_owned(key, executable, udd, ephemeral=True, home_key=home_key, **launch)
-        return _start_shared(key, executable, udd, home_key, prepare, verify, **launch)
+            return _launch_owned(key, launch_exe, udd, ephemeral=True, home_key=home_key, **launch)
+        return _start_shared(key, launch_exe, udd, home_key, prepare, verify, **launch)
 
 
 def _key_lock(key: str) -> threading.Lock:

@@ -312,7 +312,7 @@ def dev_fixture_subscription_state() -> Optional[SubscriptionState]:
     if name == "logged-out":
         return SubscriptionState(logged_in=False)
 
-    common = dict(logged_in=True, org_name="Acme Inc", org_id="org_acme", role="OWNER", portal_url=_DEV_FIXTURE_PORTAL)
+    common: dict[str, Any] = dict(logged_in=True, org_name="Acme Inc", org_id="org_acme", role="OWNER", portal_url=_DEV_FIXTURE_PORTAL)
     states: dict[str, dict[str, Any]] = {
         "free": dict(current=None, no_subscription=True, tiers=_dev_tiers(None)),
         "mid": _dev_plan("plus", "420"),

@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Profile JSON-RPC handlers — the ws twin of the dashboard's /api/profiles (desktop plugins
 only have the ws door), on the same `hermes_cli.profiles` primitives. Bodies are rebound onto
 server.py's globals (method_ctx.bind_module) and use them bare; module-level names are published
@@ -9,6 +10,15 @@ import logging
 
 from hermes_cli.profiles_cache import yaml_scalar_to_json as _yaml_scalar_to_json
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from pathlib import Path
+    from utils import is_truthy_value
+    import json
+    from .methods_session import _denied_source
+    from .server import _err, _launch_home, _ok, _profile_ui_meta_lock
+    from .store_handles import _persistence_for
 
 _registry = HandlerRegistry()
 method = _registry.method
@@ -354,6 +364,7 @@ def _(rid, params: dict) -> dict:
     name, profile_dir, err = _resolve_profile(rid, params)
     if err is not None:
         return err
+    assert profile_dir is not None  # _resolve_profile returns the directory whenever err is None
     with _hermes_home_scope(profile_dir):
         from agent.skill_utils import iter_skill_index_files
         from hermes_cli.config import load_config
@@ -374,7 +385,7 @@ def _(rid, params: dict) -> dict:
             for srv_name in sorted(m.keys()) for entry in (m[srv_name],)
             if isinstance(entry, dict)
         ], []) if isinstance(mcp_cfg, dict) else []
-        model_cfg = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+        model_cfg = mc if isinstance(mc := cfg.get("model"), dict) else {}
         meta = _try(lambda: _lazy("hermes_cli.profiles", "read_profile_meta")(profile_dir), {})
         return _ok(rid, {
             "name": name, "description": str(meta.get("description") or ""), "soul": soul,
@@ -392,6 +403,7 @@ def _(rid, params: dict) -> dict:
     _name, profile_dir, err = _resolve_profile(rid, params)
     if err is not None:
         return err
+    assert profile_dir is not None  # _resolve_profile returns the directory whenever err is None
     if _lazy("hermes_cli.config_backend", "user_config_ignored")():  # before SOUL.md or profile.yaml
         return _err(rid, 5064, str(_lazy("hermes_cli.config_backend", "ConfigIgnoredError")()))
     applied = {}
@@ -426,6 +438,7 @@ def _(rid, params: dict) -> dict:
     _name, profile_dir, err = _resolve_profile(rid, params)
     if err is not None:
         return err
+    assert profile_dir is not None  # _resolve_profile returns the directory whenever err is None
     assets_dir = profile_dir / "assets"
     if is_truthy_value(params.get("clear", False)):
         return _ok(rid, {"ok": True, "asset": asset, "size": 0, "removed": _unlink_asset_files(assets_dir, asset)})
@@ -458,6 +471,7 @@ def _(rid, params: dict) -> dict:
     _name, profile_dir, err = _resolve_profile(rid, params)
     if err is not None:
         return err
+    assert profile_dir is not None  # _resolve_profile returns the directory whenever err is None
     for ext, mime in _ASSET_EXTS.items():
         target = profile_dir / "assets" / f"{asset}.{ext}"
         if target.is_file():
@@ -512,7 +526,8 @@ def _configure_ui_meta(profile_dir, params, applied) -> None:
             revisions = _clean_revisions(raw_revisions if isinstance(raw_revisions, dict) else {})
             conflicts = {}
             for key in incoming if isinstance(expected, dict) else ():
-                wanted, actual = expected.get(key), revisions.get(key, 0)
+                wanted = expected.get(key) if isinstance(expected, dict) else None
+                actual = revisions.get(key, 0)
                 if not isinstance(wanted, int) or isinstance(wanted, bool) or wanted < 0 or wanted != actual:
                     conflicts[key] = {"expected": wanted, "actual": actual}
             if conflicts:

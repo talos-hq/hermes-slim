@@ -24,7 +24,10 @@ import time
 import uuid
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
+
+if TYPE_CHECKING:
+    from run_agent import AIAgent
 
 # _resolve_request_profile result for a /p/<profile>/ prefix this gateway does not serve (-> 404);
 # distinct from None (no prefix / multiplexing off -> default profile).
@@ -42,8 +45,7 @@ def _prefix_names_served_profile(profile: str) -> bool:
 
 
 # Per-request /p/<profile>/ selection: set by the profile-prefix middleware, read by handlers.
-_api_request_profile: ContextVar[Optional[str]] = ContextVar(
-    "api_server_request_profile", default=None)
+_api_request_profile: ContextVar[Optional[str]] = ContextVar("api_server_request_profile", default=None)
 
 # /v1/capabilities static feature flags (order is part of the JSON shape).
 _STATIC_FEATURE_FLAGS = {
@@ -106,8 +108,10 @@ try:
     from aiohttp import web
     AIOHTTP_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AIOHTTP_AVAILABLE = False
-    web = None  # type: ignore[assignment]
+    web = None
 
 from gateway.config import Platform, PlatformConfig
 from gateway.display_config import resolve_display_setting
@@ -135,6 +139,7 @@ from persistence import RetiredSessionError, SessionWriteGuarded
 from persistence.conversation.messages import NewMessage, ReplaceMode, TranscriptRead, TranscriptView
 from persistence.conversation.sessions import CanonicalTitleLocked, NewSession, RuntimeLock, SessionExists, \
     SessionLineageKind, SessionOrder, SessionQuery, SessionWindow, TitleConflict
+from persistence.core.identity import SessionId
 
 
 logger = logging.getLogger(__name__)
@@ -310,8 +315,7 @@ def _is_compressed_summary_message(message: Any) -> bool:
 def _project_client_message(message: dict[str, Any]) -> dict[str, Any]:
     """Strip compaction scaffolding: standalone handoffs become hidden empty rows (stable
     ids), merged handoffs keep only the real prior-tail content; inherited tool calls dropped."""
-    from agent.compaction_display import (
-        _COMPACTION_INTERNAL_FIELDS, project_compaction_message_for_display)
+    from agent.compaction_display import (_COMPACTION_INTERNAL_FIELDS, project_compaction_message_for_display)
     if (message.get("display_kind") == "hidden"
             and (message.get("display_metadata") or {}).get("notification_category") == "diagnostic"):
         # Retain row identity and execution evidence in storage, not in the notification UI.
@@ -421,8 +425,7 @@ def _normalize_image_part(part: dict[str, Any]) -> dict[str, Any]:
                 "unsupported_content_type:Only image data URLs are supported. "
                 "Non-image data payloads are not supported.")
     elif not (lowered.startswith("http://") or lowered.startswith("https://")):
-        raise ValueError(
-            "invalid_image_url:Image inputs must use http(s) URLs or data:image/... URLs.")
+        raise ValueError("invalid_image_url:Image inputs must use http(s) URLs or data:image/... URLs.")
     image_part: dict[str, Any] = {"type": "image_url", "image_url": {"url": url_value}}
     if detail is not None:
         if not isinstance(detail, str) or not detail.strip():
@@ -485,8 +488,7 @@ def _content_has_visible_payload(content: Any) -> bool:
         for part in content:
             if isinstance(part, dict):
                 ptype = str(part.get("type") or "").strip().lower()
-                if ptype in _IMAGE_PART_TYPES or (
-                        ptype in _TEXT_PART_TYPES and str(part.get("text") or "").strip()):
+                if ptype in _IMAGE_PART_TYPES or (ptype in _TEXT_PART_TYPES and str(part.get("text") or "").strip()):
                     return True
     return False
 
@@ -500,8 +502,7 @@ def _multimodal_validation_error(exc: ValueError, *, param: str) -> web.Response
     return _error_response(message, 400, code=code, param=param)
 
 
-def _reap_disconnected_agent_processes(
-    agent: Any, *, source: str = "api_server_sse_disconnect") -> None:
+def _reap_disconnected_agent_processes(agent: Any, *, source: str = "api_server_sse_disconnect") -> None:
     """Reap background processes an abandoned API-server turn created (these turns bypass
     ``TurnRunner``). Daemon-thread fire-and-forget; epoch-gated so a stale reaper never kills
     a newer run's process on a shared task_id.
@@ -705,7 +706,7 @@ def _resolve_media_to_data_urls(text: str) -> str:
         safe_path = validate_media_delivery_path(path_str)
         p = Path(safe_path) if safe_path else None
         suffix = p.suffix.lower() if p else ""
-        if suffix not in _MEDIA_IMG_EXT:
+        if p is None or suffix not in _MEDIA_IMG_EXT:
             return None
         try:
             if p.stat().st_size > _MEDIA_DATA_URL_MAX_BYTES:
@@ -736,8 +737,7 @@ def _redact_api_error_text(value: Any, *, limit: int | None = None) -> str:
 
 def _openai_error(message: str, err_type: str = "invalid_request_error", param: str | None = None, code: str | None = None) -> dict[str, Any]:
     """OpenAI-style error envelope."""
-    return {"error": {
-        "message": _redact_api_error_text(message), "type": err_type, "param": param, "code": code}}
+    return {"error": {"message": _redact_api_error_text(message), "type": err_type, "param": param, "code": code}}
 
 
 def _error_response(
@@ -857,7 +857,7 @@ class _IdempotencyCache:
 _idem_cache = _IdempotencyCache()
 
 
-def _make_request_fingerprint(body: dict[str, Any], keys: list[str]) -> str:
+def _make_request_fingerprint(body: dict[str, Any], keys: Sequence[str]) -> str:
     subset = {k: body.get(k) for k in keys}
     return hashlib.sha256(repr(subset).encode("utf-8")).hexdigest()
 
@@ -889,7 +889,7 @@ def _derive_chat_session_id(system_prompt: Optional[str], first_user_message: st
 
 
 _CRON_AVAILABLE = False
-try:
+if TYPE_CHECKING:  # the checker sees the real cron API; the runtime import is the else branch
     from cron.jobs import (
         list_jobs as _cron_list, get_job as _cron_get, update_job as _cron_update,
         remove_job as _cron_remove, pause_job as _cron_pause, resume_job as _cron_resume,
@@ -897,13 +897,22 @@ try:
     from cron.scheduler import (
         CronSchedulerRegistrationError as _CronSchedulerRegistrationError,
         create_job_with_scheduler_registration as _cron_create)
-    _CRON_AVAILABLE = True
-except ImportError:
-    _cron_list = _cron_get = _cron_create = _cron_update = None
-    _cron_remove = _cron_pause = _cron_resume = _cron_trigger = None
+else:
+    try:
+        from cron.jobs import (
+            list_jobs as _cron_list, get_job as _cron_get, update_job as _cron_update,
+            remove_job as _cron_remove, pause_job as _cron_pause, resume_job as _cron_resume,
+            trigger_job as _cron_trigger)
+        from cron.scheduler import (
+            CronSchedulerRegistrationError as _CronSchedulerRegistrationError,
+            create_job_with_scheduler_registration as _cron_create)
+        _CRON_AVAILABLE = True
+    except ImportError:
+        _cron_list = _cron_get = _cron_create = _cron_update = None
+        _cron_remove = _cron_pause = _cron_resume = _cron_trigger = None
 
-    class _CronSchedulerRegistrationError(RuntimeError):
-        pass
+        class _CronSchedulerRegistrationError(RuntimeError):
+            pass
 
 
 def _notify_cron_provider_jobs_changed() -> None:
@@ -1043,6 +1052,17 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
     # Opt-in cap (chars) on tool outputs / tool-call arguments in the stored /v1/responses
     # transcript; 0 = store verbatim (gateway.api_server.history_tool_output_max_chars, #82513).
     _history_tool_output_max_chars: int = 0
+    # Run state that api_server_runs._initialize_run_state assigns by tuple, so it is declared here.
+    _run_owners: dict[str, str]
+    _run_approval_sessions: dict[str, str]
+    _run_statuses: dict[str, dict[str, Any]]
+    _active_run_tasks: dict[str, asyncio.Task[Any]]
+    _active_run_agents: dict[str, AIAgent]
+    _run_idempotency_ids: set[str]
+    _stopping_run_ids: set[str]
+    _shutdown_interrupted_run_ids: set[str]
+    _run_shutdown_requested_at: Optional[float]
+    _run_admission_aliases: dict[str, str]
 
     # Admission-gated OpenAI-compatible entry points (bodies live in the mixin).
     _handle_chat_completions = _admit_api_agent_request(OpenAICompatRoutesMixin._handle_chat_completions)
@@ -1066,13 +1086,11 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         # executing model. Requests that send an explicit ``provider`` — and the Hermes-native session-chat
         # and /v1/runs endpoints — are always honored regardless of this flag. (Idea credit: PR #22825 by
         # @mssteuer.)
-        self._direct_model_requests: bool = _coerce_request_bool(
-            extra.get("direct_model_requests"), default=False)
+        self._direct_model_requests: bool = _coerce_request_bool(extra.get("direct_model_requests"), default=False)
         # ``platforms.api_server.tool_progress_events: false`` drops the custom
         # ``hermes.tool.progress`` SSE frames from Chat Completions streams for strict OpenAI
         # clients that choke on named events (#12020). Default on.
-        self._tool_progress_events: bool = _coerce_request_bool(
-            extra.get("tool_progress_events"), default=True)
+        self._tool_progress_events: bool = _coerce_request_bool(extra.get("tool_progress_events"), default=True)
         self._app: Optional[web.Application] = None
         self._runner: Optional[web.AppRunner] = None
         self._site: Optional[web.TCPSite] = None
@@ -1092,8 +1110,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         self._last_resolved_model: dict[str, str] = {}
         self._session_db_lock: Optional[asyncio.Lock] = None  # single-flight for lazy init
         self._max_concurrent_runs: int = self._resolve_max_concurrent_runs()  # 0 disables
-        self._history_tool_output_max_chars = self._resolve_api_server_int(
-            "history_tool_output_max_chars", default=0)
+        self._history_tool_output_max_chars = self._resolve_api_server_int("history_tool_output_max_chars", default=0)
         # In-flight _run_agent() turns (/v1/runs tracks its own via _active_run_tasks).
         # Concurrency cap shared across all agent-serving endpoints (/v1/chat/completions, /v1/responses,
         # /v1/runs, /api/sessions/{id}/chat[/stream]). Read from config.yaml
@@ -1265,8 +1282,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         self._reset_metrics_if_needed()
         heartbeat = self._metrics_last_heartbeat_at if heartbeat_at is None else heartbeat_at
         return {
-            "host": self._host,
-            "port": self._port,
+            "host": self._host, "port": self._port,
             "active_runs": self._active_structured_run_count() + self._inflight_agent_runs,
             "stored_runs": len(self._run_statuses),
             "last_request_at": self._iso_timestamp(self._metrics_last_request_at),
@@ -1435,8 +1451,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         normalized = (value or "").strip().lower().replace("-", "_")
         return normalized if re.fullmatch(r"[a-z0-9_]+", normalized) else ""
 
-    def _get_platform_callback_adapter(
-        self, request: web.Request, platform_name: str) -> Optional[Any]:
+    def _get_platform_callback_adapter(self, request: web.Request, platform_name: str) -> Optional[Any]:
         injected = request.app.get("platform_event_adapters")
         adapter = injected.get(platform_name) if isinstance(injected, dict) else None
         if adapter is None:
@@ -1494,7 +1509,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
 
     # -- Multi-profile multiplexing (/p/<profile>/...) --------------------------------
 
-    def _resolve_request_profile(self, request: web.Request):
+    def _resolve_request_profile(self, request: web.Request) -> Any:
         from gateway.platforms.api_server_profile_prefix import resolve_request_profile
         return resolve_request_profile(self, request)
 
@@ -1618,8 +1633,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             return None
         return str(found.session.session_id) if found and found.session.session_id else None
 
-    def _bind_declared_conversation(
-        self, session_id: Optional[str], gateway_session_key: Optional[str]) -> None:
+    def _bind_declared_conversation(self, session_id: Optional[str], gateway_session_key: Optional[str]) -> None:
         """Record the declared conversation key on the session row (AIAgent writes it unkeyed);
         ``include_compression_ancestors`` covers a mid-turn rotation. UPDATE: no-op w/o a row.
 
@@ -1647,11 +1661,9 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 sid, source=self._SESSION_SOURCE, session_key=key,
                 include_compression_ancestors=True)
         except Exception:
-            logger.debug(
-                "[%s] declared-conversation bind failed for %s", self.name, sid, exc_info=True)
+            logger.debug("[%s] declared-conversation bind failed for %s", self.name, sid, exc_info=True)
 
-    def _parse_session_key_header(
-        self, request: web.Request) -> tuple[Optional[str], Optional[web.Response]]:
+    def _parse_session_key_header(self, request: web.Request) -> tuple[Optional[str], Optional[web.Response]]:
         """Validate ``X-Hermes-Session-Key`` (per-channel memory scope) -> ``(key_or_None, None)``
         or ``(None, error)``. Requires API-key auth so a client can't guess another scope."""
         raw = request.headers.get("X-Hermes-Session-Key", "").strip()
@@ -1774,24 +1786,21 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         shapes are dropped, never raised. Route ``api_key`` is an UPSTREAM credential: never log."""
         if not isinstance(raw, dict):
             if raw:
-                logger.warning(
-                    "api_server model_routes ignored: expected a mapping, got %s", type(raw).__name__)
+                logger.warning("api_server model_routes ignored: expected a mapping, got %s", type(raw).__name__)
             return {}
         allowed_keys = ("model", "provider", "api_key", "base_url")
         routes: dict[str, dict[str, Any]] = {}
         for alias, cfg in raw.items():
             alias_str = str(alias).strip()
             if not alias_str or not isinstance(cfg, dict):
-                logger.warning(
-                    "api_server model_routes: dropping invalid route entry %r", alias_str or alias)
+                logger.warning("api_server model_routes: dropping invalid route entry %r", alias_str or alias)
                 continue
             route = {
                 key: str(cfg[key]).strip()
                 for key in allowed_keys
                 if cfg.get(key) is not None and str(cfg[key]).strip()}
             if not route.get("model"):
-                logger.warning(
-                    "api_server model_routes: route %r has no 'model'; dropping", alias_str)
+                logger.warning("api_server model_routes: route %r has no 'model'; dropping", alias_str)
                 continue
             routes[alias_str] = route
         return routes
@@ -1968,8 +1977,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             max_len=80)
         model = cls._clean_runtime_id(payload.get("model") or payload.get("model_id") or payload.get("effective_model"))
         source = cls._clean_runtime_id(payload.get("route_source") or route_source, max_len=64)
-        result: dict[str, Any] = {
-            "provider": provider, "model": model, "route_source": source or "global"}
+        result: dict[str, Any] = {"provider": provider, "model": model, "route_source": source or "global"}
         if requested_runtime or payload.get("requested"):
             model, provider = cls._requested_ids(requested_runtime or payload.get("requested"))
             result["requested"] = {"provider": provider, "model": model}
@@ -2056,8 +2064,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         self, runtime_kwargs: dict[str, Any], provider: Optional[str], *,
         target_model: Optional[str], required: bool = False) -> bool:
         """Resolve ``provider``'s runtime and merge it into ``runtime_kwargs``; True if applied."""
-        provider_runtime = self._resolve_provider_runtime(
-            provider, target_model=target_model, required=required)
+        provider_runtime = self._resolve_provider_runtime(provider, target_model=target_model, required=required)
         if provider_runtime:
             _apply_runtime_agent_overrides(runtime_kwargs, provider_runtime)
         return bool(provider_runtime)
@@ -2077,8 +2084,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         # Keyed by gateway_session_key only (session_id is per-request -> unbounded growth).
         _resolved_key = gateway_session_key or ""
         if not model:
-            _recovered = (self._last_resolved_model.get(_resolved_key)
-                          or self._last_resolved_model.get("*"))
+            _recovered = (self._last_resolved_model.get(_resolved_key) or self._last_resolved_model.get("*"))
             if _recovered and _recovered != self._model_name:
                 logger.warning(
                     "Empty model resolved for session=%s — recovering "
@@ -2129,8 +2135,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         elif session_row_model and not confirmed_runtime_lock:
             # A session-persisted raw model (no route alias) is a standing selection that pins
             # this session's turns ahead of per-request body values.
-            self._apply_provider_runtime(
-                runtime_kwargs, current_provider, target_model=session_row_model)
+            self._apply_provider_runtime(runtime_kwargs, current_provider, target_model=session_row_model)
             model = resolve_effective_model(None, session_row_model, model)
             if request_model or request_provider:
                 logger.debug(
@@ -2228,7 +2233,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         if request_reasoning_config is None:
             request_reasoning_config = GatewayRunner._load_reasoning_config(model)
         from gateway.platforms.api_server_store import adapter_persistence
-        agent_kwargs = {
+        agent_kwargs: dict[str, Any] = {
             "model": model, **runtime_kwargs, **_checkpoint_agent_kwargs(user_config),
             "max_iterations": max_iterations, "quiet_mode": True, "verbose_logging": False,
             "ephemeral_system_prompt": ephemeral_system_prompt or None,
@@ -2336,8 +2341,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         """GET /api/model/options — the dashboard/TUI model-picker inventory, so external clients
         can sync to the configured provider catalog instead of scraping /v1/models."""
         refresh = _coerce_request_bool(request.query.get("refresh"), default=False)
-        include_unconfigured = _coerce_request_bool(
-            request.query.get("include_unconfigured"), default=True)
+        include_unconfigured = _coerce_request_bool(request.query.get("include_unconfigured"), default=True)
         try:
             from hermes_cli.inventory import build_model_options_payload, load_picker_context
 
@@ -2372,8 +2376,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                     "The API server creates a server-side Hermes AIAgent; "
                     "tools execute on the API-server host unless a future "
                     "explicit split-runtime mode is enabled.")},
-            "features": features,
-            "endpoints": {
+            "features": features, "endpoints": {
                 name: {"method": entry[0], "path": entry[1]}
                 for name, entry in _CAPABILITY_ENDPOINTS
                 if len(entry) < 3 or features[entry[2]]},
@@ -2445,8 +2448,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             "_lineage_root_id", "pinned", "archived", "hidden")
         payload = {key: session.get(key) for key in safe_keys if key in session}
         # SQLite stores the flags as 0/1.
-        payload.update(
-            {f: bool(payload[f]) for f in ("pinned", "archived", "hidden") if f in payload})
+        payload.update({f: bool(payload[f]) for f in ("pinned", "archived", "hidden") if f in payload})
         # Full system prompts / model_config never cross the client API; only their presence.
         payload["has_system_prompt"] = bool(session.get("system_prompt"))
         payload["has_model_config"] = bool(session.get("model_config"))
@@ -2527,8 +2529,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         # Exact-title lookup (`hermes peer dm` -> canonical "Bot Chat"). include_hidden is honored
         # ONLY with a title filter: a blanket hidden listing stays off this client surface.
         title_filter = (request.query.get("title") or "").strip() or None
-        include_hidden = bool(title_filter) and _coerce_request_bool(
-            request.query.get("include_hidden"), default=False)
+        include_hidden = bool(title_filter) and _coerce_request_bool(request.query.get("include_hidden"), default=False)
 
         async def _list() -> list:
             # include_pinned back-fills pins past the recency window; search_query pushes the
@@ -2627,6 +2628,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         session, err = await self._get_existing_session_or_404(request.match_info["session_id"])
         if err:
             return err
+        assert session is not None
         return web.json_response({"object": "hermes.session", "session": self._session_response(session)})
 
     @_require_auth
@@ -2671,6 +2673,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         if body.get("end_reason"):
             await sessions.end(session_id, str(body["end_reason"]))
         session = _session_row(updated) if (updated := await sessions.get(session_id)) is not None else session
+        assert session is not None
         return web.json_response({"object": "hermes.session", "session": self._session_response(session)})
 
     @_require_auth
@@ -2734,7 +2737,10 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         body, err = await self._read_json_body(request)
         if err:
             return err
-        sessions = (store := self._store_beside(await self._ensure_store_async())).aio.sessions
+        assert source is not None
+        store = self._store_beside(await self._ensure_store_async())
+        assert store is not None
+        sessions = store.aio.sessions
         fork_id = str(body.get("id") or body.get("session_id") or f"api_{int(time.time())}_{uuid.uuid4().hex[:8]}").strip()
         if not fork_id or re.search(r'[\r\n\x00]', fork_id):
             return _error_response("Invalid session ID", 400, code="invalid_session_id")
@@ -2747,7 +2753,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         # first, the timestamp fallback in _BRANCH_CHILD_SQL (child.started_at >= parent.ended_at) no
         # longer holds, and an unmarked child would vanish from default session listings.
         await sessions.create(NewSession(
-            session_id=fork_id, source="api_server", model=source.get("model"),
+            session_id=SessionId(fork_id), source="api_server", model=source.get("model"),
             system_prompt=source.get("system_prompt"), parent_session_id=source_id,
             lineage_kind=SessionLineageKind.BRANCH))
         await sessions.end(source_id, "branched")
@@ -2911,7 +2917,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 return None
             return deliver_to_live_owner(home, owner, message, author=author)
 
-        record = await _api_drain.drain_gate(self).to_thread(_admit)
+        record: Optional[dict[str, Any]] = await _api_drain.drain_gate(self).to_thread(_admit)
         return None if record is None else (home, record)
 
     async def _answer_through_live_bot_chat(self, ctx: dict[str, Any]) -> Optional[web.Response]:
@@ -3036,8 +3042,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             return store_error_response(_openai_error, exc)
         is_dict = isinstance(result, dict)
         effective_session_id = result.get("session_id") if is_dict else session_id
-        final_response = _resolve_media_to_data_urls(
-            result.get("final_response", "") if is_dict else "")
+        final_response = _resolve_media_to_data_urls(result.get("final_response", "") if is_dict else "")
         headers = self._session_headers(effective_session_id or session_id, gateway_session_key)
         return web.json_response(
             {"object": "hermes.session.chat.completion", "status": _response_status(result),
@@ -3072,8 +3077,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         # exists, so /v1/runs/{id}* control is confined to the starting profile.
         # See #93689.
         self._run_owners[run_id] = self._run_idempotency_scope(request)
-        self._set_run_status(
-            run_id, "queued", session_id=session_id, model=ctx["body"].get("model", self._model_name))
+        self._set_run_status(run_id, "queued", session_id=session_id, model=ctx["body"].get("model", self._model_name))
 
         def _delta(delta: str) -> None:
             if delta:
@@ -3138,8 +3142,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 raise
             except Exception as exc:
                 logger.exception("[api_server] session chat stream failed")
-                self._set_run_status(
-                    run_id, "failed", error=_redact_api_error_text(exc), last_event="run.failed")
+                self._set_run_status(run_id, "failed", error=_redact_api_error_text(exc), last_event="run.failed")
                 await queue.put(_event_payload("error", {"message": _redact_api_error_text(exc)}))
             finally:
                 self._active_run_agents.pop(run_id, None)
@@ -3234,8 +3237,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             requested_runtime=requested,
             route_source=runtime_request.get("route_source") or "raw_request",
             model_lock="accepted")
-        return web.json_response(
-            {"object": "hermes.session.model_lock", "session_id": session_id, "runtime": runtime})
+        return web.json_response({"object": "hermes.session.model_lock", "session_id": session_id, "runtime": runtime})
 
     # -- Cron jobs API ----------------------------------------------------------------
 
@@ -3543,8 +3545,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             # _create_agent records the provider after resolving the request through the
             # provider catalog. Compare that identity with the agent's actual runtime so
             # aliases and named custom providers do not fail a literal-string check.
-            expected_provider = self._clean_runtime_id(
-                resolved_provider or requested_provider, max_len=80)
+            expected_provider = self._clean_runtime_id(resolved_provider or requested_provider, max_len=80)
             expected_model = self._clean_runtime_id(route.get("model") or requested_runtime.get("model"))
             if (expected_provider and actual_provider != expected_provider) or (
                 expected_model and actual_model != expected_model):
@@ -3723,8 +3724,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 except _ProviderAuthResolutionError as exc:
                     # Typed provider-auth failure only, handled once for every caller in
                     # run.py's response shape (text, no HTTP error).
-                    logger.warning("Provider resolution failed for session=%s: %s",
-                                   session_id or "", exc)
+                    logger.warning("Provider resolution failed for session=%s: %s", session_id or "", exc)
                     return (
                         {"final_response": exc.user_text(), "messages": [],
                          "api_calls": 0, "tools": [],
@@ -3734,7 +3734,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                     if muted:
                         # Keep the original exception/traceback for logs and failure
                         # handling; the HTTP/SSE boundary suppresses its presentation.
-                        exc._notification_presentation_suppressed = True
+                        exc.__dict__["_notification_presentation_suppressed"] = True
                     raise
                 finally:
                     # Turn over (any outcome): clear ownership so a late disconnect can't reap
@@ -3935,9 +3935,9 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
 
             # Plugin-registered native handlers, wired before AppRunner.setup() freezes the router.
             self._wire_plugin_handlers(self._app)
-            self._runner = web.AppRunner(self._app)
-            await self._runner.setup()
-# Bind directly instead of probing 127.0.0.1 first — the old single-family pre-probe raced the
+            runner = self._runner = web.AppRunner(self._app)
+            await runner.setup()
+            # Bind directly instead of probing 127.0.0.1 first — the old single-family pre-probe raced the
             # real bind and reported a TIME_WAIT socket as "in use" (#10297), failing gateway restarts for
             # up to ~60s. Platform-dependent SO_REUSEADDR and the macOS TIME_WAIT rebind live in
             # start_tcp_site; the loop below covers a predecessor still holding the port for a moment.
@@ -3946,17 +3946,17 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
                 # site registered: rebuild the runner per attempt rather than reach into its internals.
                 for attempt in range(_BIND_ATTEMPTS):
                     try:
-                        self._site = await start_tcp_site(self._runner, self._host, self._port, log_tag=self.name)
+                        self._site = await start_tcp_site(runner, self._host, self._port, log_tag=self.name)
                         break
                     except OSError as exc:
                         if exc.errno != errno.EADDRINUSE or attempt == _BIND_ATTEMPTS - 1:
                             raise
-                        await self._runner.cleanup()
-                        self._runner = web.AppRunner(self._app)
-                        await self._runner.setup()
+                        await runner.cleanup()
+                        runner = self._runner = web.AppRunner(self._app)
+                        await runner.setup()
                         await asyncio.sleep(0.2 * (attempt + 1))
             except OSError as exc:
-                await self._runner.cleanup()
+                await runner.cleanup()
                 self._runner = None
                 self._site = None
                 if getattr(exc, "errno", None) == errno.EADDRINUSE:

@@ -17,7 +17,7 @@ import threading
 import time
 from contextlib import suppress
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from agent.i18n import t
 from agent.interrupt_compat import _accepts_keyword
@@ -303,7 +303,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         authority = active_authority(runner)
         if authority is not None:
             source = getattr(ctx, 'source', None)
-            owner_id = (source.chat_id if getattr(source, 'platform', None) == Platform.LOCAL
+            owner_id = (source.chat_id if source is not None and getattr(source, 'platform', None) == Platform.LOCAL
                         else authority.logical_owner(ctx.session_id))
             if owner_id in authority.sessions:
                 from gateway.session_persistence import authority_persistence
@@ -405,11 +405,11 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                 stts,
             ) if sc is not None
         ]
-        stream_delta_cb = None
+        stream_delta_cb: Optional[Callable[[Optional[str]], None]] = None
         local_viewer_route = getattr(ctx.source, "platform", None) == Platform.LOCAL
         segment_has_deltas = False
         if delta_sinks or self._approval_owner is not None:
-            def stream_delta_cb(text: Optional[str]) -> None:
+            def _stream_delta_cb(text: Optional[str]) -> None:
                 nonlocal segment_has_deltas
                 if not ctx._run_still_current():
                     return
@@ -433,6 +433,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
                     # only. The agent must treat it as undelivered, else a stream that dies here is
                     # stitched as a "partial delivery" nobody received (classic -q parity).
                     raise _NoStreamConsumer()
+            stream_delta_cb = _stream_delta_cb
 
         def interim_assistant_cb(text: str, *, already_streamed: bool = False) -> None:
             nonlocal segment_has_deltas
@@ -844,13 +845,16 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         return response, answered
 
     def _approval_notify_sync(self, approval_data: dict) -> None:
-        if self._approval_owner is not None:
-            authority, session_id, generation = self._approval_owner
+        # _approval_owner is set once in __init__, so one snapshot serves both checks.
+        owner = self._approval_owner
+        if owner is not None:
+            authority, session_id, generation = owner
             authority.check_approval_generation(session_id, generation)
         # A native decline must finish before any observer can authorize work.
         self._render_approval_sync(approval_data)
-        if self._approval_owner is not None:
+        if owner is not None:
             from gateway import local_viewer_events
+            authority, session_id, generation = owner
             authority.register_approval(session_id, generation, self._ctx.session_key, approval_data,
                                         timeout_s=local_viewer_events.prompt_timeout_s(self, "approval"))
 
@@ -1007,7 +1011,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             selected = _select_cached_agent_history(agent_history, getattr(agent, "_session_messages", None))
             # Consecutive lagging turns per session (cleared on /new): one lag is a blip, a streak
             # is the #114266 write outage and must escalate past a repeating WARNING.
-            streaks = getattr(self._runner, "_transcript_lag_streaks", None)
+            streaks: dict[str | None, int] | None = getattr(self._runner, "_transcript_lag_streaks", None)
             if streaks is None:  # tests may build bare runners
                 streaks = self._runner._transcript_lag_streaks = {}
             if selected is not agent_history:
@@ -1057,6 +1061,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         persist_override: Optional[Any] = ctx.persist_user_message
         from gateway.session_cli_turn import cli_turn
         api_text = cli_turn(ctx.inbound_message_id).get('api_text')
+        clean_text = None
         if api_text is not None:
             # The classic CLI's model-facing message (voice prefix, its own model-switch and
             # skills-reload notes); the admitted text stays the persisted user row.
@@ -1280,7 +1285,8 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
         session_was_split = bool(agent and ctx.session_key and agent_session_id != ctx.session_id)
         if session_was_split:
             logger.info("Session split detected: %s → %s (compression)", ctx.session_id, agent_session_id)
-            entry = runner.session_store._entries.get(ctx.session_key)
+            entries: dict[Any, Any] = runner.session_store._entries
+            entry = entries.get(ctx.session_key)
             persisted = False
             if entry:
                 entry_session_id = getattr(entry, "session_id", None)

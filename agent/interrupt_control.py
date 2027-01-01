@@ -11,6 +11,10 @@ from typing import Optional
 from agent.interrupt_compat import request_hard_interrupt
 from tools.context import request_yield as _request_yield
 from tools.context import set_interrupt as _set_interrupt
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.activity_tracking import ActivityTrackingMixin
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -159,6 +163,13 @@ def _ic_signal_tool_workers(agent, active: bool, **kw) -> None:
 
 class InterruptControlMixin:
     """interrupt()/hard_interrupt()/clear_interrupt()/steer()/redirect() (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _active_children: list
+        _active_children_lock: threading.Lock
+        _execution_thread_id: Optional[int]
+        _liveness_activity_lock = ActivityTrackingMixin._liveness_activity_lock
+        quiet_mode: bool
 
     def interrupt(
         self, message: Optional[str] = None, *, hard_cancel: bool = False,

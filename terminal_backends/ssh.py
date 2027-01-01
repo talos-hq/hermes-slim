@@ -282,6 +282,7 @@ class SSHEnvironment(BaseEnvironment):
                 tar_proc.kill()
                 tar_proc.wait()
                 raise
+            assert tar_proc.stdout is not None  # stdout=PIPE above
             tar_proc.stdout.close()  # let tar_proc receive SIGPIPE if ssh_proc exits early
             try:
                 _, ssh_stderr = ssh_proc.communicate(timeout=120)
@@ -352,7 +353,7 @@ class SSHEnvironment(BaseEnvironment):
         cmd = self._build_ssh_command(send_env=values) + bash_argv(shlex.quote(script), login)
         client_env = client_env_with(values)
         proc = _popen_bash(cmd, stdin_data, env=client_env) if client_env is not None else _popen_bash(cmd, stdin_data)
-        proc._hermes_exec_pidfile = pidfile  # ty: ignore[missing-attribute]  # kill metadata, not a pipe
+        proc._hermes_exec_pidfile = pidfile  # pyright: ignore[reportAttributeAccessIssue]  # kill metadata, not a pipe
         return proc
 
     def _kill_process(self, proc):

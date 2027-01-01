@@ -13,7 +13,7 @@ import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 from agent.file_safety import HOME_CREDENTIAL_DIRS, deny_key, deny_path_under
 from agent.model_metadata import CHARS_PER_TOKEN, estimate_tokens_rough
@@ -431,10 +431,12 @@ def _run_quiet(cmd: list[str], cwd: Path, timeout: int, env: dict | None = None)
     explicitly: a child that flushed everything and exited 0 before the drain thread crossed
     the cap is not killable and would otherwise report success with truncated output.
     """
-    popen_kwargs: dict = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
+    popen_kwargs: dict[str, Any] = {"creationflags": windows_hide_flags()} if IS_WINDOWS else {}
+    if env is not None:
+        popen_kwargs["env"] = env
     proc = subprocess.Popen(
         cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-        **popen_kwargs, **({} if env is None else {"env": env}))
+        **popen_kwargs)
 
     truncated = threading.Event()
 
@@ -614,8 +616,8 @@ def _strip_reference_wrappers(value: str) -> str:
 
 def _parse_file_reference_value(value: str) -> tuple[str, int | None, int | None]:
     m = _FILE_VALUE_PATTERN.match(value)
-    start = m and m.group("start")
-    if not start:  # no line range: the whole value is the (possibly quoted) path
+    start = m.group("start") if m else None
+    if m is None or not start:  # no line range: the whole value is the (possibly quoted) path
         return _strip_reference_wrappers(value), None, None
     return m.group("qpath") or m.group("path"), int(start), int(m.group("end") or start)
 

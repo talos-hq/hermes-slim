@@ -2,6 +2,7 @@
 one storage interface handle per profile home and closes it. An authority's handle for the API and webhook doors:
 :func:`authority_store`."""
 import contextlib
+from typing import Any
 
 
 def selected_session_db(adapter, home):
@@ -142,7 +143,7 @@ async def read_session_messages_response(adapter, request, *, coerce_bool, error
             tool_preview_chars=tool_preview_chars))
     except ValueError as exc:
         return error_response(str(exc), 400, code="invalid_pagination")
-    pagination = {
+    pagination: dict[str, Any] = {
         "limit": limit, "offset": offset,
         "order": order or ("latest" if latest_page else "oldest"),
         "returned": len(page.rows),

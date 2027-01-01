@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import threading
 import time
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,8 @@ def _api(dll, name, result, args):
 
 def _token_sid(token) -> str:
     """String SID of a token's user (``TokenUser``)."""
-    a = ctypes.WinDLL('advapi32', use_last_error=True)
+    win_ctypes: Any = ctypes
+    a = win_ctypes.WinDLL('advapi32', use_last_error=True)
     length = wintypes.DWORD()
     token_info = _api(a, 'GetTokenInformation', wintypes.BOOL,
                       [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)])
@@ -44,8 +46,9 @@ def _token_sid(token) -> str:
 
 def _sid_text(sid) -> str:
     """String form (``S-1-...``) of the SID at *sid*."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    a = ctypes.WinDLL('advapi32', use_last_error=True)
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
+    a = win_ctypes.WinDLL('advapi32', use_last_error=True)
     text = wintypes.LPWSTR()
     convert = _api(a, 'ConvertSidToStringSidW', wintypes.BOOL,
                    [ctypes.c_void_p, ctypes.POINTER(wintypes.LPWSTR)])
@@ -58,9 +61,10 @@ def _sid_text(sid) -> str:
 
 
 def _process_sid(pid: int) -> str:
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    a = ctypes.WinDLL('advapi32', use_last_error=True)
-    open_process = _api(k, 'OpenProcess', wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD])
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
+    a = win_ctypes.WinDLL('advapi32', use_last_error=True)
+    open_process =_api(k, 'OpenProcess', wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD])
     close = _api(k, 'CloseHandle', wintypes.BOOL, [wintypes.HANDLE])
     process = open_process(0x1000, False, pid)
     if not process:
@@ -88,9 +92,10 @@ def _pipe_security(handle) -> tuple[str, tuple[tuple[int, str], ...]]:
     (``GetSecurityInfo``; the client's GENERIC_READ carries READ_CONTROL). Unlike ``OpenProcess`` on
     the server's PID this needs no access to the server process, so it still answers when the
     server is elevated and this client is not (#140706)."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    a = ctypes.WinDLL('advapi32', use_last_error=True)
-    get_info = _api(a, 'GetSecurityInfo', wintypes.DWORD,
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
+    a = win_ctypes.WinDLL('advapi32', use_last_error=True)
+    get_info =_api(a, 'GetSecurityInfo', wintypes.DWORD,
                     [wintypes.HANDLE, ctypes.c_int, wintypes.DWORD] + [ctypes.POINTER(ctypes.c_void_p)] * 5)
     get_ace = _api(a, 'GetAce', wintypes.BOOL, [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)])
     owner, dacl, descriptor = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
@@ -103,7 +108,7 @@ def _pipe_security(handle) -> tuple[str, tuple[tuple[int, str], ...]]:
             raise PermissionError('cannot read named-pipe owner')
         aces = []
         # A NULL DACL (no entries to read) grants everyone: it is reported as no ACEs at all.
-        for index in range(_AclHeader.from_address(dacl.value).count if dacl else 0):
+        for index in range(_AclHeader.from_address(dacl.value).count if dacl and dacl.value else 0):
             ace = ctypes.c_void_p()
             if not get_ace(dacl, index, ctypes.byref(ace)):
                 raise PermissionError('cannot read named-pipe DACL')
@@ -120,7 +125,8 @@ def _pipe_security(handle) -> tuple[str, tuple[tuple[int, str], ...]]:
 
 def _pipe_server_session(handle) -> int | None:
     """The pipe server's logon session, from the pipe (no access to the server process needed)."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
     session = wintypes.ULONG()
     get = _api(k, 'GetNamedPipeServerSessionId', wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)])
     return session.value if get(handle, ctypes.byref(session)) else None
@@ -136,9 +142,10 @@ def _pipe_client_sid(handle) -> str:
     (the client dials with ``SECURITY_SQOS_PRESENT``). Unlike ``OpenProcess`` on the client's PID,
     this still answers after a short-lived client (a one-shot ``gateway ensure``) has exited.
     Windows only allows it once data has been read from the pipe."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
-    a = ctypes.WinDLL('advapi32', use_last_error=True)
-    impersonate = _api(a, 'ImpersonateNamedPipeClient', wintypes.BOOL, [wintypes.HANDLE])
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
+    a = win_ctypes.WinDLL('advapi32', use_last_error=True)
+    impersonate =_api(a, 'ImpersonateNamedPipeClient', wintypes.BOOL, [wintypes.HANDLE])
     revert = _api(a, 'RevertToSelf', wintypes.BOOL, [])
     open_thread_token = _api(a, 'OpenThreadToken', wintypes.BOOL,
                              [wintypes.HANDLE, wintypes.DWORD, wintypes.BOOL, ctypes.POINTER(wintypes.HANDLE)])
@@ -174,8 +181,9 @@ def _peer_subject(handle, *, server: bool) -> str:
         except PermissionError:
             sid = None
     if sid is None:
-        k = ctypes.WinDLL('kernel32', use_last_error=True)
-        name = 'GetNamedPipeServerProcessId' if server else 'GetNamedPipeClientProcessId'
+        win_ctypes: Any = ctypes
+        k = win_ctypes.WinDLL('kernel32', use_last_error=True)
+        name ='GetNamedPipeServerProcessId' if server else 'GetNamedPipeClientProcessId'
         get_pid = _api(k, name, wintypes.BOOL, [wintypes.HANDLE, ctypes.POINTER(wintypes.ULONG)])
         pid = wintypes.ULONG()
         if not get_pid(handle, ctypes.byref(pid)):
@@ -192,10 +200,11 @@ def _disconnect_pipe(handle) -> None:
     """``DisconnectNamedPipe`` via kernel32: CPython's ``_winapi`` does not export it, and the
     server thread must outlive its first client (a dead pipe leaves the gateway stuck in
     ``starting`` for every later ``identify``)."""
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
     disconnect = _api(k, 'DisconnectNamedPipe', wintypes.BOOL, [wintypes.HANDLE])
     if not disconnect(handle):
-        error = ctypes.get_last_error()
+        error = win_ctypes.get_last_error()
         raise OSError(None, 'DisconnectNamedPipe failed', None, error)
 
 
@@ -250,7 +259,9 @@ def _read_line(handle, deadline, maximum):
         count = _complete(ov, deadline)
         if not count:
             raise ConnectionError('runtime pipe closed before response')
-        chunks.extend(ov.getbuffer()[:count])
+        buffer = ov.getbuffer()
+        assert buffer is not None  # the overlapped read completed with a buffer
+        chunks.extend(buffer[:count])
         if len(chunks) > maximum:
             raise PermissionError('runtime control message too large')
     return bytes(chunks).split(b'\n', 1)[0]
@@ -283,16 +294,18 @@ def query_runtime_control(home: Path, request: bytes, timeout: float) -> bytes:
                                     win.FILE_FLAG_OVERLAPPED | _PIPE_CLIENT_SQOS, win.NULL)
             break
         except OSError as exc:
-            if exc.winerror == 2:
+            win_exc: Any = exc  # winerror is Windows-only on OSError
+            if win_exc.winerror == 2:
                 raise FileNotFoundError('runtime control pipe absent') from None
-            if exc.winerror == 5:
+            if win_exc.winerror == 5:
                 raise PermissionError('runtime control pipe inaccessible') from None
-            if exc.winerror != 231:
+            if win_exc.winerror != 231:
                 raise
             try:
                 win.WaitNamedPipe(name, _remaining_ms(deadline))
             except OSError as wait_error:
-                if wait_error.winerror == 121:
+                win_wait_error: Any = wait_error
+                if win_wait_error.winerror == 121:
                     raise TimeoutError('runtime control deadline exceeded') from None
                 raise
     try:
@@ -345,7 +358,8 @@ class NativeControlServer:
         win = _native()
         class SecurityAttributes(ctypes.Structure):
             _fields_ = [('length', wintypes.DWORD), ('descriptor', ctypes.c_void_p), ('inherit', wintypes.BOOL)]
-        a = ctypes.WinDLL('advapi32', use_last_error=True)
+        win_ctypes: Any = ctypes
+        a = win_ctypes.WinDLL('advapi32', use_last_error=True)
         descriptor = ctypes.c_void_p()
         convert = _api(a, 'ConvertStringSecurityDescriptorToSecurityDescriptorW', wintypes.BOOL,
                        [wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p])
@@ -358,7 +372,7 @@ class NativeControlServer:
                                        3 | win.FILE_FLAG_OVERLAPPED | (0x00080000 if first else 0),
                                        8, _PIPE_INSTANCES, 65536, 65536, 2000, ctypes.addressof(attrs))
         finally:
-            k = ctypes.WinDLL('kernel32', use_last_error=True)
+            k = win_ctypes.WinDLL('kernel32', use_last_error=True)
             _api(k, 'LocalFree', ctypes.c_void_p, [ctypes.c_void_p])(descriptor)
 
     def _run(self, first=True):
@@ -396,7 +410,8 @@ class NativeControlServer:
                     try:
                         _disconnect_pipe(handle)
                     except OSError as exc:
-                        if exc.winerror != 233:  # ERROR_PIPE_NOT_CONNECTED: the client already left
+                        win_exc: Any = exc
+                        if win_exc.winerror != 233:  # ERROR_PIPE_NOT_CONNECTED: the client already left
                             raise
         except BaseException as exc:
             # Hand-off to the owning thread: start() re-raises the stored error.
@@ -526,7 +541,8 @@ def _server_subject(handle, pid: int) -> str:
 
 
 def _session_of(pid: int) -> int | None:
-    k = ctypes.WinDLL('kernel32', use_last_error=True)
+    win_ctypes: Any = ctypes
+    k = win_ctypes.WinDLL('kernel32', use_last_error=True)
     session = wintypes.DWORD()
     to_session = _api(k, 'ProcessIdToSessionId', wintypes.BOOL, [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)])
     return session.value if to_session(pid, ctypes.byref(session)) else None

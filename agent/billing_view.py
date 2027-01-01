@@ -129,8 +129,8 @@ class AutoReload:
 class OrgRoleCapability:
     """``is_admin`` / ``can_change_plan`` shared by the billing and subscription states."""
 
-    role: Optional[str]
-    can_change_plan_raw: Optional[bool]
+    role: Any  # Optional[str]; the (frozen) state classes define both fields
+    can_change_plan_raw: Any  # Optional[bool]
 
     @property
     def is_admin(self) -> bool:

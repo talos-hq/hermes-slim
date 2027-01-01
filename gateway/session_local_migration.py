@@ -10,6 +10,7 @@ from datetime import datetime
 import json
 import logging
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from gateway.config import Platform
@@ -302,6 +303,7 @@ def adopt_legacy_session(authority, actor, row):
 
     request_id = 'legacy:' + row.session_id
     sid = row.session_id
+    params: dict[str, Any]
     params, api_mode = legacy_launch_params(row)
     params['source'] = legacy_creation_source(legacy_row(row), rule)
     private = {}

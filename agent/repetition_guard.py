@@ -180,7 +180,7 @@ class RunawayStreamWatch:
         self._chars = 0
         self._next_check = STOP_PATH_MIN_CHARS
 
-    def feed(self, text: str) -> bool:
+    def feed(self, text: str | None) -> bool:
         """Add one delta; True once the channel has become a runaway loop."""
         if not text:
             return False

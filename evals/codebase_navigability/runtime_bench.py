@@ -4,6 +4,7 @@ Each probe runs in a FRESH subprocess with an isolated HERMES_HOME so nothing is
 Reports medians + min over reps. Writes <label>.runtime.json.
 """
 import json, os, statistics, subprocess, sys, tempfile, time, shutil
+from typing import Any
 
 TREE, LABEL = sys.argv[1], sys.argv[2]
 REPS = int(sys.argv[3]) if len(sys.argv) > 3 else 7
@@ -26,7 +27,7 @@ def warm_pyc():
 
 def med(xs): return round(statistics.median(xs), 4)
 
-results = {"label": LABEL, "tree": TREE, "reps": REPS}
+results: dict[str, Any] = {"label": LABEL, "tree": TREE, "reps": REPS}
 
 # 0. bytecode on disk (after compileall) — proxy for "how much code gets loaded"
 warm_pyc()
@@ -142,6 +143,7 @@ except Exception: results["hot"] = {"err": (r.stderr or r.stdout)[-800:]}
 
 # 4. pytest collection time (tests/ tree) — how fast the dev loop starts
 ts = []
+collected: list[str] = []  # the loop below always runs three times
 for _ in range(3):
     dt, r = run(["-m", "pytest", "tests", "-o", "addopts=", "-q", "-p", "no:cacheprovider", "--collect-only", "-q"], timeout=900)
     ts.append(dt); collected = [l for l in r.stdout.splitlines() if "collected" in l][-1:] or r.stdout.splitlines()[-1:]

@@ -12,7 +12,7 @@ import re
 import threading
 from collections import Counter, OrderedDict
 from collections.abc import Mapping, MutableMapping
-from typing import Any, Optional
+from typing import Any, Optional, TypeGuard
 from uuid import uuid4
 
 from persistence.conversation.messages import CONTENT_JSON_PREFIX, CONTENT_REFUSED_DISPLAY_KIND
@@ -1268,7 +1268,7 @@ def retired_row_payload(message: dict[str, Any]) -> dict[str, Any]:
     return payload
 
 
-def _is_multimodal_tool_result(value: Any) -> bool:
+def _is_multimodal_tool_result(value: Any) -> TypeGuard[dict[str, Any]]:
     """True for the multimodal envelope: dict with ``_multimodal=True`` and a ``content`` list."""
     return isinstance(value, dict) and value.get("_multimodal") is True and isinstance(value.get("content"), list)
 
@@ -1358,7 +1358,7 @@ def decode_content(content: Any) -> Any:
 _decode_content = decode_content
 
 
-def _loaded_view_content(role: str, content: Any) -> Any:
+def _loaded_view_content(role: str | None, content: Any) -> Any:
     """Content as ``_rows_to_messages`` hands it to callers: user/assistant strings are sanitized and
     stripped on load, so a reloaded session's messages must be compared to rows through the same lens."""
     if role in {"user", "assistant"} and isinstance(content, str):

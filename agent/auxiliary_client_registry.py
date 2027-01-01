@@ -9,7 +9,7 @@ facade (siblings never form a module-level cycle) so the seam every test patches
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Callable, Dict
+from typing import TYPE_CHECKING, Any, Callable, Dict
 
 if TYPE_CHECKING:
     from agent.auxiliary_client import _ResolveRequest, _ResolveResult
@@ -110,8 +110,9 @@ def _resolve_minimax_oauth_arm(req: _ResolveRequest) -> _ResolveResult:
         real_client = build_anthropic_client(token_provider, base_url)
     except ImportError:
         return None, None
+    provider_fn: Any = token_provider  # checked callable() above; it returns the bearer token string
     client = AnthropicAuxiliaryClient(
-        real_client, final_model, token_provider, base_url,
+        real_client, final_model, provider_fn, base_url,
         is_oauth=anthropic_route_is_oauth(base_url, token_provider))
     return _route_client(req, client, final_model)
 

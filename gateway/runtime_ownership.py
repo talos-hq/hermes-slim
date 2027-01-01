@@ -15,7 +15,11 @@ from pathlib import Path
 import stat
 import threading
 import time
+from typing import IO, TYPE_CHECKING
 from hermes_dir_acl import make_user_dir
+
+if TYPE_CHECKING:
+    from cron.scheduler_thread import SupervisedTickerThread
 
 logger = logging.getLogger(__name__)
 
@@ -163,8 +167,8 @@ def held_by_this_process(home: Path) -> bool:
 
 class ProfileOwnership:
     def __init__(self):
-        self._handles: dict[Path, object] = {}
-        self._writers: list[threading.Thread] = []
+        self._handles: dict[Path, IO[str]] = {}
+        self._writers: list[threading.Thread | SupervisedTickerThread] = []
         self._mutex = threading.RLock()
 
     @property
@@ -223,7 +227,7 @@ class ProfileOwnership:
                 _release_file_lock(handle)
                 handle.close()
 
-    def start_writer(self, thread: threading.Thread) -> None:
+    def start_writer(self, thread: threading.Thread | SupervisedTickerThread) -> None:
         """Register before starting so partial startup cannot forget a live writer."""
         with self._mutex:
             self._writers.append(thread)
@@ -358,7 +362,7 @@ def live_runtime_owner(home: Path) -> int | None:
     home = canonical_home(home)
     record = _read_gateway_lock_record(home / 'gateway.lock')
     live = _live_pid_from_record(record) if record else None
-    if live is not None and record.get('purpose'):
+    if live is not None and record and record.get('purpose'):
         return None  # the flock holder is maintenance, so no gateway can hold it too
     return get_running_pid(home / 'gateway.pid', cleanup_stale=False) or live
 

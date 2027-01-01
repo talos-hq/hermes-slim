@@ -21,8 +21,12 @@ import os
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from persistence.core.errors import AuthorityRefusal
+
+if TYPE_CHECKING:
+    from gateway.session_policy import LocalSessionPolicy
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +149,7 @@ _FRESH_INVENTORY_TTL_S = 30.0  # matches tools.registry._CHECK_FN_TTL_SECONDS fo
 _RECONNECT_INVENTORY_TTL_S = 300.0  # bounded reuse window for live same-epoch WS reconnects (#165070)
 
 
-def _policy_inventory_key(policy):
+def _policy_inventory_key(policy: LocalSessionPolicy | None):
     if policy is None:
         return None
     if dataclasses.is_dataclass(policy) and not isinstance(policy, type):
@@ -427,7 +431,7 @@ def publish_settled_info(turn, agent) -> None:
         live = None
         if one_turn:
             sessions = getattr(authority, "sessions", None)
-            live = sessions.get(session_id) if hasattr(sessions, "get") else None
+            live = sessions.get(session_id) if sessions is not None and hasattr(sessions, "get") else None
             evict = getattr(getattr(turn, "_runner", None), "_evict_cached_agent", None)
             if live is not None and callable(evict):
                 try:

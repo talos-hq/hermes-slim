@@ -18,6 +18,7 @@ from pathlib import Path
 import sys
 import threading
 import uuid
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -67,7 +68,8 @@ async def _build_profile_authority(runner, name, home, *, register):
             reference.close()
             registry.remove(home)
             raise
-        authority.store_reference = reference
+        authority_attrs: Any = authority  # store_reference is attached at runtime, not declared on SessionAuthority
+        authority_attrs.store_reference = reference
     registry.replace(home, authority)
     return authority
 
@@ -210,7 +212,9 @@ async def initialize_gateway_runtime(runner):
             if index == 0:
                 raise  # the launch profile's store is the process's own; nothing to park it behind
             _park_reserved_profile(runner, name, home, exc)
-    descriptor['authority_epoch'] = registry.launch.epoch
+    launch_authority = registry.launch
+    assert launch_authority is not None
+    descriptor['authority_epoch'] = launch_authority.epoch
     descriptor['served_profiles'] = registry.served_profiles()
     # Publish this boot's verdict (an empty map clears a previous run's parked set).
     _record_parked_profiles(parked_profile_map(runner))
@@ -622,6 +626,7 @@ async def _recover_profile_bot_mailbox(runner, authority):
             park_profile(runner, name, f'startup recovery failed; ownership retained (a control-socket rescan, '
                                        f'`hermes -p {name} gateway run`, serves it once its writer stops): {exc}')
             return
+        assert registry is not None  # name above is None without a registry, and we returned/raised on None name
         registry.remove(home)
         _publish_served_set(runner)
         release_profile_home(runner, home)

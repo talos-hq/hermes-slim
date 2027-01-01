@@ -5,6 +5,7 @@ import importlib
 import importlib.abc
 import importlib.machinery
 import importlib.util
+from typing import Any
 
 
 def current_name(name: str, moves: dict[str, str]) -> str | None:
@@ -32,7 +33,7 @@ def _child_names(moves: dict[str, str]) -> dict[str, str]:
     return derived
 
 
-def _canonical(spec):
+def _canonical(spec: Any):
     # A concurrent alias import of the same module, between its two steps, leaves its alias spec on the
     # module; that alias's loader holds the real one.
     while isinstance(spec.loader, _Alias):

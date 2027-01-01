@@ -178,7 +178,7 @@ def _start(
     with _transcript_store(parent_agent) as db:
         session_id = _segment_tip(db, sid, spec["session_id"])
         history = _conversation(db, session_id) if db is not None else []
-        if not history:
+        if db is None or not history:  # no store means no history, so this also narrows db below
             return None, f"Subagent '{sid}' has no saved transcript to continue from. Spawn a new task instead."
         err = _oneshot_spawn_budget(parent_agent, 1)
         if err:

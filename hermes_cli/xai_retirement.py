@@ -4,7 +4,13 @@ from __future__ import annotations
 import io
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
+
+
+class _RetiredModel(TypedDict):
+    replacement: str
+    reasoning_effort: Optional[str]
+    note: Optional[str]
 
 
 MIGRATION_GUIDE_URL = "https://docs.x.ai/developers/migration/may-15-retirement"
@@ -13,7 +19,7 @@ RETIREMENT_DATE = "May 15, 2026"
 
 # Official mapping per xAI migration guide. ``grok-4.3`` reasons by default, so ``*-non-reasoning``
 # variants need ``reasoning_effort="none"`` to emulate their behavior.
-_RETIRED_MODELS: dict[str, dict[str, Optional[str]]] = {
+_RETIRED_MODELS: dict[str, _RetiredModel] = {
     "grok-4-0709":                  {"replacement": "grok-4.3", "reasoning_effort": None,  "note": None},
     "grok-4-fast-reasoning":        {"replacement": "grok-4.3", "reasoning_effort": None,  "note": None},
     "grok-4-fast-non-reasoning":    {"replacement": "grok-4.3", "reasoning_effort": "none", "note": None},

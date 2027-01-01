@@ -20,10 +20,11 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
+    from persistence.gateway.hosted_rooms import HostedPlacement
     from persistence_assembly import Persistence
 
 # A room store: the home whose storage handle reaches it, and the placement that names its file.
-RoomStore = tuple[Path, str]
+RoomStore = tuple[Path, "HostedPlacement"]
 
 logger = logging.getLogger(__name__)
 

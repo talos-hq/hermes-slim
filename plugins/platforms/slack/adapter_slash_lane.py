@@ -14,7 +14,7 @@ import asyncio
 class SlashHandoffLanes:
     def __init__(self) -> None:
         # Session key -> future of the newest slash still on its way through handle_message.
-        self.tails: dict[str, asyncio.Future[None]] = {}
+        self.tails: dict[str | None, asyncio.Future[None]] = {}
 
     def reserve(self, key: str) -> tuple[asyncio.Future[None] | None, asyncio.Future[None]]:
         """Take the session's next slot; returns (slot ahead, this slot). Call before any await."""

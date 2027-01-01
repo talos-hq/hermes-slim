@@ -5,10 +5,14 @@ be installed lazily after the adapter module is imported.
 """
 import asyncio
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from agent.i18n import t
 from plugins.platforms.discord.adapter_config_readers import _read_discord_prompt_timeout
+
+if TYPE_CHECKING:
+    from discord import Color, Interaction
+    from discord.ui import Button
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +50,7 @@ def build_exec_approval_view(discord, base, *, unauthorized):
             if not allow_once:  # Deny-only card: the command could not be shown in full
                 self.remove_item(self.allow_once)
 
-        def _check_auth(self, interaction: discord.Interaction) -> bool:
+        def _check_auth(self, interaction: "Interaction") -> bool:
             """Base admission always required; with ``require_admin`` the clicker must
             also be an admin. Fails closed (logged once) when no admins are configured."""
             if not super()._check_auth(interaction):
@@ -92,7 +96,7 @@ def build_exec_approval_view(discord, base, *, unauthorized):
                 # The timeout notice edits only the content, so it never restores the controls.
                 await self._expire_embed(footer, keep_controls=False)
 
-        async def _resolve(self, interaction: discord.Interaction, choice: str, color: discord.Color, label_key: str):
+        async def _resolve(self, interaction: "Interaction", choice: str, color: "Color", label_key: str):
             """Resolve the approval via the gateway approval queue and update the embed."""
             if not await self._gate(
                 interaction, resolved_msg=t("platform.discord.approval.already_resolved"),
@@ -153,19 +157,19 @@ def build_exec_approval_view(discord, base, *, unauthorized):
 
         # Decorator labels are placeholders; ``_localize_buttons`` in __init__ sets the real text.
         @discord.ui.button(label="Allow Once", style=discord.ButtonStyle.green)
-        async def allow_once(self, interaction: discord.Interaction, button: discord.ui.Button):
+        async def allow_once(self, interaction: "Interaction", button: "Button"):
             await self._resolve(interaction, "once", discord.Color.green(), "platform.discord.approval.resolved_once")
 
         @discord.ui.button(label="Allow Session", style=discord.ButtonStyle.grey)
-        async def allow_session(self, interaction: discord.Interaction, button: discord.ui.Button):
+        async def allow_session(self, interaction: "Interaction", button: "Button"):
             await self._resolve(interaction, "session", discord.Color.blue(), "platform.discord.approval.resolved_session")
 
         @discord.ui.button(label="Always Allow", style=discord.ButtonStyle.blurple)
-        async def allow_always(self, interaction: discord.Interaction, button: discord.ui.Button):
+        async def allow_always(self, interaction: "Interaction", button: "Button"):
             await self._resolve(interaction, "always", discord.Color.purple(), "platform.discord.approval.resolved_always")
 
         @discord.ui.button(label="Deny", style=discord.ButtonStyle.red)
-        async def deny(self, interaction: discord.Interaction, button: discord.ui.Button):
+        async def deny(self, interaction: "Interaction", button: "Button"):
             await self._resolve(interaction, "deny", discord.Color.red(), "platform.discord.approval.resolved_deny")
 
     return ExecApprovalView

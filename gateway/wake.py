@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -182,7 +182,7 @@ def _delegation_display_metadata(evt: dict) -> dict:
     task_count = len(results) or 1
     completed_count = sum(1 for r in results if r.get("status") in {"completed", "success"})
     failed_count = sum(1 for r in results if r.get("status") in {"failed", "error"})
-    metadata = {"delegation_id": str(evt.get("delegation_id") or ""), "task_count": task_count,
+    metadata: dict[str, object] = {"delegation_id": str(evt.get("delegation_id") or ""), "task_count": task_count,
                 "completed_count": completed_count or task_count - failed_count,
                 "failed_count": failed_count}
     if evt.get("task_failure_notice"):
@@ -255,7 +255,7 @@ async def _self_post_chat_completion(adapter: Any, *, text: str, session_id: str
     own session. A non-default profile whose adapter cannot run in-process fails closed.
     """
     if profile and str(profile) != "default":
-        in_process: Any = getattr(adapter, "run_internal_session_turn", None)
+        in_process: Callable[..., Awaitable[object]] | None = getattr(adapter, "run_internal_session_turn", None)
         if not callable(in_process):
             raise RuntimeError(
                 f"wake self-post for served profile {profile!r} requires in-process session "

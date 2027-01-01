@@ -18,13 +18,14 @@ import urllib.request
 import urllib.parse
 import urllib.error
 from datetime import UTC
+from typing import Any
 
 GAMMA = "https://gamma-api.polymarket.com"
 CLOB = "https://clob.polymarket.com"
 DATA = "https://data-api.polymarket.com"
 
 
-def _get(url: str) -> dict | list:
+def _get(url: str) -> Any:
     """GET request, return parsed JSON."""
     req = urllib.request.Request(url, headers={"User-Agent": "hermes-agent/1.0"})
     try:

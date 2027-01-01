@@ -11,6 +11,7 @@ llama.cpp), and what the estimator believes when it does.
 """
 
 from __future__ import annotations
+from typing import Any
 
 import argparse
 import json
@@ -50,7 +51,7 @@ class _FakeVisionChat:
         server = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *_a):
+            def log_message(self, format, *_a):
                 pass
 
             def do_POST(self):
@@ -115,7 +116,7 @@ def run(out_path: str) -> dict:
     from run_agent import AIAgent
 
     wire = _FakeVisionChat()
-    agent = AIAgent(
+    agent: Any = AIAgent(
         api_key="k", base_url=wire.base_url, provider="custom", model="vision-local-ab",
         quiet_mode=True, skip_context_files=True, skip_memory=True, enabled_toolsets=[], max_iterations=3,
     )

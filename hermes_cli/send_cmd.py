@@ -8,7 +8,10 @@ import argparse
 import json
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    from collections.abc import MutableMapping
 
 
 _USAGE_EXIT = 2
@@ -168,7 +171,7 @@ def _load_hermes_env() -> None:
     from agent.secret_scope import current_secret_scope, is_multiplex_active
     scope = current_secret_scope() if is_multiplex_active() else None
     if isinstance(scope, dict):
-        target: dict = scope
+        target: MutableMapping[str, str] = scope
     else:
         target = os.environ
         env_path = home / ".env"
@@ -228,6 +231,7 @@ def cmd_send(args: argparse.Namespace) -> None:
             "hermes send: no message provided. Pass text as a positional "
             "argument, use --file PATH, or pipe data via stdin.",
             _USAGE_EXIT)
+    assert message is not None  # _fail with an exit code has already exited for a missing message
 
     # Optional subject line: a consistent header for alerting scripts.
     subject = getattr(args, "subject", None)

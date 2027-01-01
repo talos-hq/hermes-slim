@@ -14,8 +14,8 @@ def _home(config: GatewayConfig) -> None:
     slack_config.home_channel = HomeChannel(
         platform=Platform.SLACK, chat_id=slack_home,
         name=getenv("SLACK_HOME_CHANNEL_NAME"), thread_id=getenv("SLACK_HOME_CHANNEL_THREAD_ID") or None,
-        user_id=existing_home.user_id if same_home else None,
-        scope_id=existing_home.scope_id if same_home else None,
+        user_id=existing_home.user_id if same_home and existing_home is not None else None,
+        scope_id=existing_home.scope_id if same_home and existing_home is not None else None,
     )
 
 

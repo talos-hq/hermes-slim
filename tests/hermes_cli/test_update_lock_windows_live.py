@@ -50,7 +50,7 @@ def _held_process(pid: int):
     answer "alive" for a stranger right after the child died."""
     import ctypes
 
-    kernel32 = ctypes.windll.kernel32  # ty: ignore[missing-attribute] -- Windows-only module
+    kernel32 = ctypes.windll.kernel32  # Windows-only module
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.WaitForSingleObject.restype = ctypes.c_uint
     handle = kernel32.OpenProcess(0x00100000, False, pid)  # SYNCHRONIZE

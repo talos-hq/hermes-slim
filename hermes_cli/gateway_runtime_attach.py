@@ -8,7 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from hermes_cli.gateway_runtime import GatewayDiscovery
@@ -125,8 +125,9 @@ def mint_ticket(home: str | Path, endpoint, *, purpose: str = "interactive", sco
     try:
         # A profile served by the default multiplexer has no socket of its own; the host mints its ticket.
         # An attach asks exactly as it always has (no ``purpose`` argument: the owner's default).
-        return _session_ticket(Path(home), endpoint, **({} if purpose == "interactive" else {"purpose": purpose}),
-                               **({"scope": scope} if scope else {}))
+        purpose_kw: dict[str, Any] = {} if purpose == "interactive" else {"purpose": purpose}
+        scope_kw: dict[str, Any] = {"scope": scope} if scope else {}
+        return _session_ticket(Path(home), endpoint, **purpose_kw, **scope_kw)
     except DiscoveryError as exc:
         raise TicketUnavailable(exc.reason, exc.bounded_detail(500)) from exc
     except (OSError, ValueError) as exc:

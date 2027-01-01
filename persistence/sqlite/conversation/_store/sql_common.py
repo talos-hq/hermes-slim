@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from typing import Callable, TypeVar
+
 from persistence.conversation.messages import QUEUED_PROMPT_METADATA_KEY
 from persistence.sqlite._schema_ddl import (
     _BRANCH_CHILD_SQL, _RESET_CHILD_SQL, _non_continuation_child_sql, _sql_json_extract, _sql_literal,
@@ -250,7 +252,10 @@ def _id_chunks(ids, size: int = _SQL_IN_CHUNK):
         yield ids[start:start + size]
 
 
-def _in_one_read(holder, read):
+_ReadResult = TypeVar("_ReadResult")
+
+
+def _in_one_read(holder, read: Callable[..., _ReadResult]) -> _ReadResult:
     """``read(conn)`` in one read transaction (inside a ``transcript_read_snapshot``: its transaction)."""
     def run(conn):
         began = not conn.in_transaction

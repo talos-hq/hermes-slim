@@ -137,7 +137,8 @@ async def build_channel_directory(adapters: dict[Any, Any]) -> dict[str, Any]:
         try:
             list_channels = getattr(adapter, "list_channels", None)
             if callable(list_channels):
-                platform_channels = await list_channels()
+                pending_channels: Any = list_channels()
+                platform_channels = await pending_channels
                 if platform_channels is not None:
                     platforms[platform.value] = _normalize_adapter_channels(platform_channels)
                     continue
@@ -235,7 +236,7 @@ def _build_discord(adapter) -> list[dict[str, str]]:
     return channels
 
 
-def _slack_api_error_code(error: Exception) -> Optional[str]:
+def _slack_api_error_code(error: Any) -> Optional[str]:  # SlackApiError-like: carries .response, not an Exception subclass here
     """Slack Web API error code from SlackApiError-like exceptions."""
     with contextlib.suppress(Exception):
         value = error.response.get("error")
@@ -425,7 +426,7 @@ def load_directory() -> dict[str, Any]:
             # Aliases apply on read too, so new names take effect between timed rebuilds.
             _apply_channel_aliases(data.setdefault("platforms", {}))
             return data
-    base = {"updated_at": None, "platforms": {}}
+    base: dict[str, Any] = {"updated_at": None, "platforms": {}}
     _apply_channel_aliases(base["platforms"])
     return base
 

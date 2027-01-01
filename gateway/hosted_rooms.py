@@ -174,9 +174,15 @@ _SCHEMA_DDL = (
             held INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (room_id, member_id, grant_digest)
         )""")
+def _ddl_table_name(ddl: str) -> str:
+    match = re.search(r"EXISTS (\w+)", ddl)
+    assert match is not None  # every schema DDL above names its table after IF NOT EXISTS
+    return match.group(1)
+
+
 # (table, required columns) parsed from the DDL, in the order _schema_is_current probes them.
 _REQUIRED_COLUMNS = tuple(
-    (re.search(r"EXISTS (\w+)", ddl).group(1),
+    (_ddl_table_name(ddl),
      frozenset(re.findall(r"^\s*(\w+) (?:TEXT|INTEGER|REAL)\b", ddl.split("(", 1)[1], re.MULTILINE))) for ddl in _SCHEMA_DDL)
 _REMOTE_RUN_SCHEMA_COLUMNS = _REQUIRED_COLUMNS[4][1]
 

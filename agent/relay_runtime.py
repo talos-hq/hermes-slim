@@ -706,7 +706,7 @@ class RelayRuntime:
         request_intercepts = getattr(getattr(self.relay, "tools", None), "request_intercepts", None)
         managed = self.managed_execution_enabled() and callable(request_intercepts)
         session = self.ensure_session({"session_id": session_id}) if managed else None
-        if session is None:
+        if session is None or not callable(request_intercepts):  # a session exists only when managed (callable)
             return args
         result = self.run_in_session(session, request_intercepts, tool_name, args)
         return result if isinstance(result, dict) else args
@@ -1067,7 +1067,7 @@ class RelaySessionCoordinator:
                 self._active_turns[key] = {id(turn)}
                 turn._active_registered = True
         host = lease.live_runtime() if turn.relay_enabled else None
-        if host is not None:
+        if host is not None and lease.session is not None:  # live_runtime() is None without a session
             # Rotation happens HERE: no live turn scope on the stack, so the session scope can close/reopen LIFO.
             _warn_on_error("segment rotation", self._maybe_rotate_segment, host, lease.session)
             turn_metadata = dict(metadata or {})
@@ -1109,7 +1109,7 @@ class RelaySessionCoordinator:
                 if host is not None:
                     self._close_turn_scope(host, turn, outcome=outcome)
             finally:
-                if turn._active_registered and host is not None:
+                if turn._active_registered and host is not None and lease.session is not None:
                     with contextlib.suppress(Exception), lease.session.lock:  # accounting never blocks
                         lease.session.segment_turns += 1  # max_turns rotation trigger
                 try:
@@ -1128,8 +1128,10 @@ class RelaySessionCoordinator:
     def _close_turn_scope(self, host: RelayRuntime, turn: RelayTurnContext, *, outcome: str) -> None:
         """Pop the turn's logical LLM children, then the turn scope itself (LIFO)."""
         self._finish_logical_calls(turn, outcome=outcome)
+        # A turn handle exists only when lease.session is set (see begin_turn), and a None handle returns early.
+        turn_session: Any = turn.lease.session
         failure = host._close_scope_handle(
-            turn.lease.session, turn.handle, output={"outcome": outcome}, failure_label="turn scope close failed",
+            turn_session, turn.handle, output={"outcome": outcome}, failure_label="turn scope close failed",
         )
         if failure:
             logger.warning("Hermes Relay turn finalization failed: %s", failure)
@@ -1139,7 +1141,7 @@ class RelaySessionCoordinator:
         """Close a session whose rotating-compaction close was deferred (``close_pending``).
         The last live turn consumes it after its own scope popped and it left the active-turn table."""
         host = lease.live_runtime()
-        if host is None:
+        if host is None or lease.session is None:
             return
         with lease.session.lock:
             pending = lease.session.close_pending and not lease.session.closing
@@ -1196,7 +1198,7 @@ class RelaySessionCoordinator:
     def _finish_logical_calls(turn: RelayTurnContext, *, outcome: str) -> None:
         lease = turn.lease
         host = lease.live_runtime()
-        if host is None:
+        if host is None or lease.session is None:
             return
         with turn.logical_llm_lock:
             logical_calls = list(turn.logical_llm_calls.items())
@@ -1285,7 +1287,7 @@ def resolve_execution_context(session_id: str) -> tuple[RelayRuntime | None, Rel
         return None, None, None
     turn = active_turn(session_id)
     host = turn.lease.live_runtime() if turn is not None else None
-    if host is not None:
+    if host is not None and turn is not None and turn.lease.session is not None:
         session = turn.lease.session
         return host, session, turn.handle or session.handle
     # Consumers retain the profile host before reaching an out-of-turn adapter; never
@@ -1420,11 +1422,12 @@ def _resolve_plugin_awaitable(value: Any) -> Any:
         return value
     # Only the "no running loop" probe is guarded: a RuntimeError raised by the awaitable itself
     # (re-raised from the daemon thread) must propagate, not fall through to a second asyncio.run.
+    work: Any = value  # asyncio.run takes a coroutine; isawaitable admits any awaitable
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(value)
-    return _run_on_daemon_thread(lambda: asyncio.run(value), name="hermes-nemo-relay-plugin-lifecycle")
+        return asyncio.run(work)
+    return _run_on_daemon_thread(lambda: asyncio.run(work), name="hermes-nemo-relay-plugin-lifecycle")
 
 
 def _session_id(event: dict[str, Any]) -> str:

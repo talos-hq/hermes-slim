@@ -109,9 +109,11 @@ def _fence_layout(text: str, match: re.Match[str]) -> tuple[list[int], int] | No
         return (containers, 3) if indent < 4 else None
     line = _previous_line(text, match.start())
     item = _LIST_ITEM_RE.match(line) if line is not None else None
-    width = (len(item.group(0)) if item.end() < len(line) else len(item.group(0).rstrip()) + 1) if item else 0
+    width = 0
+    if item and line is not None:
+        width = len(item.group(0)) if item.end() < len(line) else len(item.group(0).rstrip()) + 1
     above = text[text.rfind("\n", 0, max(match.start() - 1, 0)) + 1:max(match.start() - 1, 0)]
-    if item and item.end() == len(line) and not above.strip():
+    if item and line is not None and item.end() == len(line) and not above.strip():
         item = None  # an empty item followed by a blank line has ended: the fence is top-level
     if item and width <= indent:
         indent -= width

@@ -15,6 +15,10 @@ import json
 import logging
 from pathlib import Path
 from typing import Any, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run_shutdown import GatewayShutdownMixin
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +157,9 @@ def tick_profiles(runner: Any) -> list[str]:
 
 class GatewayAutoResumeMixin:
     """``_delegation_auto_resume_watcher``: resumes stopped subagents when ``delegation.auto_resume`` is on."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _running: bool
 
     async def _delegation_auto_resume_watcher(self, interval: float = TICK_SECONDS) -> None:
         await asyncio.sleep(5)  # platforms connect and boot recovery runs first

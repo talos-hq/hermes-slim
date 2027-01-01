@@ -28,6 +28,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from typing import Any
 import traceback
 from pathlib import Path
 
@@ -76,7 +77,8 @@ def load_arm(path: Path, name: str, work_home: Path):
     from persistence_assembly import open_persistence_reader
 
     spec = importlib.util.spec_from_file_location(f"ss_arm_{name}", path)
-    mod = importlib.util.module_from_spec(spec)
+    assert spec is not None and spec.loader is not None
+    mod: Any = importlib.util.module_from_spec(spec)
     sys.modules[f"ss_arm_{name}"] = mod
     spec.loader.exec_module(mod)
 
@@ -132,7 +134,7 @@ def exec_tool(arm_mod, args, main_home: Path):
 
 
 def run_one(client, model, arm_name, arm_mod, task_id, prompt, oracle,
-            main_home: Path, max_iters: int = 8):
+            main_home: Path, max_iters: int = 8) -> dict[str, Any]:
     tools = build_tools(arm_mod)
     messages = [{"role": "system", "content": SYSTEM},
                 {"role": "user", "content": prompt}]

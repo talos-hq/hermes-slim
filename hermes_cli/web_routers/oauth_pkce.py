@@ -75,9 +75,10 @@ def account_card_extras(card: dict[str, Any]) -> dict[str, Any]:
     url = _http_url(card.get("connections_url"))
     if url:
         extras["connections_url"] = url
+    raw_links = card.get("links")
     links = [
         {"label": item["label"].strip(), "url": _http_url(item.get("url"))}
-        for item in (card.get("links") if isinstance(card.get("links"), list) else [])
+        for item in (raw_links if isinstance(raw_links, list) else [])
         if isinstance(item, dict) and isinstance(item.get("label"), str) and item["label"].strip()
         and _http_url(item.get("url"))
     ]
@@ -100,7 +101,9 @@ async def start(provider_id: str, profile: Optional[str]) -> dict[str, Any]:
     def _begin():
         with _profile_scope(profile):
             prof = pkce_login_profile(provider_id)
-            return (prof, prof.start_pkce_login()) if prof is not None else (None, None)
+            # pkce_login_profile only returns a profile whose start_pkce_login is callable.
+            start = prof.start_pkce_login if prof is not None else None
+            return (prof, start()) if start is not None else (None, None)
 
     prof, started = await asyncio.to_thread(_begin)
     if prof is None or not started:
@@ -182,7 +185,7 @@ def finish(sess: dict[str, Any], tokens: dict[str, Any]) -> dict[str, Any]:
                 sess["status"] = "cancelled"
             return _publish(sess)
         sess[_SAVING] = True  # status stays "pending" for /poll until the save settles
-    on_complete = sess.get("_on_pkce_complete")
+    on_complete: Optional[Callable[[dict[str, Any]], Any]] = sess.get("_on_pkce_complete")
     meta: dict[str, Any] = {}
     error: Optional[Exception] = None
     try:

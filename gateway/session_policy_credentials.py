@@ -67,7 +67,7 @@ class RecoveredSecrets(dict):
     in config.yaml since the session started (never supplied; the policy disables what used them)."""
     dropped = ()
     session = None
-    reported_as = None  # the _REPORTED_DROPS key of this reference
+    reported_as: str | None = None  # the _REPORTED_DROPS key of this reference
 
 
 def policy_identity(policy, unhashed=()):

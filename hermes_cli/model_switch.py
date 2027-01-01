@@ -11,7 +11,7 @@ import os
 import re
 from contextlib import suppress
 from dataclasses import dataclass, field
-from typing import Any, NamedTuple, Optional
+from typing import Any, NamedTuple, Optional, Sequence
 
 from hermes_cli.providers import (
     LLAMACPP_ALIASES, ProviderDef, custom_provider_aliases, determine_api_mode, get_label,
@@ -501,7 +501,11 @@ def parse_model_flags_detailed(raw_args: str) -> ModelFlagParseResult:
             values[_VALUE_FLAGS[tok]] = value
         else:
             filtered.append(tok)  # a trailing bare ``--provider`` stays part of the model text
-    return ModelFlagParseResult(model_input=" ".join(filtered).strip(), **values, **flags)
+    return ModelFlagParseResult(
+        model_input=" ".join(filtered).strip(),
+        explicit_provider=values["explicit_provider"], reasoning_effort=values["reasoning_effort"],
+        is_global=flags["is_global"], force_refresh=flags["force_refresh"],
+        is_session=flags["is_session"], is_once=flags["is_once"])
 
 
 def resolve_persist_behavior(
@@ -865,7 +869,7 @@ def get_authenticated_provider_slugs(
 
 
 def _resolve_alias_fallback(
-    raw_input: str, authenticated_providers: list[str] = (), user_providers: Optional[dict] = None,
+    raw_input: str, authenticated_providers: Sequence[str] = (), user_providers: Optional[dict] = None,
     custom_providers: Optional[list] = None) -> Optional[tuple[str, str, str]]:
     """Resolve an alias on the user's authenticated providers (``("openrouter", "nous")`` when none given).
 
@@ -1463,7 +1467,7 @@ def _creds_for_switched_provider(st: _Switch) -> Optional[ModelSwitchResult]:
         from hermes_cli.providers import resolve_user_provider
         user_pdef = (resolve_user_provider(explicit_norm, st.user_providers)
                      or resolve_user_provider(st.target_provider, st.user_providers))
-    if user_pdef is not None and user_pdef.base_url:
+    if user_pdef is not None and user_pdef.base_url and st.user_providers is not None:  # user_pdef implies it
         entry_name = explicit_norm if st.user_providers.get(explicit_norm) else st.target_provider
         ucfg = st.user_providers.get(entry_name) or {}
         # Key reads go through the per-profile secret scope (multiplexed gateway).
@@ -1593,7 +1597,8 @@ def _custom_endpoint_source() -> str:
             _config_base_url_trustworthy_for_bare_custom, _get_model_config)
         model_cfg = _get_model_config() or {}
         base = model_cfg.get("base_url") if isinstance(model_cfg.get("base_url"), str) else ""
-        provider = model_cfg.get("provider") if isinstance(model_cfg.get("provider"), str) else ""
+        provider_raw = model_cfg.get("provider")
+        provider = provider_raw if isinstance(provider_raw, str) else ""
         base = (base or "").strip()
         return base if base and _config_base_url_trustworthy_for_bare_custom(base, provider) else ""
     except Exception:
@@ -1680,7 +1685,7 @@ def _validate_switch(st: _Switch) -> Optional[ModelSwitchResult]:
         if pdef is not None and pdef.source == "user-config" and (pdef.base_url or ""):
             validate_as = f"custom:{validate_as}"
     try:
-        validation = validate_requested_model(
+        validation: dict[str, Any] = validate_requested_model(
             st.new_model, validate_as, api_key=st.api_key, base_url=st.base_url,
             api_mode=st.api_mode or None, headers=headers)
     except Exception as e:

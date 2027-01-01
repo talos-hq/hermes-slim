@@ -453,7 +453,7 @@ def _detect_hardline_command(command: str) -> tuple:
                     variant_lower if _contains_shell_carrier(command_variant)
                     else _mask_quoted_prose(command_variant).lower()
                 )
-            if pattern_re.search(masked_lower if quote_masked else variant_lower):
+            if pattern_re.search(masked_lower if quote_masked and masked_lower is not None else variant_lower):
                 return (True, description)
     # eval code nested past _MAX_EVAL_NESTING was not inspected: fail closed like the other parser limits.
     return (True, _PARSER_LIMIT_DESCRIPTION) if capped else (False, None)
@@ -1761,7 +1761,13 @@ def _word_may_run_curl_or_wget(word: str) -> bool:
     return not unquoted.startswith("-") and not _ENV_ASSIGNMENT_RE.fullmatch(word) and ("$" in word or "`" in word)
 
 
-def _quoted_text_is_executed(variant: str, pattern_re: "re.Pattern[str] | _PipeRemoteToShellMatcher") -> bool:
+def _quoted_text_is_executed(
+    variant: str,
+    pattern_re: (
+        re.Pattern[str] | _PipeRemoteToShellMatcher | _DevSocketRedirectMatcher
+        | DownloadThenRunMatcher | WmicShadowDeleteMatcher
+    ),
+) -> bool:
     """Whether a launcher (ssh, cmd /c, iex, a shell carrier, pwsh) at command position runs the quoted
     delete as code: the delete must sit in that launcher's own command, or be piped into a PowerShell
     reading stdin (`echo "..." | pwsh -`). A launcher word elsewhere (`echo ssh "..."`, `pwsh -v &&
@@ -1818,6 +1824,7 @@ def _iter_dangerous_descriptions(command: str, only: frozenset[str] | None = Non
                 ):
                     yield description
             elif description == _CREDENTIAL_UPLOAD_DESCRIPTION:
+                assert isinstance(pattern_re, re.Pattern)  # only the credential-upload rule reaches here, a plain regex
                 matches = list(pattern_re.finditer(command_lower))
                 owner_ranges = _upload_flag_owner_ranges(command_lower) if matches else ([], [])
                 if any(_upload_flag_owned_by_curl_or_wget(owner_ranges, match.start()) for match in matches):

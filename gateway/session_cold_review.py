@@ -21,6 +21,7 @@ async def cold_review_history(runner, source):
     from gateway.session_refine import _local_session
     authority, live = _local_session(runner, source)
     if live is not None:
+        assert authority is not None  # a live local session exists only under an authority
         from gateway.session_contract import SessionRef
         from gateway.session_local_recovery import transcript_target
         from gateway.session_persistence import authority_persistence

@@ -377,6 +377,7 @@ def _migrate_to_23(results: dict[str, Any], quiet: bool) -> None:
     DEFAULT_CONFIG = _c.DEFAULT_CONFIG
 
     if _local_files_allowed():
+        curator_dir: Any = "logs/curator"  # names the folder when the home itself cannot be resolved
         try:
             curator_dir = _c.get_hermes_home() / "logs" / "curator"
             curator_dir.mkdir(parents=True, exist_ok=True)

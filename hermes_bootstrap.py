@@ -14,7 +14,7 @@ here may pull in a Hermes package that a project-local directory could shadow.
 """
 
 from __future__ import annotations
-from typing import Any
+from typing import Any, cast
 
 import errno
 import importlib.abc
@@ -117,7 +117,8 @@ def _happy_eyeballs_create_connection(address: tuple[str, int], timeout: float |
                 until_launch = max(0.0, next_launch - now)
                 wait_timeout = until_launch if wait_timeout is None else min(wait_timeout, until_launch)
             for key, _mask in selector.select(wait_timeout):
-                candidate = key.fileobj
+                # Only sockets are ever registered above, so the key's fileobj is one of them.
+                candidate = cast(socket.socket, key.fileobj)
                 error_code = candidate.getsockopt(socket.SOL_SOCKET, socket.SO_ERROR)
                 selector.unregister(candidate)
                 active.discard(candidate)
@@ -206,11 +207,13 @@ def install_happy_eyeballs_socket_connect() -> None:
     if getattr(socket.create_connection, "_hermes_happy_eyeballs", False):
         return
 
-    def _socket_racer(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *, all_errors=False):
+    # The stdlib sentinel is private and absent from the stubs; the alias keeps the same object.
+    sock_mod: Any = socket
+    def _socket_racer(address, timeout=sock_mod._GLOBAL_DEFAULT_TIMEOUT, source_address=None, *, all_errors=False):
         # Stock create_connection leaves the sentinel alone, so the socket keeps the
         # process default from socket.setdefaulttimeout(); the racer re-applies the
         # timeout on the winner, so it must resolve the sentinel the same way.
-        effective = socket.getdefaulttimeout() if timeout is socket._GLOBAL_DEFAULT_TIMEOUT else timeout
+        effective = socket.getdefaulttimeout() if timeout is sock_mod._GLOBAL_DEFAULT_TIMEOUT else timeout
         # OSError = every candidate failed (identical to the serial original); anything else is a
         # racer bug and must surface rather than silently fall back to the serial stall.
         return _happy_eyeballs_create_connection(address, effective, source_address=source_address)
@@ -318,7 +321,8 @@ def suppress_platform_ver_console() -> None:
                                   supported_platforms=("win32", "win16", "dos")):
                 return system, release, version
 
-            platform._syscmd_ver = _quiet_syscmd_ver
+            platform_mod: Any = platform
+            platform_mod._syscmd_ver = _quiet_syscmd_ver
     except Exception:
         pass  # hardening only — never break an entry point
 
@@ -390,6 +394,8 @@ def install_never_free_environ() -> None:
             # create_string_buffer/addressof above are audited and a hook may write os.environ
             # re-entrantly (RLock): redo the read if any write was published before ours. The loop
             # itself makes no audited call, so a hook that writes on every event cannot spin it.
+            fresh: Any = None  # set below whenever ``grow`` is, and only then read
+            fresh_addr: Any = None
             while True:
                 start = gen[0]
                 # getenv returns a pointer just past "NAME=" inside the matching entry, so the

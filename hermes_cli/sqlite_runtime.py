@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Iterable
 
 
-def _version_tuple(parts: Iterable[object]) -> tuple[int, int, int]:
+def _version_tuple(parts: Iterable[str | int]) -> tuple[int, int, int]:
     values = [int(part) for part in parts]
     values.extend([0] * (3 - len(values)))
     return (values[0], values[1], values[2])

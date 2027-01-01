@@ -81,7 +81,7 @@ TEMPLATE = '''try:  {header}
         _module = _forward()
     if __name__ == "__main__":
         runpy.run_module("{new}", run_name="__main__", alter_sys=True)
-    else:
+    elif _module is not None:
         if getattr(sys.modules.get(__name__), "__dict__", None) is globals():
             sys.modules[__name__] = _module
         _identity = {identity}

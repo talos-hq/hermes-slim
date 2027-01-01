@@ -498,7 +498,10 @@ def execute_pooled_work(
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         futs: list[tuple[list[Path], Future[list[FileOutcome]]]] = []
         for _, kind, payload, targets in work:
-            fut = pool.submit(_exec_isolated if kind == "iso" else _exec_batch, payload)
+            if kind == "iso":
+                fut = pool.submit(_exec_isolated, payload)
+            else:
+                fut = pool.submit(_exec_batch, payload)
             fut.add_done_callback(lambda f, t=targets: _on_done(t, f))
             futs.append((targets, fut))
         for _, fut in futs:

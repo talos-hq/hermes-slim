@@ -10,6 +10,7 @@ also carry only middle-region content.
 import json
 import sys
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +24,7 @@ TAIL_SENTINEL = "TAILSENTINEL_pw27"
 
 
 def _mk_transcript():
-    msgs = [
+    msgs: list[dict[str, Any]] = [
         {"role": "system", "content": "system prompt"},
         {"role": "user", "content": f"first user message {HEAD_SENTINEL}"},
         {"role": "assistant", "content": "ack"},

@@ -8,6 +8,7 @@ import asyncio
 import logging
 from contextlib import nullcontext
 from functools import partial
+from typing import Any
 
 from gateway.session_messaging_picks import CHAT_PICKS, is_chat_pick
 from gateway.session_persistence import authority_persistence, owner_rule
@@ -191,7 +192,8 @@ async def _mutate_session(authority, actor, ref, params, *, commit_lock=None, ow
         from session_rules.legacy_local import login_label
         writer = HistoryActor(actor.profile_id, actor.subject, login_label(actor.subject),
                               'session:create' in actor.capabilities)
-        history = ImportControl(writer, imported_ids) if operation == 'import' else ClaimHistory(writer)
+        history = (ImportControl(writer, imported_ids) if operation == 'import' and imported_ids is not None
+                   else ClaimHistory(writer))
     return await write_mutation(authority, ref, params, editor_servers, principal_id=actor.subject, history=history,
                                 commit_lock=commit_lock)
 
@@ -250,7 +252,7 @@ async def write_mutation(authority, ref, params, editor_servers, *, principal_id
         return {'snapshot': {'receipt': snapshot.receipt, 'target': snapshot.target,
                              'target_revision': snapshot.target_revision}}
 
-    prepared = None
+    prepared: dict[str, Any] | None = None
     if operation == 'branch':
         from gateway.session_local_mcp import prepare_branch_editor
         # Discovery launches the child's servers: the fences (receipt, revision, generation, idle) answer first.

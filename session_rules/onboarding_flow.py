@@ -48,7 +48,8 @@ class Facts:
     @classmethod
     def from_stored(cls, data: Mapping[str, Any]) -> Facts:
         known = {key: data[key] for key in cls.__dataclass_fields__ if key in data and key != "full_name"}
-        return cls(**{**known, "plugins": tuple(known.get("plugins") or ())})
+        kwargs: dict[str, Any] = {**known, "plugins": tuple(known.get("plugins") or ())}
+        return cls(**kwargs)
 
 
 # ── events ────────────────────────────────────────────────────────────────────────────────────
@@ -281,7 +282,8 @@ def valid_answer(beat: str, answer: Mapping[str, Any], facts: Facts, picks: Mapp
     if not answer or not set(answer) <= set(spec.picks):
         return False
     if spec.values is not None:
-        return answer.get(spec.value) in spec.values(facts, picks)
+        chosen = answer.get(spec.value) if spec.value is not None else None
+        return chosen in spec.values(facts, picks)
     if beat == "name":
         return isinstance(answer.get("name"), str) and bool(answer["name"].strip())
     if beat == "theme":

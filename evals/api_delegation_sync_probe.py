@@ -16,6 +16,7 @@ async def probe():
     from gateway.session_context import clear_session_vars
     from gateway.wake import persist_delegation_delivery
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
     from agent.subagents.batch import _resolve_async_wake_sid
 
@@ -26,22 +27,22 @@ async def probe():
             kw["session_history_delivery"] = capable
         tokens = APIServerAdapter._bind_api_server_session(**kw)
         try:
-            args = ["api-parent"]
             if len(inspect.signature(_resolve_async_wake_sid).parameters) > 1:
-                args.append(capable == "1")
-            decisions[name] = _resolve_async_wake_sid(*args)
+                decisions[name] = _resolve_async_wake_sid("api-parent", capable == "1")
+            else:
+                decisions[name] = _resolve_async_wake_sid("api-parent")
         finally:
             clear_session_vars(tokens)
     store = open_persistence(profile_scope(home=Path(os.environ["HERMES_HOME"])), eager=True)
-    store.sessions.create(NewSession(session_id="api-parent", source="api_server"))
-    store.sessions.create(NewSession(session_id="stranger", source="api_server"))
+    store.sessions.create(NewSession(session_id=SessionId("api-parent"), source="api_server"))
+    store.sessions.create(NewSession(session_id=SessionId("stranger"), source="api_server"))
     # The adapter opens this home's store itself.
     adapter = APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "fixture-api-key"}))
     evt = {"type": "async_delegation", "delegation_id": "probe-unit-1"}
     await asyncio.gather(*(persist_delegation_delivery(adapter, text="OWNER_RESULT", session_id="api-parent", evt=evt) for _ in range(2)))
     decisions["replayed_rows"] = len(store.messages.read_transcript("api-parent"))
     store.sessions.end("api-parent", "compression")
-    store.sessions.create(NewSession(session_id="api-child", source="api_server", parent_session_id="api-parent"))
+    store.sessions.create(NewSession(session_id=SessionId("api-child"), source="api_server", parent_session_id=SessionId("api-parent")))
     try:
         await persist_delegation_delivery(adapter, text="LATE_RESULT", session_id="api-parent", evt={**evt, "delegation_id": "probe-unit-2"})
         decisions["rotation"] = "persisted"

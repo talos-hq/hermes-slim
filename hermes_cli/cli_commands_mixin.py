@@ -20,6 +20,7 @@ import uuid
 from contextlib import redirect_stdout, suppress
 from io import StringIO
 from datetime import datetime
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from rich import box as rich_box
@@ -42,6 +43,9 @@ from hermes_cli.browser_connect import (
     launch_chrome_debug, local_port_in_use, manual_chrome_debug_command)
 from hermes_cli.cli_browser_gateway import _normalize_cdp_url
 from hermes_cli.cli_commands_handoff import CLIHandoffMixin, _db_unavailable_line
+
+if TYPE_CHECKING:
+    from hermes_cli.cli_loops_mixin import CLILoopsMixin
 
 
 # Output helpers. Slash-command text is user-visible: every literal below is load-bearing.
@@ -389,6 +393,72 @@ _BROWSER_SUBCOMMANDS = {
 class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
     """Mixin holding the interactive-CLI slash-command handlers."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _get_goal_manager = CLILoopsMixin._get_goal_manager
+        _get_heartbeat_manager = CLILoopsMixin._get_heartbeat_manager
+        _get_loop_manager = CLILoopsMixin._get_loop_manager
+
+    if TYPE_CHECKING:
+        # Host attributes and sibling-mixin members this mixin uses (HermesCLI.__init__ and the other
+        # mixins define them); declared here for the checker only.
+        import queue
+        from collections.abc import Callable
+        from contextlib import AbstractContextManager
+
+        from hermes_cli.gateway_session_store import GatewaySessionStore
+
+        config: dict[str, Any]
+        max_turns: int
+        model: str
+        personalities: dict[str, Any]
+        show_reasoning: bool
+        _agent_running: bool
+        _app: Any  # prompt_toolkit Application; the checker env has no prompt_toolkit, so it is Unknown anyway
+        _background_task_counter: int
+        _background_tasks: dict[str, threading.Thread]
+        _pending_input: queue.Queue
+        _session_db: GatewaySessionStore | None
+        _spinner_text: str
+        _voice_mode: bool
+
+        def _apply_tui_skin_style(self) -> bool: ...
+        def _approval_callback(self, command: str, description: str, *, allow_permanent: bool = True,
+                               allow_session: bool = True, smart_denied: bool = False) -> str: ...
+        def _console_print(self, *args, **kwargs) -> None: ...
+        def _current_reasoning_callback(self) -> Any: ...
+        def _disable_voice_mode(self) -> None: ...
+        def _display_resumed_history(self) -> None: ...
+        def _enable_voice_mode(self) -> None: ...
+        def _ensure_runtime_credentials(self, *, allow_fallback: bool = True) -> bool: ...
+        def _fast_command_available(self) -> bool: ...
+        def _invalidate(self, min_interval: float = 0.25) -> None: ...
+        def _list_recent_sessions(self, limit: int = 10) -> list[dict[str, Any]]: ...
+        def _new_session_id(self, now, *, branch_of=None, title=None) -> str: ...
+        def _normalize_slash_confirm_choice(
+            self, raw: str | None, choices: list[tuple[str, str, str]]) -> str | None: ...
+        def _prompt_text_input_modal(
+            self, *, title: str, detail: str, choices: list[tuple[str, str, str]], timeout: float = 120
+        ) -> str | None: ...
+        def _resolve_checkpoint_ref(self, ref: str, checkpoints: list) -> str | None: ...
+        def _resolve_turn_agent_config(self, user_message: str) -> dict: ...
+        def _restore_session_cwd(self, session_meta: dict, *, quiet: bool = False) -> None: ...
+        def _restore_session_model(self, session_meta: dict, *, quiet: bool = False) -> None: ...
+        def _restore_session_yolo(self, session_meta: dict, *, quiet: bool = False) -> None: ...
+        def _ring_bell(self, prompt: bool = False, context: str = "", detail: str = "") -> None: ...
+        def _secret_capture_callback(self, var_name: str, prompt: str, metadata=None) -> dict: ...
+        def _show_recent_sessions(self, *, reason: str = "history", limit: int = 10) -> bool: ...
+        def _show_voice_status(self) -> None: ...
+        def _show_wake_word_status(self) -> None: ...
+        def _start_heartbeat_watchdog(self) -> None: ...
+        def _start_wake_word_listener(self, announce: bool = False) -> bool: ...
+        def _stop_wake_word_listener(self, announce: bool = False) -> None: ...
+        def _sudo_password_callback(self) -> str: ...
+        def _title_session_id(self) -> str: ...
+        def _toggle_voice_tts(self) -> None: ...
+        def _vault_code_callback(self, site: str, hint: str) -> str: ...
+        def _vault_save_login_callback(self, origin: str, site: str) -> None: ...
+        def _vault_unlock_callback(self, backend_name: str, display_name: str) -> str: ...
+
     # ---- /rollback ------------------------------------------------------------------------
     def _checkpoint_manager(self, disabled_lines):
         """The agent's checkpoint manager, or None after printing why it is unavailable."""
@@ -717,7 +787,7 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
         self._restore_session_yolo(session_meta)
         self._restore_session_model(session_meta)
 
-    def _resolve_resume_target(self, target: str):
+    def _resolve_resume_target(self, target: str) -> tuple[str, Any] | None:
         """``(session_id, meta)`` for a numbered selection, title, or id (an empty compression-chain head
         redirects to the descendant holding the transcript); None after printing why it was not resolved."""
         if target.isdigit():
@@ -729,6 +799,7 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
         else:
             from hermes_cli.main import _resolve_session_by_name_or_id
             target_id = _resolve_session_by_name_or_id(target) or target
+        assert self._session_db is not None  # the caller returns early on a falsy store; None already failed here
         session_meta = self._session_db.get_session(target_id)
         if not session_meta:
             return _cp(f"  {_t('resume.not_found', target=target)}", f"  {_t('resume.not_found_hint')}")
@@ -1313,7 +1384,8 @@ class CLICommandsMixin(CLICommandsSessionToolsMixin, CLIHandoffMixin):
             return
         if first.terminal:
             return _cp(f"  {first.copy}")
-        anon_auth.render_sign_in_cli_code(first, chat=True, printer=_cp)
+        first_state: Any = first  # run_sign_in yields Code before any Waiting, so a non-terminal first is Code
+        anon_auth.render_sign_in_cli_code(first_state, chat=True, printer=_cp)
 
         def _settle_session_model(state) -> None:
             """A completed sign-in moved this profile onto the account: the welcome host is gone and

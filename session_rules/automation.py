@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass, field, fields
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 DEFAULT_MAX_TURNS = 20
@@ -127,8 +127,8 @@ class GoalState:
     def from_json(cls, raw: str) -> GoalState:
         data = json.loads(raw)
         raw_subgoals = data.get("subgoals") or []
-        ints = {k: int(data.get(k) or 0) for k in ("turns_used", "consecutive_parse_failures", "consecutive_transport_failures", "waiting_on_delegations")}
-        floats = {k: float(data.get(k) or 0.0) for k in ("created_at", "last_turn_at", "waiting_until", "waiting_since")}
+        ints: dict[str, Any] = {k: int(data.get(k) or 0) for k in ("turns_used", "consecutive_parse_failures", "consecutive_transport_failures", "waiting_on_delegations")}
+        floats: dict[str, Any] = {k: float(data.get(k) or 0.0) for k in ("created_at", "last_turn_at", "waiting_until", "waiting_since")}
         return cls(
             goal=data.get("goal", ""),
             status=data.get("status", "active"),
@@ -173,7 +173,9 @@ class HeartbeatState:
     @classmethod
     def from_json(cls, raw: str) -> HeartbeatState:
         data = json.loads(raw)
-        return cls(**{name: coerce(data.get(name) or default) for name, (coerce, default) in _STATE_FIELDS.items()})
+        state_fields: dict[str, Any] = {
+            name: coerce(data.get(name) or default) for name, (coerce, default) in _STATE_FIELDS.items()}
+        return cls(**state_fields)
 
 
 # Backstop tick budget so an unattended loop can't run forever. 0 = unlimited; config loops.max_ticks.
@@ -228,7 +230,7 @@ class LoopState:
             "route": route if isinstance(route, dict) else {},
         }
         # Remaining scalar fields: missing key -> dataclass default; present-but-falsy -> type zero.
-        casts = {"str": str, "int": int, "float": float, "bool": bool}
+        casts: dict[object, Callable[..., object]] = {"str": str, "int": int, "float": float, "bool": bool}
         for f in fields(cls):
             if f.name not in kwargs:
                 kwargs[f.name] = casts[f.type](data.get(f.name, f.default) or casts[f.type]())

@@ -6,7 +6,7 @@ import contextlib
 import math
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, ClassVar, ContextManager, Iterator, Optional
+from typing import Any, Callable, ClassVar, ContextManager, Generator, Optional
 
 from hermes_cli.auth_constants import httpx
 from hermes_constants import profile_cli_selector
@@ -284,7 +284,7 @@ def run_sign_in(
     persist_guard: Optional[Callable[[], ContextManager[bool]]] = None,
     scope: Optional[Callable[[], ContextManager[Any]]] = None,
     client_factory: Optional[Callable[[float, Any], ContextManager[httpx.Client]]] = None,
-) -> Iterator[SignInState]:
+) -> Generator[SignInState, None, None]:
     """Sign in with a Nous account: the plain device-code login. Yields :class:`SignInState`s.
 
     One composition behind every surface: device code, then a cancel-aware token poll on one
@@ -370,6 +370,10 @@ def run_sign_in(
         return
 
     guard = persist_guard or _default_persist_guard(is_cancelled)
+    # Bound inside the scope only when may_persist; every read below sits behind that same check.
+    handoff: list[dict[str, Any]] = []
+    settled: dict[str, Any] = {}
+    handoff_status: dict[str, Any] | None = None
     try:
         with open_scope():
             with guard() as may_persist:

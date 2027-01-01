@@ -25,7 +25,7 @@ import tempfile
 import threading
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import Any, Dict, List, Literal, MutableMapping, Optional, Set, Tuple
+from typing import Any, Dict, List, Literal, MutableMapping, NoReturn, Optional, Set, Tuple
 
 import hermes_yaml as yaml
 
@@ -788,13 +788,14 @@ def clear_model_endpoint_credentials(
 _MISSING = object()
 
 
-def _locate_nested(config, parts: list):
+def _locate_nested(config, parts: list) -> tuple[list[tuple[Any, Any]], Any, Any] | None:
     """Walk *parts* through nested dicts/lists (escape-aware, greedy-literal like ``_set_nested``).
     Returns ``(parents, container, key)`` where ``container[key]`` is the addressed leaf and
     ``parents`` lists the ``(container, key)`` hops above it, or ``None`` when any hop is missing,
     a list index is non-numeric/out of range, or a scalar is hit before the path is consumed."""
-    parents = []
-    current = config
+    parents: list[tuple[Any, Any]] = []
+    current: Any = config  # JSON walked through dicts and lists: the container kind decides the key type
+    key: Any
     i = 0
     while True:
         remaining = parts[i:]
@@ -1409,7 +1410,7 @@ def _env_ref_var_name(ref: str) -> Optional[str]:
     return ref
 
 
-def _expand_env_vars(obj):
+def _expand_env_vars(obj) -> Any:
     """Recursively expand ``${VAR}`` / ``${env:VAR}`` in string values (keys/non-strings untouched)."""
     if isinstance(obj, str):
         return _ENV_REF_RE.sub(_env_expand_match, obj)
@@ -1459,7 +1460,7 @@ def _items_by_unique_name(items):
     return indexed
 
 
-def _preserve_env_ref_templates(current, raw, loaded_expanded=None):
+def _preserve_env_ref_templates(current, raw, loaded_expanded=None) -> Any:
     """Restore raw ``${VAR}`` templates where the value is otherwise unchanged, so persisting a
     loaded (expanded) config never writes the plaintext secret back to ``config.yaml``."""
     if isinstance(current, str) and isinstance(raw, str) and _ENV_REF_RE.search(raw):
@@ -1572,8 +1573,7 @@ def _canonicalize_config(config: dict[str, Any]) -> dict[str, Any]:
 TURN_LIMIT_UNLIMITED = sys.maxsize
 
 # Spellings that mean "no limit" (compared lowercased, whitespace-stripped).
-_UNLIMITED_SPELLINGS = frozenset({
-    "none", "null", "unlimited", "infinite", "infinity", "inf", "∞", "-1", "0"})
+_UNLIMITED_SPELLINGS = frozenset({"none", "null", "unlimited", "infinite", "infinity", "inf", "∞", "-1", "0"})
 
 
 def resolve_turn_limit(raw: Any, default: int = TURN_LIMIT_UNLIMITED) -> int:
@@ -2021,8 +2021,7 @@ def _last_known_good_fallback(config_path: Path, path_key: str, cache_sig, exc: 
             expanded_good: dict[str, Any] = _expand_env_vars(normalized)  # type: ignore[assignment]
             lkg, _ = _merge_managed_overlay(expanded_good)
             fallback = "last-known-good-backup"
-    _warn_config_parse_failure(
-        config_path, exc, fallback=fallback if lkg is not None else "defaults")
+    _warn_config_parse_failure(config_path, exc, fallback=fallback if lkg is not None else "defaults")
     if lkg is None:
         return None
     # save_config() stores the pre-expansion dict (templates preserved); the load path stores the
@@ -2480,7 +2479,7 @@ def _publish_env_value(key: str, value: Optional[str]) -> None:
     # The launch profile's own body runs under a scope snapshot even single-profile (the TUI /
     # dashboard launch scope), so a same-request read after the write must see it there too; a
     # routed profile's value never reaches the shared process env.
-    targets = [scope] if isinstance(scope, dict) else []
+    targets: list[MutableMapping[str, str]] = [scope] if isinstance(scope, dict) else []
     if not routed and not is_launch_only_env_key(key) and (scope is None or isinstance(scope, dict)):
         from hermes_cli.env_loader import disown_launch_value
         disown_launch_value(key)  # .env owns it now, so /reload drops it once the line goes (#69738)
@@ -2686,10 +2685,10 @@ def get_env_value_prefer_dotenv(key: str) -> Optional[str]:
 
 # ---- Config display ----
 
-def redact_key(key: str) -> str:
+def redact_key(key: str | None) -> str:
     """Redact an API key for display."""
     from agent.redact import mask_secret
-    return mask_secret(key, empty=color("(not set)", Colors.DIM))
+    return mask_secret(key or "", empty=color("(not set)", Colors.DIM))
 
 
 # Key names (case-insensitive, exact match) whose VALUE is a credential and must be masked
@@ -3079,7 +3078,7 @@ def _touch_skin_file(key: str, value: Any) -> None:
             pass
 
 
-def _exit_invalid(msg: str) -> None:
+def _exit_invalid(msg: str) -> NoReturn:
     print(msg, file=sys.stderr)
     sys.exit(1)
 
@@ -3351,7 +3350,7 @@ def unset_config_value(key: str):
 
 # ---- Command handler ----
 
-def _usage_exit(usage: str, examples: list[str], extra: Optional[list[str]] = None) -> None:
+def _usage_exit(usage: str, examples: list[str], extra: Optional[list[str]] = None) -> NoReturn:
     print(usage)
     print()
     print("Examples:")
@@ -3603,7 +3602,8 @@ def platform_manifest_stamp(home: Optional[Path] = None) -> tuple:
     """Change-detection key over every user platform plugin manifest of ``home`` (path plus
     :func:`utils.file_signature`): it changes when one is added, removed, replaced or edited in
     place, so a cache keyed on it never serves a stale declaration."""
-    return tuple((name, str(path), file_signature(st) if path is not None else type(st).__name__)
+    return tuple((name, str(path), file_signature(st) if path is not None and isinstance(st, os.stat_result)
+                  else type(st).__name__)
                  for name, path, _kind, st in _platform_manifest_paths(home, "user"))
 
 

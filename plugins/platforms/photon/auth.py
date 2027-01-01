@@ -19,12 +19,14 @@ import uuid
 from base64 import b64encode
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 try:
     import httpx
 except ImportError:  # pragma: no cover - httpx is a hermes dependency
-    httpx = None  # type: ignore[assignment]
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
+    httpx = None
 
 from gateway.platforms._shared import get_scoped_secret as _get_scoped_secret
 from hermes_constants import get_hermes_home, mkdir_under_hermes_home
@@ -372,8 +374,8 @@ def _device_response_token_candidates(body: dict[str, Any], *, headers: Optional
     """De-duplicated token candidates from a device-token response — Photon has returned
     tokens under several keys across versions plus the ``set-auth-token`` header, so
     collect every shape for validation."""
-    session = body.get("session") if isinstance(body.get("session"), dict) else {}
-    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    session = body["session"] if isinstance(body.get("session"), dict) else {}
+    data = body["data"] if isinstance(body.get("data"), dict) else {}
     raw = (
         ("access_token", body.get("access_token")), ("accessToken", body.get("accessToken")),
         ("session.access_token", session.get("access_token")),

@@ -10,12 +10,17 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass, field, asdict
-from typing import Any, ClassVar, Dict, Optional
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, Optional
+
+if TYPE_CHECKING:
+    from dataclasses import Field
 
 
 class _MonitoringEvent:
     __slots__ = ()
     EVENT: ClassVar[str]
+    # The dataclass shape ``asdict`` requires of every concrete event (declared here, set by @dataclass).
+    __dataclass_fields__: ClassVar[dict[str, Field[Any]]]
 
     def to_dict(self) -> dict[str, Any]:
         return {"event": self.EVENT, **asdict(self)}

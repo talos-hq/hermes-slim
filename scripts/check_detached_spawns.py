@@ -45,6 +45,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypeGuard
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(ROOT))
@@ -75,12 +76,12 @@ def _detaches(name: object, value: ast.AST) -> bool:
     return name == "process_group" and not (isinstance(value, ast.Constant) and value.value is None)
 
 
-def _is_os_detach(node: ast.AST) -> bool:
+def _is_os_detach(node: ast.AST) -> TypeGuard[ast.Attribute]:
     return (isinstance(node, ast.Attribute) and node.attr in _DETACH_OS_ATTRS
             and isinstance(node.value, ast.Name) and node.value.id == "os")
 
 
-def _is_detach_helper_call(node: ast.AST) -> bool:
+def _is_detach_helper_call(node: ast.AST) -> TypeGuard[ast.Call]:
     return isinstance(node, ast.Call) and (getattr(node.func, "id", None) in _DETACH_HELPERS
                                            or getattr(node.func, "attr", None) in _DETACH_HELPERS)
 

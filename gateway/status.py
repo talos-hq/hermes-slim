@@ -20,9 +20,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone, UTC
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Callable, Iterable, NamedTuple, Optional
+from typing import TYPE_CHECKING, Any, Callable, Iterable, NamedTuple, Optional
 from hermes_dir_acl import make_user_dir
-
 from gateway.status_inline_source import command_line_runs_inline_source, inline_bootstrap_argv, inline_source_flag_index
 from gateway.status_launcher import resolve_cli_launcher_names
 from hermes_constants import _get_platform_default_hermes_home, get_hermes_home, get_process_hermes_home
@@ -30,8 +29,9 @@ from hermes_cli._subprocess_compat import pid_exists_stdlib, process_start_time_
 from gateway.status_lock_dir import unusable_lock_dir, unusable_lock_dir_recovered
 from gateway.status_taskkill import taskkill_tree
 from utils import atomic_json_write
-
-if sys.platform == "win32":
+if TYPE_CHECKING:
+    import fcntl, msvcrt
+elif sys.platform == "win32":
     import msvcrt
 else:
     import fcntl
@@ -51,7 +51,6 @@ _GATEWAY_RUNNING_PID_CACHE_TTL_SECONDS = 1.0
 _gateway_running_pid_cache_lock = threading.Lock()
 # key: (pid_path, cleanup_stale, include_runtime_status) -> (cached_at, file signature, pid)
 _gateway_running_pid_cache: dict[tuple[str, bool, bool], tuple[float, tuple, Optional[int]]] = {}
-
 logger = logging.getLogger(__name__)
 
 
@@ -197,7 +196,7 @@ async def flush_runtime_status_async(timeout: float = 2.0) -> bool:
 class StormInfo(NamedTuple):
     """Respawn-storm check result: start count, window, and backoff to sleep."""
 
-    count: int
+    count: int  # pyright: ignore[reportIncompatibleMethodOverride, reportAssignmentType]  # shadows tuple.count
     window_s: float
     backoff_s: float
 
@@ -867,7 +866,7 @@ def _start_times_conflict(recorded_start: Any, current_start: Any) -> bool:
 def _live_pid_from_record(record: Optional[dict[str, Any]]) -> Optional[int]:
     """Record's PID when it is alive and passes the start-time PID-reuse guard, else None."""
     pid = _pid_from_record(record)
-    if pid is None or not _pid_exists(pid):
+    if record is None or pid is None or not _pid_exists(pid):
         return None
     if _start_times_conflict(record.get("start_time"), _get_process_start_time(pid)):
         return None
@@ -1834,10 +1833,11 @@ def _terminate_verified_owner(
         return owner_pid
     if state != "same":
         return None
-    for attempts, delay, kwargs in (
+    steps: list[tuple[int, float, dict[str, Any]]] = [
         (graceful_attempts, 0.5, {"force": False}),
         (force_attempts, 0.25, {"force": True, "expected_start_time": owner_start_time}),
-    ):
+    ]
+    for attempts, delay, kwargs in steps:
         try:
             terminate_pid(owner_pid, **kwargs)
         except ProcessLookupError:
@@ -1953,7 +1953,7 @@ def get_running_pid(
                 _pid_record_belongs_to_current_profile(record) if expected_home is None
                 else not recorded_gateway_home_conflicts(record, expected_home=expected_home)
             )
-            if home_ok and _record_matches_live_gateway_pid(
+            if home_ok and record is not None and _record_matches_live_gateway_pid(
                 record, pid, expected_home=expected_home
             ):
                 return pid

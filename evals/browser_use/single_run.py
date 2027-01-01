@@ -30,6 +30,7 @@ import re
 import sys
 import tempfile
 import time
+from typing import Any
 
 ARM, TASK_KEY, MODEL, REP = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 
@@ -84,8 +85,10 @@ assert _loaded.startswith(_want), f"wrong tree: {run_agent.__file__}"
 
 if ARM == "prns":
     # Strip the helpers digest from the schema: header-only description.
-    import tools.browser_use_cli as bu
+    import tools.browser_use_cli as bu_module
 
+    # Annotated Any: the probe pokes two attributes that the module no longer defines.
+    bu: Any = bu_module
     bu._skill_text_fetched = True
     bu._skill_text_cache = None
     bu.BROWSER_EXEC_SCHEMA["description"] = bu._description_header()
@@ -97,7 +100,7 @@ from run_agent import AIAgent
 # resolved through the product's own auth state, never printed.
 _or_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
 if _or_key:
-    _agent_auth = dict(
+    _agent_auth: dict[str, Any] = dict(
         base_url="https://openrouter.ai/api/v1",
         api_key=_or_key,
         provider="openrouter",

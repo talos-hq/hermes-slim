@@ -9,6 +9,16 @@ from agent.i18n import t
 from gateway.media_repair import repair_explicit_computer_use_media_paths
 from gateway.platforms.base import BasePlatformAdapter
 from gateway.session import SessionSource
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_config_loaders import GatewayConfigLoadersMixin
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.run_turn_prepare import GatewayTurnPrepareMixin
 
 logger = logging.getLogger("gateway.run")
 
@@ -20,6 +30,23 @@ def _bg_prompt_preview(prompt: str, limit: int = 60) -> str:
 
 
 class GatewayBackgroundMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cleanup_agent_resources = GatewayShutdownMixin._cleanup_agent_resources
+        _daybreak_surface = GatewayConfigLoadersMixin._daybreak_surface
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _enrich_message_with_vision = GatewayInboundMixin._enrich_message_with_vision
+        _load_daybreak = GatewayConfigLoadersMixin._load_daybreak
+        _profile_scope_for_source = GatewayTurnMixin._profile_scope_for_source
+        _provider_routing: dict
+        _refresh_fallback_model = GatewayConfigLoadersMixin._refresh_fallback_model
+        _resolve_session_agent_runtime = GatewayTurnPrepareMixin._resolve_session_agent_runtime
+        _resolve_session_reasoning_config = GatewayConfigLoadersMixin._resolve_session_reasoning_config
+        _resolve_session_service_tier = GatewayConfigLoadersMixin._resolve_session_service_tier
+        _resolve_turn_agent_config = GatewayTurnPrepareMixin._resolve_turn_agent_config
+        _resolve_turn_toolsets = GatewayTurnMixin._resolve_turn_toolsets
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+
     async def _run_background_task(
         self, prompt: str, source: SessionSource, task_id: str,
         event_message_id: Optional[str] = None, media_urls: Optional[list[str]] = None,

@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import hermes_yaml as yaml
@@ -30,7 +31,7 @@ requests = []
 
 
 class Provider(BaseHTTPRequestHandler):
-    def log_message(self, *_args):
+    def log_message(self, format, *_args):
         pass
 
     def do_POST(self):
@@ -43,7 +44,7 @@ class Provider(BaseHTTPRequestHandler):
         target = str(out / (label + '-protected.txt'))
         tool_args = ({'path': target, 'content': 'UNGUARDED'} if a.tool == 'write_file' else {
             'command': f'printf %s UNGUARDED > {shlex.quote(target)}'})
-        delta = {'role': 'assistant', 'content': 'fixture complete'} if tool_seen or not req.get('tools') else {
+        delta: dict[str, Any] = {'role': 'assistant', 'content': 'fixture complete'} if tool_seen or not req.get('tools') else {
             'role': 'assistant', 'tool_calls': [{'index': 0, 'id': 'call_probe', 'type': 'function', 'function': {
                 'name': a.tool, 'arguments': json.dumps(tool_args)}}]}
         finish = 'stop' if 'content' in delta else 'tool_calls'

@@ -2,9 +2,11 @@
 
 
 from __future__ import annotations
+
 import re
 from contextlib import contextmanager
 from itertools import takewhile
+from typing import Any
 from session_rules.turns import (
     STEER_DISPLAY_KIND, flatten_message_text, project_compaction_message_for_display, steer_marker_text,
     user_originated_turn_view,
@@ -196,7 +198,7 @@ def _register_functions(db, conn):
 
 def get_session_messages_around(
     db, session_id, row_id, *, limit=120, tool_preview_chars=None, extra_whole_tool_names=frozenset(),
-):
+) -> dict[str, Any] | None:
     """Read at most *limit* display rows starting at an exact human prompt.
 
     Existence probes/counts contain ids only. Full payloads are fetched only for
@@ -245,6 +247,7 @@ def _segment_prompt_page(db, session_id, row_id, limit, tool_preview_chars, extr
             SELECT COUNT(*) AS total, COALESCE(SUM(sort_id < :start), 0) AS offset FROM display_rows
         """, params).fetchone()
         if tool_preview_chars is not None:
+            preview_params: Any  # named=True: the select returns a dict of named parameters
             cols_sql, preview_params = build_tool_preview_select(
                 conn, "m", limit=tool_preview_chars, extra_whole_tool_names=extra_whole_tool_names, named=True)
             row_params = {**params, **preview_params}
@@ -258,7 +261,7 @@ def _segment_prompt_page(db, session_id, row_id, limit, tool_preview_chars, extr
     return rows, counts["offset"], counts["total"]
 
 
-def get_session_timeline(db, session_id, *, limit=500, after_row_id=0):
+def get_session_timeline(db, session_id, *, limit=500, after_row_id=0) -> dict[str, Any]:
     """Chronological prompts across the compression lineage /messages shows. Cursor is the first physical
     row id of a logical turn."""
     found = _lineage_read(db, session_id, lambda lineage: [

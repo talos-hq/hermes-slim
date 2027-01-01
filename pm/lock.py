@@ -23,6 +23,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 
@@ -118,7 +119,7 @@ class Lockfile:
     def names(self) -> list[str]:
         return sorted(self._packages)
 
-    def set_pin(self, name: str, version: str, artifacts: dict[str, dict]) -> None:
+    def set_pin(self, name: str, version: str, artifacts: Mapping[str, object]) -> None:
         self._packages[name] = {"version": version, "artifacts": deepcopy(artifacts)}
         self._touched.add(name)
 
@@ -350,7 +351,8 @@ class Facts:
 def _tool_rows(fact) -> tuple[dict, ...]:
     if not isinstance(fact, dict) or "entry" not in fact:
         return ()
-    previous = fact.get("previous") if isinstance(fact.get("previous"), list) else []
+    previous = fact.get("previous")
+    previous = previous if isinstance(previous, list) else []
     return (fact, *(row for row in previous if isinstance(row, dict) and "entry" in row))
 
 

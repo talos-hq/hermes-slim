@@ -37,7 +37,7 @@ from prompt_toolkit.layout.processors import (
     Transformation)
 from prompt_toolkit.styles import Style as PTStyle
 from prompt_toolkit.widgets import TextArea
-from typing import Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from hermes_cli import cli_enter_burst as _enter_burst
 from hermes_cli.cli_enter_burst import RAPID_INPUT_ENTER_WINDOW_S as _RAPID_INPUT_ENTER_WINDOW_S
@@ -47,6 +47,9 @@ from hermes_cli.cli_panel import _Panel
 from hermes_cli.cli_tui.inline_commands import enter_inline_command
 from hermes_cli.cli_tui_wrap import _prefix_wrapped_rows, _wrap_rows
 from hermes_cli.gateway_connection import stop_newest_wait
+
+if TYPE_CHECKING:
+    from hermes_cli._mixin_hosts import CLITuiMixinHost  # noqa: TC004 -- the base is `object` at runtime
 
 # Rows below an overlay panel taken by spinner/tool-progress, status bar, input, separators and
 # prompt symbol (measured ~6 during live PTY approval prompts) — shared by every panel budget.
@@ -92,7 +95,7 @@ def _term_rows() -> int:
 
 
 
-class CLITuiMixin:
+class CLITuiMixin(CLITuiMixinHost if TYPE_CHECKING else object):
     """prompt_toolkit TUI construction, key-binding handlers, and overlay display fragments."""
 
     def _tui_input_rule_height(self, position: str, width: Optional[int] = None) -> int:
@@ -111,7 +114,7 @@ class CLITuiMixin:
         state = self._slash_confirm_state
         if not state:
             return []
-        wrap = _wrap_panel_text_keep_ws
+        wrap: Callable[..., list[str]] = _wrap_panel_text_keep_ws
         title = state.get("title") or t("cli.tui.confirm_title")
         detail = state.get("detail") or ""
         choices = state.get("choices") or []
@@ -198,8 +201,7 @@ class CLITuiMixin:
         max_cmd_rows = max(1, available - chrome_rows - len(choice_wrapped))
         if len(cmd_wrapped) > max_cmd_rows:
             keep = max(1, max_cmd_rows - 1) if max_cmd_rows > 1 else 1
-            cmd_wrapped = cmd_wrapped[:keep] + wrap(
-                t("cli.tui.approval_command_truncated"), inner_text_width)
+            cmd_wrapped = cmd_wrapped[:keep] + wrap(t("cli.tui.approval_command_truncated"), inner_text_width)
 
         # Remaining rows go to the description (minus the blank separator in full mode), capped
         # at 10 so the panel stays compact even on huge terminals.
@@ -743,8 +745,8 @@ class CLITuiMixin:
             return [('class:hint', hint), ('class:clarify-countdown', countdown)]
         for state_attr, deadline_attr, hint_key in self._TUI_MODAL_HINTS:
             if getattr(self, state_attr):
-                if state_attr == "_sudo_state" and ((self._sudo_state.get("vault_save") or {}).get("step") == "identifier"
-                                                    or self._sudo_state.get("vault_code")):
+                if state_attr == "_sudo_state" and (((self._sudo_state or {}).get("vault_save") or {}).get("step") == "identifier"
+                                                    or (self._sudo_state or {}).get("vault_code")):
                     hint_key = "cli.tui.hint_vault_username"
                 hint = "  " + t(hint_key)
                 remaining = max(0, int(getattr(self, deadline_attr) - time.monotonic()))
@@ -1825,7 +1827,7 @@ class CLITuiMixin:
         self._clarify_line = ClarifyLine()  # a turn and a mid-turn plugin command take turns on the panel
         # Destructive slash-command confirmations (/new, /clear, /undo) are answered through the
         # composer, not raw input(), so the labels stay visible and Enter can't EOF the app.
-        self._slash_confirm_state = None
+        self._slash_confirm_state: dict | None = None
         self._slash_confirm_deadline = 0
         self._command_running = False
         self._command_blocks_input = False
@@ -1917,10 +1919,8 @@ class CLITuiMixin:
         # F7 is retained for terminals that forward the function-key sequence;
         # Ctrl+R is the portable fallback because macOS often reserves F7 for
         # a hardware control unless Fn/globe is held.
-        kb.add('c-r', filter=Condition(lambda: not modal_prompt_active(self)))(
-            lambda event: toggle_dock(self))
-        kb.add('f7', filter=Condition(lambda: not modal_prompt_active(self)))(
-            lambda event: toggle_dock(self))
+        kb.add('c-r', filter=Condition(lambda: not modal_prompt_active(self)))(lambda event: toggle_dock(self))
+        kb.add('f7', filter=Condition(lambda: not modal_prompt_active(self)))(lambda event: toggle_dock(self))
         return kb
 
     def _tui_bind_editor_and_stash(self, kb) -> None:
@@ -2036,12 +2036,12 @@ class CLITuiMixin:
         # fall back to the default here since prompt_toolkit has no super modifier — log a warning so users
         # notice the TUI/CLI split instead of a silent mismatch (round-11).
         _raw_key: object = "ctrl+b"
+        from hermes_cli.voice import (
+            normalize_voice_record_key_for_prompt_toolkit,
+            pt_key_to_sequence,
+            voice_record_key_from_config)
         try:
             from hermes_cli.config import load_config
-            from hermes_cli.voice import (
-                normalize_voice_record_key_for_prompt_toolkit,
-                pt_key_to_sequence,
-                voice_record_key_from_config)
             _raw_key = voice_record_key_from_config(load_config())
             _voice_key = normalize_voice_record_key_for_prompt_toolkit(_raw_key)
             if (

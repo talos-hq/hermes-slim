@@ -41,7 +41,8 @@ def _load_firecrawl_cls() -> type:
             raise ImportError(str(exc))
         from firecrawl import Firecrawl as _cls  # deliberately lazy
         _FIRECRAWL_CLS_CACHE = _cls
-    return _FIRECRAWL_CLS_CACHE
+    cls_cache: Any = _FIRECRAWL_CLS_CACHE  # firecrawl is not installed in the checker env; its class is not typed here
+    return cls_cache
 
 
 class _FirecrawlProxy:
@@ -206,7 +207,7 @@ def _get_firecrawl_client(capability: Optional[str] = None) -> Any:
         resolved, log, message = direct_config, "direct Firecrawl selected but FIRECRAWL_API_KEY/FIRECRAWL_API_URL is not set.", lambda: selection_error(
             "web", selected or "firecrawl", "neither FIRECRAWL_API_KEY nor FIRECRAWL_API_URL is set")
     elif direct_config is not None:
-        resolved = direct_config
+        resolved, log, message = direct_config, "", _unconfigured_message  # log/message unused: resolved is not None
     else:  # never-configured web section: legacy managed fallback
         resolved, log, message = _managed(), "missing direct config and tool-gateway auth.", _unconfigured_message
     if resolved is None:

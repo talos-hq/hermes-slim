@@ -27,6 +27,12 @@ def _block_type(b: Any) -> Any:
     return b.get("type") if isinstance(b, dict) else None
 
 
+def _content_list(msg: Any) -> list[Any]:
+    """``msg["content"]`` when it is a list, else an empty list."""
+    content = msg.get("content")
+    return content if isinstance(content, list) else []
+
+
 def _has_block_type(blocks: list[Any], types) -> bool:
     return any(_block_type(b) in types for b in blocks)
 
@@ -328,7 +334,7 @@ def _sanitize_replay_block(b: dict[str, Any]) -> Optional[dict[str, Any]]:
     Returns a clean block or None."""
     if not isinstance(b, dict):
         return None
-    sanitizer = _REPLAY_SANITIZERS.get(b.get("type"))
+    sanitizer = _REPLAY_SANITIZERS.get(b.get("type") or "")
     return sanitizer(b) if sanitizer else None
 
 
@@ -650,7 +656,7 @@ def _evict_old_screenshots(result: list[dict[str, Any]]) -> None:
     reserved = [
         (block, _image_source_data(block))
         for msg in result
-        for block in (msg.get("content") if isinstance(msg.get("content"), list) else [])
+        for block in _content_list(msg)
         if _block_type(block) == "image"
     ]
     # Parallel tool calls land as sibling tool_result blocks inside ONE user message
@@ -659,7 +665,7 @@ def _evict_old_screenshots(result: list[dict[str, Any]]) -> None:
     carriers = [
         (block, [(b, _image_source_data(b)) for b in block["content"] if _block_type(b) == "image"])
         for msg in reversed(result)
-        for block in reversed(msg.get("content") if isinstance(msg.get("content"), list) else [])
+        for block in reversed(_content_list(msg))
         if _block_type(block) == "tool_result"
         and isinstance(block.get("content"), list)
         and _has_block_type(block["content"], {"image"})

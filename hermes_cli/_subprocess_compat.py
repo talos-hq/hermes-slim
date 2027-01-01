@@ -16,7 +16,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Mapping, NoReturn, Sequence
+from typing import Any, Mapping, NoReturn, Sequence
 
 __all__ = [
     "FILTER_DISCOVERY_FAILED",
@@ -262,7 +262,8 @@ def suppress_platform_ver_console() -> None:
                                   supported_platforms=("win32", "win16", "dos")):
                 return system, release, version
 
-            platform._syscmd_ver = _quiet_syscmd_ver
+            platform_mod: Any = platform  # _syscmd_ver is private and absent from the stubs
+            platform_mod._syscmd_ver = _quiet_syscmd_ver
     except Exception:
         pass  # Purely cosmetic hardening — never let it break startup.
 
@@ -975,10 +976,12 @@ def bounded_probe_run(
             raise
         return None
     owned = owned and not IS_WINDOWS
+    release_once_empty: Any = None
     if owned:
         from hermes_cli.process_identity import own_process_groups, release_process_group_once_empty
 
         own_process_groups([proc.pid])
+        release_once_empty = release_process_group_once_empty
     try:
         stdout, stderr = proc.communicate(input=input, timeout=timeout)
     except Exception:
@@ -987,13 +990,13 @@ def bounded_probe_run(
         _close_job(job)
         kill_and_drain(proc, 1)
         if owned:
-            release_process_group_once_empty(proc.pid, proc=proc)
+            release_once_empty(proc.pid, proc=proc)
         return None
     # The probe exited on its own; anything it left behind (`&` jobs) goes with the job.
     _close_job(job)
     if owned:
         # A member it left running keeps the group covered, so it still dies with us.
-        release_process_group_once_empty(proc.pid, proc=proc, timeout=0)
+        release_once_empty(proc.pid, proc=proc, timeout=0)
     return subprocess.CompletedProcess(list(argv), proc.returncode, stdout, stderr)
 
 

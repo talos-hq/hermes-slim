@@ -364,7 +364,7 @@ def batch_calls(calls: list[ToolCall], state_tokens: int, opt: JevOptions) -> li
 
 
 def decide_call(call: ToolCall, keep_call: float, keep_result: float, opt: JevOptions) -> Decision:
-    base = dict(id=call.id, tool=call.tool, keep_call=keep_call, keep_result=keep_result)
+    base: dict[str, Any] = dict(id=call.id, tool=call.tool, keep_call=keep_call, keep_result=keep_result)
     if call.pinned:
         return Decision(**base, action="keep", reason="pinned")
     if keep_result >= opt.keep_threshold:
@@ -424,6 +424,7 @@ def apply_decisions(messages, decisions: list[Decision], calls: list[ToolCall], 
 def openrouter_asker(api_key: Optional[str] = None, model: str = OPENROUTER_JEV_MODEL,
                      url: str = OPENROUTER_DECISIONS_URL, timeout: float = 120.0) -> Callable:
     """`ask(state, questions) -> response dict` over OpenRouter's Decisions API."""
+    import urllib.error
     import urllib.request
 
     key = api_key or os.environ.get("OPENROUTER_API_KEY") or ""
@@ -530,7 +531,8 @@ class JevCompactor:
             self.decisions = self._budget_decisions(messages, calls, candidates, answers)
         else:
             self.decisions = [
-                decide_call(c, *(answers.get(c.id, {}).get(k, 1.0) for k in ("keep_call", "keep_result")), opt)
+                decide_call(c, answers.get(c.id, {}).get("keep_call", 1.0),
+                            answers.get(c.id, {}).get("keep_result", 1.0), opt)
                 for c in calls
             ]
         kept = apply_decisions(messages, self.decisions, calls, opt.truncate_head_chars)

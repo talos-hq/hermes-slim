@@ -15,6 +15,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from gateway.platforms.base import SendResult
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.slack.adapter import SlackAdapter
 
 logger = logging.getLogger("plugins.platforms.slack.adapter")
 
@@ -67,6 +71,17 @@ def _mrkdwn_escape(text: str) -> str:
 
 class SlackVaultCodeMixin:
     """``send_vault_code_prompt``: the capability the gateway detects to offer the code prompt here."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _begin_interaction = SlackAdapter._begin_interaction
+        _button = SlackAdapter._button
+        _event_team_id = SlackAdapter._event_team_id
+        _finalize_interactive_message = SlackAdapter._finalize_interactive_message
+        _get_client = SlackAdapter._get_client
+        _lazy_attr = SlackAdapter._lazy_attr
+        _metadata_team_id = SlackAdapter._metadata_team_id
+        _send_interactive_prompt = SlackAdapter._send_interactive_prompt
+        _trim_oldest_dict_entries = SlackAdapter._trim_oldest_dict_entries
 
     _app: Any
 
@@ -141,6 +156,7 @@ class SlackVaultCodeMixin:
             await client.chat_postEphemeral(channel=channel_id, user=user_id, text=t(refusal),
                                             thread_ts=(message or {}).get("thread_ts"))
             return
+        assert card is not None  # refusal is None only when the card exists (see refusal above)
         view = {
             "type": "modal", "callback_id": VIEW_CALLBACK, "private_metadata": token,
             "title": {"type": "plain_text", "text": t("platform.shared.vault_code.input_label")[:_MODAL_TITLE_LIMIT]},

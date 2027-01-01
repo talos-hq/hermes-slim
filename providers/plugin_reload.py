@@ -200,12 +200,13 @@ def import_into_layer(plugin_dir: Path, source: str, base_name: str) -> None:
     fingerprint = tree_fingerprint(plugin_dir)
     module_name = f"{base_name}_{fingerprint}"
     with _in_flight_lock:  # guards the table only; never held across an import or a wait
+        assert layer is not None  # the caller only gets here inside a scan (_import_user_plugin_dir checks it)
         live = layer.trees.get(base_name)
         if live is not None and live[0] == fingerprint:
             return  # read under the table lock: an importer publishes before it leaves the table
         in_flight = _in_flight.get(module_name)
+        done = threading.Event()  # unused unless this thread becomes the importer below
         if in_flight is None:
-            done = threading.Event()
             _in_flight[module_name] = (done, threading.get_ident())
     if in_flight is not None:
         done, importer = in_flight

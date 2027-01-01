@@ -283,6 +283,17 @@ class Metrics:
     _COUNTERS = ("inbound_total", "outbound_total", "streams_started", "push_sent", "push_failed",
                  "tasks_completed", "tasks_failed", "anti_loop_triggers", "rate_limit_triggers")
 
+    # Counters are set by setattr in __init__ below; annotations only, so type checkers see them.
+    inbound_total: int
+    outbound_total: int
+    streams_started: int
+    push_sent: int
+    push_failed: int
+    tasks_completed: int
+    tasks_failed: int
+    anti_loop_triggers: int
+    rate_limit_triggers: int
+
     def __init__(self) -> None:
         for name in self._COUNTERS:
             setattr(self, name, 0)
@@ -377,7 +388,8 @@ class TaskStore:
             rec = self._tasks.get(task_id)
             if rec:
                 url, rec["push_url"] = rec["push_url"], ""
-            return url if rec else ""
+                return url
+            return ""
 
     def get(self, task_id: str, agent_slug: str = "", tenant: str = "") -> Optional[dict]:
         with self._lock:

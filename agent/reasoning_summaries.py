@@ -32,7 +32,7 @@ def separate_glued_reasoning_blocks(previous: str, delta: Any) -> str:
 
 
 # reasoning_details entry types whose consecutive fragments are ONE logical block.
-_MERGEABLE_DETAIL_TEXT_KEYS = {"reasoning.text": "text", "reasoning.summary": "summary"}
+_MERGEABLE_DETAIL_TEXT_KEYS: dict[str | None, str] = {"reasoning.text": "text", "reasoning.summary": "summary"}
 _BACKFILL_DETAIL_KEYS = ("signature", "id", "format", "index")
 # Bedrock Converse persists unsigned reasoning (non-Claude models) as Anthropic-shape ``thinking``.
 _REDACTABLE_DETAIL_TEXT_KEYS = {**_MERGEABLE_DETAIL_TEXT_KEYS, "thinking": "thinking"}

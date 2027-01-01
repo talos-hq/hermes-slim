@@ -30,7 +30,7 @@ except ImportError:
     except ImportError:
         msvcrt = None
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Union
 
 # Must precede repo-level imports: standalone invocations (e.g. module reload after
 # `hermes update`) otherwise fail with ModuleNotFoundError for hermes_time et al.
@@ -372,7 +372,8 @@ def _upsert_incident_for_failure(
             output_file=output_file, failure_type=failure_type)
         incident = get_incident(incident_id)
         state = incident.get("state") if incident else None
-        withheld = state == "closed" or (state == "alerted" and _repeat_alert_withheld(incident))
+        withheld = state == "closed" or (
+            state == "alerted" and incident is not None and _repeat_alert_withheld(incident))
         return withheld, incident_id
     except Exception as exc:
         logger.debug(
@@ -456,7 +457,7 @@ def _merge_mcp_into_per_job_toolsets(per_job: list[str], cfg: dict) -> list[str]
     # A server that is CONFIGURED but disabled still counts as named: it is the user's selection, it
     # stays off, and it must not fall through to every enabled server either - the same rule the
     # interactive resolver follows (hermes_cli.tools_config._merge_mcp_servers).
-    configured = cfg.get("mcp_servers") if isinstance(cfg.get("mcp_servers"), dict) else {}
+    configured = raw if isinstance(raw := cfg.get("mcp_servers"), dict) else {}
     known = enabled_mcp | {str(name) for name in configured}
     if set(result) & (known | {f"mcp-{name}" for name in known}):
         return result
@@ -1457,7 +1458,7 @@ def _run_no_agent_job(
     prepare_no_agent_delivery(job, job_id)  # .env + delivery code loaded before the script runs
     script_path = job.get("script")
     # Legacy/hand-edited no_agent job without a script: pause it, or it re-fires every tick.
-    if not str(script_path or "").strip():
+    if not script_path or not str(script_path).strip():
         from cron.jobs_invariants import NO_AGENT_WITHOUT_SCRIPT_ERROR
 
         return _block_and_pause_job(job_id, job_name, NO_AGENT_WITHOUT_SCRIPT_ERROR)
@@ -1965,7 +1966,7 @@ def _run_agent_with_watchdog(
         _watch_stop.set()
         _cron_pool.shutdown(wait=False, cancel_futures=True)
 
-    if _inactivity_timeout:
+    if _inactivity_timeout and _cron_inactivity_limit is not None:
         raise_inactivity_timeout(agent, job_name, _cron_inactivity_limit,
                                  tripped_idle=_trip_sample.get("idle_s"))
 
@@ -2038,7 +2039,7 @@ def _finalize_cron_session(session_db, agent, job_id: str, job_name: str, cron_s
         if _compression_tip:
             _final_cron_session_id = _compression_tip
     except (Exception, KeyboardInterrupt) as e:
-        with contextlib.suppress((Exception, KeyboardInterrupt)):
+        with contextlib.suppress(Exception, KeyboardInterrupt):
             _agent_session_id = getattr(agent, "session_id", None)
             # CLI (single-process) path: the approval contextvar is only bound during gateway/TUI turns and
             # HERMES_SESSION_KEY is not in the CLI environment, so the key resolves empty here. Since #64240
@@ -2451,7 +2452,7 @@ def run_job(
     _session_db = None
     _audit: Optional[_FireAudit] = None
     result, _worker_state = {}, {}  # result outlives the try: a turn failed after it returned keeps its usage
-    scope = None
+    scope, prompt_text = None, ""
     try:
         early, prompt = _prepare_job_prompt(job, job_id, job_name, extra_prompt, cancel_event)
         if early is not None:
@@ -2482,7 +2483,7 @@ def run_job(
         _audit = _FireAudit(job, job_id, model)
 
         result = _run_agent_with_watchdog(
-            agent, prompt, job, job_id, job_name, scope.task_id, cancel_event,
+            agent, prompt_text, job, job_id, job_name, scope.task_id, cancel_event,
             worker_state=_worker_state)
         final_response = _final_response_from_result(result, job_id, job_name, AIAgent)
         if (setup.fallback_notice and final_response.strip() and not _is_cron_silence_response(final_response)
@@ -2494,7 +2495,7 @@ def run_job(
         logged_response = final_response if final_response else "(No response generated)"
         # Text-file reads normalize newlines; count the same characters the
         # context_from reader sees so quoted markers can never become boundaries.
-        framed_prompt = _normalize_newlines(prompt)
+        framed_prompt = _normalize_newlines(prompt_text)
         logged_response = _normalize_newlines(logged_response)
         output = (
             _run_doc_header(job, job_name, job_id, framed_prompt,
@@ -2532,7 +2533,7 @@ def run_job(
             _audit.write(result, error_msg)
         from cron.scheduler_diagnostics import format_run_error
         output = (
-            _run_doc_header(job, f"{job_name} (FAILED)", job_id, prompt)
+            _run_doc_header(job, f"{job_name} (FAILED)", job_id, prompt_text)
             + format_run_error(e)
         )
         return False, output, "", error_msg
@@ -2705,15 +2706,10 @@ def run_one_job(
                         delivery_error, delivery_outcome = _deliver_crash_failure(
                             job, error, adapters=adapters, loop=loop)
                 from cron.unreachable_retry import is_retry_run
-                mark_job_run(
-                    job["id"],
-                    False,
-                    error,
-                    delivery_error=delivery_error,
-                    **({"expected_fire_owner": owner} if owner else {}),
-                    # A ladder re-run's occurrence already counted toward repeat.
-                    **({"ladder_rung": True} if is_retry_run(job) else {}),
-                )
+                _owner_kw: dict[str, Any] = {"expected_fire_owner": owner} if owner else {}
+                # A ladder re-run's occurrence already counted toward repeat.
+                _rung_kw: dict[str, Any] = {"ladder_rung": True} if is_retry_run(job) else {}
+                mark_job_run(job["id"], False, error, delivery_error=delivery_error, **_owner_kw, **_rung_kw)
             finally:
                 finish_execution(
                     execution_id, success=False, error=error,
@@ -2774,10 +2770,8 @@ def _record_fire_ownership_lost(
     from cron.unreachable_retry import is_retry_run
     job_id = job["id"]
     if fire_owner is not None and heartbeat_fire_claim(job_id, expected_owner=fire_owner):
-        mark_job_run(
-            job_id, False, _OWNERSHIP_LOST_INTERRUPTED, expected_fire_owner=fire_owner,
-            **({"ladder_rung": True} if is_retry_run(job) else {}),
-        )
+        _rung_kw: dict[str, Any] = {"ladder_rung": True} if is_retry_run(job) else {}
+        mark_job_run(job_id, False, _OWNERSHIP_LOST_INTERRUPTED, expected_fire_owner=fire_owner, **_rung_kw)
         finish_execution(execution_id, success=False, error=_OWNERSHIP_LOST_INTERRUPTED)
     else:
         record_discarded_result(job, execution_id)
@@ -3051,7 +3045,11 @@ def _deliver_crash_failure(
 
 
 
-def _install_fire_secret_scope() -> tuple[contextvars.Token, Optional[contextvars.Token]]:
+if TYPE_CHECKING:
+    from hermes_scope import StateToken
+
+
+def _install_fire_secret_scope() -> tuple["StateToken", Optional[contextvars.Token]]:
     """Install the firing profile's secret scope for the span ``_run_one_job_body`` runs, delivery
     included, and return the tokens ``_reset_fire_secret_scope`` needs.
 
@@ -3078,7 +3076,7 @@ def _install_fire_secret_scope() -> tuple[contextvars.Token, Optional[contextvar
     return scope_token, context_token
 
 
-def _reset_fire_secret_scope(tokens: tuple[contextvars.Token, Optional[contextvars.Token]]) -> None:
+def _reset_fire_secret_scope(tokens: tuple["StateToken", Optional[contextvars.Token]]) -> None:
     """Undo ``_install_fire_secret_scope`` — the context first, so multiplex semantics never
     outlive the scope they depend on."""
     from agent.secret_scope import reset_multiplex_context, reset_secret_scope
@@ -3906,7 +3904,7 @@ def _worktree_maintenance_repos() -> list[str]:
                 continue
             try:
                 probe = subprocess.run(
-                    [git, "-C", workdir, "rev-parse", "--show-toplevel"],
+                    [git or "", "-C", workdir, "rev-parse", "--show-toplevel"],
                     capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5, check=False)
                 if probe.returncode == 0 and probe.stdout.strip():
                     repos.add(probe.stdout.strip())
@@ -3961,7 +3959,7 @@ def _acquire_tick_lock(lock_file):
         lock_fd = open(lock_file, "w", encoding="utf-8")
         if fcntl:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        elif msvcrt:
+        elif sys.platform == "win32" and msvcrt:
             msvcrt.locking(lock_fd.fileno(), msvcrt.LK_NBLCK, 1)
         return lock_fd
     except OSError as exc:
@@ -3984,10 +3982,10 @@ def _acquire_tick_lock(lock_file):
 
 def _release_tick_lock(lock_fd) -> None:
     if fcntl:
-        with contextlib.suppress((OSError, IOError)):
+        with contextlib.suppress(OSError, IOError):
             fcntl.flock(lock_fd, fcntl.LOCK_UN)
-    elif msvcrt:
-        with contextlib.suppress((OSError, IOError)):
+    elif sys.platform == "win32" and msvcrt:
+        with contextlib.suppress(OSError, IOError):
             msvcrt.locking(lock_fd.fileno(), msvcrt.LK_UNLCK, 1)
     lock_fd.close()
 

@@ -111,7 +111,7 @@ def main(argv=None) -> int:
                     loose_pairs += 1; loose_uncached += u
     price = run.price_per_token
     real = sum(inp); capped = sawtooth_real(by_sid, a.cap, a.floor)
-    report = {
+    report: dict[str, Any] = {
         "coverage": {"calls_found": len(calls), "run_api_calls": total_calls, "fraction": round(len(calls) / total_calls, 4) if total_calls else None,
                      "first_ts": min(c["ts"] for c in calls), "last_ts": max(c["ts"] for c in calls),
                      "note": "rotated logs; extrapolations from this window are upper bounds"},

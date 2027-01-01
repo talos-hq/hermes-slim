@@ -14,6 +14,7 @@ Hermes transcript notice committed in the same transaction. No second recovery s
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from persistence.authority.vocabulary import CRON_PRINCIPAL_ID
 
@@ -34,9 +35,16 @@ def is_unattended(row) -> bool:
             or 'automation' in native or 'webhook_delivery' in native)
 
 
-def _unattended_unknown(records):
+def _unattended_unknown(records) -> list[dict[str, Any]]:
     from gateway.session_authority import admission_row
-    return [row for row in map(admission_row, records) if row['status'] == 'unknown' and is_unattended(row)]
+    rows = []
+    for record in records:
+        row = admission_row(record)
+        # Admission records are never None; a None one already raised on row['status'] here.
+        assert row is not None
+        if row['status'] == 'unknown' and is_unattended(row):
+            rows.append(row)
+    return rows
 
 
 def settle_recovered_unattended(store, epoch) -> int:

@@ -834,7 +834,7 @@ def get_mcp_status(configured: Optional[dict[str, dict]] = None, *, include_runt
                   else "configured")
         entry = {"name": name, "transport": cfg.get("transport", "http") if "url" in cfg else "stdio",
                  "tools": 0, "connected": False, "disabled": status == "disabled", "status": status}
-        if live:
+        if live and server is not None:
             entry["connected"] = True
             entry["tools"] = (len(server._registered_tool_names) if hasattr(server, "_registered_tool_names")
                               else len(server._tools))

@@ -270,7 +270,10 @@ def _execute_job_now(job: dict[str, Any], extra_prompt: Optional[str] = None) ->
     CAS, so a concurrent tick cannot double-fire and next_run_at advances), then fire through
     the shared ``run_one_job`` body. Returns {"claimed", "success", "error"}."""
     claimed_job, err = _claim_for_manual_run(job["id"], "immediate run")
-    return err if err is not None else _run_claimed_job(claimed_job, extra_prompt=extra_prompt)
+    if err is not None:
+        return err
+    assert claimed_job is not None  # _claim_for_manual_run returns a job whenever it returns no error
+    return _run_claimed_job(claimed_job, extra_prompt=extra_prompt)
 
 
 @contextlib.contextmanager
@@ -363,7 +366,7 @@ def _run_claimed_job(job: dict[str, Any], extra_prompt: Optional[str] = None) ->
         # share the process with the live platform adapters. Calling those clients from run_one_job's
         # standalone asyncio.run() loop raises errors like "Timeout context manager should be used inside a
         # task" and can break encrypted Matrix delivery (#61495 — salvaged from #63586 by @Fly-onlyone).
-        runner = runner_ref() if callable(runner_ref) else None
+        runner: Any = runner_ref() if callable(runner_ref) else None
         adapters = getattr(runner, "adapters", None) if runner is not None else None
         # ``runner.adapters`` is the LAUNCH profile's map; under multiplex the run executes with
         # HERMES_HOME bound to the owning profile, so resolve that profile's adapters the way the
@@ -418,6 +421,7 @@ def _run_claimed_job(job: dict[str, Any], extra_prompt: Optional[str] = None) ->
     finally:
         # Setup failures and BaseException must release only our registration.
         if _registered:
+            from cron.scheduler import release_running_job  # health: allow PLC0415 -- same lazy import as above, loaded before _registered is set
             release_running_job(job_id, owner=registration_owner)
         running_future.set_result(None)
 
@@ -611,6 +615,7 @@ def _try_dispatch_background_run(
         if err["claimed"]:
             err["dispatched"] = False
         return err
+    assert claimed_job is not None  # _claim_for_manual_run returns a job whenever it returns no error
 
     origin_ui_session_id = ""
     try:
@@ -1134,7 +1139,8 @@ def cronjob(
         handler = _JOB_ACTIONS.get(normalized)
         if handler is None:
             return tool_error(f"Unknown cron action '{action}'", success=False)
-        return handler(job, a)
+        found: Any = job  # None only comes with the error returned above; the tuple carries that, not the type
+        return handler(found, a)
     except Exception as e:
         return tool_error(str(e), success=False)
 

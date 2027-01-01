@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 HERMES_TOOLS_MCP_SERVER_NAME = "hermes-tools"
 
 # JSON Schema type -> Python type mapping for signature generation
-_JSON_TO_PY = {"string": str, "integer": int, "number": float, "boolean": bool, "array": list, "object": dict}
+_JSON_TO_PY: dict[str | None, type] = {"string": str, "integer": int, "number": float, "boolean": bool, "array": list, "object": dict}
 
 
 def _signature_from_schema(schema: dict | None) -> tuple[inspect.Signature, dict[str, type]]:

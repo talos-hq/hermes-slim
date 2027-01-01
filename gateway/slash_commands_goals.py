@@ -7,6 +7,14 @@ import logging
 
 from agent.i18n import t
 from gateway.platforms.event import MessageEvent, MessageType
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_busy import GatewayBusySessionMixin
+    from gateway.run_goals import GatewayGoalsMixin
+    from gateway.slash_commands import GatewaySlashCommandsMixin
+    from gateway.slash_commands_session import GatewaySessionCommandsMixin
 
 # Log-record parity with gateway/run.py and the origin module.
 logger = logging.getLogger("gateway.run")
@@ -29,6 +37,22 @@ def _mgr_call(prefix: str, fn, *args, errors=(RuntimeError, ValueError)):
 
 class GatewayGoalCommandsMixin:
     """Autonomy-loop gateway commands: /goal, /loop, /refine, /review."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _adapter_and_key_for = GatewaySlashCommandsMixin._adapter_and_key_for
+        _cached_agent_for = GatewaySlashCommandsMixin._cached_agent_for
+        _check_slash_access = GatewayBusySessionMixin._check_slash_access
+        _clear_goal_pending_continuations = GatewayBusySessionMixin._clear_goal_pending_continuations
+        _enqueue_fifo = GatewayBusySessionMixin._enqueue_fifo
+        _get_goal_manager_for_event = GatewayGoalsMixin._get_goal_manager_for_event
+        _register_heartbeat_watch = GatewayGoalsMixin._register_heartbeat_watch
+        _resume_caller_is_admin = GatewaySessionCommandsMixin._resume_caller_is_admin
+        _run_in_executor_with_context = GatewayRunner._run_in_executor_with_context
+        _running_agents = GatewayRunner._running_agents
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        _unregister_heartbeat_watch = GatewayGoalsMixin._unregister_heartbeat_watch
+        _warm_goals_session_db = GatewayGoalsMixin._warm_goals_session_db
+        async_session_store = GatewayRunner.async_session_store
 
     async def _handle_goal_command(self, event: MessageEvent) -> str:
         from hermes_cli.goal_command import dispatch_goal_command, is_subgoal_form
@@ -246,7 +270,7 @@ class GatewayGoalCommandsMixin:
         try:
             src = event.source
             if src is not None:
-                platform = getattr(src, "platform", "")
+                platform: Any = getattr(src, "platform", "")
                 route = {"platform": platform.value if hasattr(platform, "value") else str(platform or "")}
                 for key in ("chat_id", "chat_type", "thread_id", "user_id", "user_name", "profile"):
                     route[key] = str(getattr(src, key, "") or "")

@@ -261,7 +261,7 @@ async def rollback(connection, ref, params, *, kind):
             reset_terminal_scope(token)
         if kind == 'list':
             # The TUI renders ``message``; the manager calls it ``reason``.
-            listed = {'enabled': True, 'checkpoints': [
+            listed: dict[str, object] = {'enabled': True, 'checkpoints': [
                 {'hash': c.get('hash', ''), 'timestamp': c.get('timestamp', ''), 'message': c.get('reason', '')}
                 for c in mgr.list_checkpoints(cwd)]}
             if params.get('undo_since') is not None and not refusal:

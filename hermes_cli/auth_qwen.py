@@ -94,7 +94,8 @@ def _refresh_qwen_cli_tokens(tokens: dict[str, Any], timeout_seconds: float = 20
         raise _qwen_err("Qwen OAuth refresh response missing access_token.", "qwen_refresh_invalid_response")
 
     try:
-        expires_in_seconds = int(payload.get("expires_in"))
+        expires_in: Any = payload.get("expires_in")  # a missing value raises in int() below, caught here
+        expires_in_seconds = int(expires_in)
     except Exception:
         expires_in_seconds = 6 * 60 * 60
 

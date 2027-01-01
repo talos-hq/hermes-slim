@@ -83,7 +83,7 @@ def admit_session_input(holder, *, epoch: int, principal_id: str, session_id: st
     if intent not in ('queue', 'steer', 'redirect'):
         raise AuthorityRefusal('invalid_params')
     stored_payload = _sqlite_payload_json(payload)
-    canonical_payload = json.loads(stored_payload)
+    canonical_payload: dict[str, Any] = json.loads(stored_payload)  # canonical JSON of a Mapping: always an object
     retired = retry_terminal_admission(holder, epoch=epoch, principal_id=principal_id, session_id=session_id,
         request_id=request_id, payload=payload, intent=intent)
     if retired is not None:
@@ -124,7 +124,9 @@ def admit_session_input(holder, *, epoch: int, principal_id: str, session_id: st
                             request_id=request_id, replaces=replaces, supersedes=supersedes,
                             api_target=api_target, rewrite=rewrite, hosted=hosted, fold=fold)
         target = _admission_replay_target(session_id, principal_id, canonical_payload)
-        encoded = _sqlite_payload_json(project_session_admission(holder, conn, target, canonical_payload))
+        # canonical_payload is always a dict here, so the projection is never None.
+        projected: Any = project_session_admission(holder, conn, target, canonical_payload)
+        encoded = _sqlite_payload_json(projected)
         admission_id = uuid.uuid4().hex
         conn.execute('''INSERT INTO session_admissions(admission_id,request_id,principal_id,
             target_session_id,lineage_json,payload_json,payload_digest,intent,status,owner_epoch)
@@ -169,7 +171,8 @@ def latest_session_admission(holder, *, session_id: str, payload_marker: str) ->
         try:
             rows = heapq.merge(*cursors, key=lambda row: row['seq'], reverse=True)
             return next((row for row in map(_row, rows)
-                         if isinstance(row['payload'], dict) and payload_marker in row['payload']), None)
+                         if row is not None and isinstance(row['payload'], dict) and payload_marker in row['payload']),
+                        None)
         finally:
             for cursor in cursors:  # before the connection goes back to the pool
                 cursor.close()

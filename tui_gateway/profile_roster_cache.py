@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Hashable, Optional
 
 from utils import mtime_is_racy
 
@@ -52,7 +52,7 @@ def _file_parts(path: Path, *, with_inode: bool = False) -> Optional[tuple]:
     return (path.name, stat.st_mtime_ns, stat.st_size) + ((stat.st_ino,) if with_inode else ())
 
 
-def _cached(cache: dict, key: str, signature: Optional[tuple], compute: Callable[[], dict],
+def _cached(cache: dict, key: Hashable, signature: Optional[tuple], compute: Callable[[], dict],
             copier: Callable[[dict], dict]) -> dict[str, Any]:
     """``compute()``'s fields, reused while *signature* holds. No signature means no cache."""
     if signature is None:

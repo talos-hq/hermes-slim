@@ -52,7 +52,8 @@ async def start_tcp_site(runner: web.BaseRunner, host: Optional[str], port: int,
     try:
         await site.start()
     except OSError as exc:
-        if not exclusive or exc.errno != errno.EADDRINUSE or is_wildcard_host(host):
+        # is_wildcard_host(None) is already True; the explicit None test narrows host for the checker.
+        if not exclusive or exc.errno != errno.EADDRINUSE or host is None or is_wildcard_host(host):
             raise
         if await asyncio.to_thread(has_live_listener, host, port):
             raise

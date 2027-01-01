@@ -10,6 +10,7 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Mapping
 from typing import Dict
 
 from agent.runtime_cwd import process_cwd, scope_terminal_cwd
@@ -59,7 +60,7 @@ _WINDOWS_ESSENTIAL_ENV_VARS = frozenset({
 })
 
 
-def _scrub_child_env(source_env, is_passthrough=None, is_windows=None, toolchain=frozenset()):
+def _scrub_child_env(source_env: Mapping[str, str], is_passthrough=None, is_windows=None, toolchain=frozenset()):
     """Produce the scrubbed child-process env for execute_code.
 
     Rules, in order: (1) passthrough vars (skill/config-declared) resolve

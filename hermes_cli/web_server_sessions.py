@@ -6,7 +6,7 @@ import asyncio
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Any, Dict, Optional
 
 # Same logger the code used before extraction (record parity).
 _log = logging.getLogger("hermes_cli.web_server")
@@ -18,7 +18,7 @@ CLIENT_UPGRADE_REQUIRED = ('client_upgrade_required: this app is out of sync (di
                            'with the Hermes backend; update the app to edit sessions')
 
 
-def _session_latest_descendant(session_id: str, store):
+def _session_latest_descendant(session_id: str, store) -> tuple[Optional[str], list[str]]:
     """Resolve a session id to the newest child leaf session on the storage handle ``store``.
 
     /model may create child sessions; a dashboard refresh should continue the
@@ -110,7 +110,7 @@ def _native_history_transport(request, authority, actor):
     native = None
     if authority is not None and str(getattr(actor, 'transport_id', '')).startswith('native-http:'):
         native = getattr(request.state, 'native_http_principal', None)
-    if native is None:
+    if native is None or authority is None:  # native is only set when authority is not None
         yield
         return
     from gateway.session_local_migration import bind_native_transport, unbind_native_transport
@@ -159,6 +159,7 @@ def _mutate_offline_store(profile, actor, params):
                 membership = parse_project_membership(params['payload']['project_membership'])
                 if membership.state == 'assigned':
                     from hermes_cli.projects_db import is_active_project_id
+                    assert membership.project_id is not None  # ProjectMembership requires an id when assigned
                     if not is_active_project_id(store.scope.profile_dir, membership.project_id):
                         from persistence.core.errors import AuthorityRefusal
                         raise AuthorityRefusal('invalid_project', field='project_id',
@@ -437,7 +438,8 @@ def _open_session_db_at_path(db_path: Path, *, read_only: bool):
             # an unowned store up once under its runtime lock, refuse by name when a gateway
             # owns it. Never destructive: additive DDL only, no repair from browse.
             try:
-                open_store_admin(db_path, read_only=False).reconcile_drift_for_browse()
+                admin: Any = open_store_admin(db_path, read_only=False)
+                admin.reconcile_drift_for_browse()
             except DeclarativeDrift as drift:
                 _log.warning("session store at %s is behind SCHEMA_SQL: %s", db_path, drift)
                 raise HTTPException(status_code=503, detail=str(drift)) from drift
@@ -567,7 +569,8 @@ def _maybe_auto_archive_for_profile(profile: Optional[str]) -> None:
 
 def _skill_maintenance_idle_for(started_at: float) -> Optional[float]:
     """Measure chat inactivity, not socket inactivity (Desktop stays connected)."""
-    import tui_gateway.server as gateway
+    import tui_gateway.server as server_mod
+    gateway: Any = server_mod  # _closed_session_activity is bound into the module at runtime
 
     from hermes_constants import get_hermes_home
 

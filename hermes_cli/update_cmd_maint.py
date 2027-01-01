@@ -642,7 +642,7 @@ def _verify_and_restore_one_state_db(home: Path, *, label: str, snapshot_id: str
         print()
         print(f"⚠ state.db is corrupted after update ({label}): " + ok.get("message", "unknown error"))
         snap_state = _quick_snapshot_root(home) / snapshot_id / "state.db" if snapshot_id else None
-        if snap_state is None or not snap_state.is_file():
+        if snapshot_id is None or snap_state is None or not snap_state.is_file():
             print("  ⚠ No state.db snapshot from this update for this home; state.db left unchanged.")
             return
         if verify_sqlite_integrity(snap_state, check_header=True, run_pragma=True).get("valid") is not True:

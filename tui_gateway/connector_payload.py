@@ -3,9 +3,17 @@
 Preserve authorization links while redacting credentials.
 """
 
+from typing import Any, overload
+
 from agent.redact import _key_has_secret_keyword, redact_sensitive_text
 
 
+@overload
+def connector_ui_payload(value: dict[str, Any]) -> dict[str, Any]: ...
+@overload
+def connector_ui_payload(value: list[Any]) -> list[Any]: ...
+@overload
+def connector_ui_payload(value: object) -> object: ...
 def connector_ui_payload(value):
     if isinstance(value, dict):
         return {key: ("[REDACTED]" if (not isinstance(item, bool)

@@ -411,7 +411,8 @@ def _backend_for(kind: str) -> ConfigBackend:
     get_backend = getattr(module, "get_backend", None)
     if not callable(get_backend):
         raise ConfigBackendUnavailable(unknown)
-    return get_backend()
+    backend: Any = get_backend()
+    return backend
 
 
 class _ExplicitFile(FileBackend):

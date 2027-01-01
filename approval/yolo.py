@@ -103,7 +103,7 @@ def transfer_session_yolo(old_key: str, new_key: str) -> None:
     approval.disable_session_yolo(old_key)
 
 
-def with_session_yolo(model_config: Optional[dict], session_key: str) -> Optional[dict]:
+def with_session_yolo(model_config: Optional[dict], session_key: str | None) -> Optional[dict]:
     """``model_config`` for a session row being created, carrying a live bypass. Rows are created lazily on
     the first turn, so this is where a toggle made before the row existed gets recorded."""
     if not approval.is_session_yolo_enabled(session_key):

@@ -415,7 +415,7 @@ def _finalize_child_results(
 ) -> None:
     """Apply host-owned summary, memory, hook, and cost contracts once."""
     with _parent_finalization_lock(parent_agent):
-        child_by_index = {index: child for index, _task, child in children}
+        child_by_index: dict[int | None, Any] = {index: child for index, _task, child in children}
         for entry in results:
             schema = getattr(child_by_index.get(entry.get("task_index")), "_delegate_output_schema", None)
             # Fork the forced, structure-preserving projection from the COMPLETE output before the parent budget

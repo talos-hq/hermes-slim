@@ -119,16 +119,17 @@ def _secure_opener_from_installed_policy(original_url: str, *, ssl_context=None)
         copy.copy(handler)
         for handler in getattr(installed, "handlers", ())
         if not isinstance(handler, urllib.request.HTTPRedirectHandler)
-        and not (replace_https and isinstance(handler, _https_handler_cls))
+        and not (replace_https and _https_handler_cls is not None and isinstance(handler, _https_handler_cls))
     ]
-    if replace_https:
+    if replace_https and _https_handler_cls is not None:
         handlers.append(_https_handler_cls(context=ssl_context))
     handlers.append(SafeCredentialRedirectHandler(original_url))
     handlers.append(_CrossOriginRequestSanitizer(original_url))
     secured = urllib.request.build_opener(*handlers)
     # OpenerDirector injects addheaders after request processors (bypassing the
     # sanitizer on redirects), so carry them on the initial request instead.
-    secured._hermes_initial_addheaders = list(getattr(installed, "addheaders", ()))
+    opener: Any = secured  # a runtime attribute on OpenerDirector
+    opener._hermes_initial_addheaders = list(getattr(installed, "addheaders", ()))
     secured.addheaders = []
     return secured
 

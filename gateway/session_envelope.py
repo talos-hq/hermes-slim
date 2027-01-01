@@ -148,11 +148,11 @@ def _event_clause(runner, event, provenance, fresh_roles):
 
 
 def _validate_native(runner, event, provenance=None, fresh_roles=False):
+    from gateway.session_ingress_context import restore_provenance
     source = event.source
     if (clause := _event_clause(runner, event, provenance, fresh_roles)) is not None:
         _refuse(event, 'invalid_params', clause)
     if provenance is not None:
-        from gateway.session_ingress_context import restore_provenance
         restore_provenance(runner, source, provenance)
     delegated = fresh_roles or bool(provenance and 'relay' in provenance)
     if not delegated:

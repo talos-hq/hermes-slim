@@ -7,6 +7,7 @@ from the command line / environment, never hard-coded. Usage: see the argument p
 import os, sys, tempfile, socket, json, time, threading, queue, asyncio
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from collections import OrderedDict
 root=Path(sys.argv[1]).resolve(); sys.path.insert(0,str(root))
 for key in list(os.environ):
@@ -29,15 +30,15 @@ class Sink(GatewayNotificationsMixin):
         self._completion_deliveries_delivered=OrderedDict()
         self._completion_delivery_retention=100
         self.received=[]
-    async def _classify_completion_target(self,sid): return 'deliver'
-    async def _inject_watch_notification(self,text,evt):
+    async def _classify_completion_target(self,parent_session_id,session_key=""): return 'deliver'
+    async def _inject_watch_notification(self,synth_text,evt,*,raise_not_accepted=False):
         self.received.append(('notice' if evt.get('task_failure_notice') else 'final',evt.get('results')))
         return True
 
 def batch_run(did, gates):
     tasks=[{'goal':f'worker task {i}','group':'g'} for i in range(3)]  # grouped: one shared final, so the early notice matters
     children=[(i,t,SimpleNamespace()) for i,t in enumerate(tasks)]
-    b=dd._Batch(tasks,children,SimpleNamespace(quiet_mode=True),{'model':'offline'},None,'leaf',3,did,[],[], '', '',None,None,time.monotonic())
+    b: Any=dd._Batch(tasks,children,SimpleNamespace(quiet_mode=True),{'model':'offline'},None,'leaf',3,did,[],[], '', '',None,None,False,time.monotonic())
     # Since the per-group split on main, a detached unit carries its registry id; the notice keys on it.
     if hasattr(b,'unit_id'): b.unit_id=did; b.group='g'
     def child(i,t,c):
@@ -56,9 +57,9 @@ def start(did):
     assert h['status']=='dispatched'
     return gates
 
-def get(timeout=2): return reg.completion_queue.get(timeout=timeout)
+def get(timeout: float=2): return reg.completion_queue.get(timeout=timeout)
 def deliver(sink,e): return asyncio.run(sink._deliver_completion_notification(format_process_notification(e),e))
-results={}
+results: dict[str, Any]={}
 if not hasattr(ad,'push_task_failure_notice'):
     g=start('base-control');g[0].set()
     try:get(.2);raise AssertionError('unexpected early event')
@@ -66,12 +67,14 @@ if not hasattr(ad,'push_task_failure_notice'):
     g[1].set();g[2].set();e=get();sink=Sink();results['main_control']={'no_early_notice':True,'final_delivered':deliver(sink,e),'received':sink.received}
 else:
     g=start('gateway-before-final');sink=Sink();g[0].set();first=get();assert first['task_failure_notice']
-    results['gateway']={'first_notice_accepted':deliver(sink,first),'after_notice':ad.get_durable_delegation('gateway-before-final')}
-    g[1].set();second=get();results['gateway']['second_notice_accepted']=deliver(sink,second)
+    # Same dict object as results['gateway'], annotated so its mixed values type-check.
+    gateway_result: dict[str, Any]={'first_notice_accepted':deliver(sink,first),'after_notice':ad.get_durable_delegation('gateway-before-final')}
+    results['gateway']=gateway_result
+    g[1].set();second=get();gateway_result['second_notice_accepted']=deliver(sink,second)
     g[2].set();final=get();assert not final.get('task_failure_notice')
-    results['gateway']['final_accepted']=deliver(sink,final)
-    results['gateway']['received']=sink.received
-    results['gateway']['after_final']=ad.get_durable_delegation('gateway-before-final')
+    gateway_result['final_accepted']=deliver(sink,final)
+    gateway_result['received']=sink.received
+    gateway_result['after_final']=ad.get_durable_delegation('gateway-before-final')
     print('GATEWAY_RECEIVED', [k for k,_ in sink.received])
     assert [kind for kind,_ in sink.received]==['notice','notice','final'], 'fixed head must deliver both notices AND the final'
     # Parent busy: the queued first notice gets accepted only after final persisted.

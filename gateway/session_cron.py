@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import threading
+from typing import Any
 
 from gateway.session_contract import SessionActor, SessionRef
 from gateway.session_persistence import authority_persistence
@@ -182,7 +183,7 @@ async def operation(authority, name, params, actor=None):
         row = next((r for r in rows if r.request_id == request_id and same_owner(r.principal_id, actor.subject)), None)
         if row is None:
             return {'status': 'missing', 'result': None}
-        state = await operation(authority, 'status', {'session_id': sid, 'admission_id': row.admission_id}, actor)
+        state: dict[str, Any] = await operation(authority, 'status', {'session_id': sid, 'admission_id': row.admission_id}, actor)
         from gateway.session_local_recovery import restore_local_session
         restore_local_session(authority, sid)
         from gateway.config import Platform

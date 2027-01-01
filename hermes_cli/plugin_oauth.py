@@ -185,7 +185,12 @@ def plugin_key(plugin_dir: Path) -> str:
 
 
 def _idp_hosts(client: OAuthClient) -> str:
-    return ", ".join(dict.fromkeys(urlparse(url).hostname for url in (client.authorize_url, client.token_url)))
+    hosts: list[str] = []
+    for url in (client.authorize_url, client.token_url):
+        host = urlparse(url).hostname
+        assert host is not None  # _url_problems rejects an OAuth URL without a host, before this runs
+        hosts.append(host)
+    return ", ".join(dict.fromkeys(hosts))
 
 
 def oauth_notice(manifest: Mapping[str, Any]) -> str:
@@ -275,6 +280,7 @@ def forget_plugin_grants(plugin: str) -> None:
         section = store.get(_SECTION)
         stale = [k for k in section if k.rsplit(":", 1)[0] == plugin] if isinstance(section, dict) else []
         if stale:
+            assert isinstance(section, dict)  # stale is only built from a dict section
             for key in stale:
                 section.pop(key)
             _save_auth_store(store)
@@ -353,6 +359,7 @@ def _token_request(client: OAuthClient, key: str) -> Callable[[dict[str, str]], 
         if client.client_secret_env:
             form["client_secret"] = _env(client.client_secret_env, "oauth_client_secret_missing", key)
         failure = ""
+        response = None
         try:
             response = httpx.post(client.token_url, data=form, headers={"Accept": "application/json"},
                                   timeout=_TOKEN_TIMEOUT, verify=_default_verify(), follow_redirects=False)
@@ -360,6 +367,7 @@ def _token_request(client: OAuthClient, key: str) -> Callable[[dict[str, str]], 
             failure = type(exc).__name__
         if failure:  # raised outside the handler: httpx's error keeps the request, whose body holds the secrets
             raise _auth_error(key, f"the token request failed ({failure}).", "oauth_refresh_failed")
+        assert response is not None  # the only path without a failure is a completed post
         payload = _json_object(response)
         if not 200 <= response.status_code < 300:  # a redirect is a failure too: it is never followed
             raise _token_error(key, response.status_code, payload)

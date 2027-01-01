@@ -28,6 +28,12 @@ logger = logging.getLogger(__name__)
 
 _MODEL_CONFIG_KEY = "_anthropic_rejected_thinking"
 _THINKING_TYPES = frozenset({"thinking", "redacted_thinking"})
+
+
+def _list_at(message: Any, key: str) -> list[Any]:
+    """``message[key]`` when it is a list, else an empty list."""
+    value = message.get(key)
+    return value if isinstance(value, list) else []
 _CARRIERS = ("reasoning_details", "anthropic_content_blocks", "_anthropic_content_blocks")
 
 
@@ -186,7 +192,7 @@ def remember_rejected_thinking(agent: Any, api_messages: Any) -> int:
         for message in api_messages
         if isinstance(message, dict)
         for key in _CARRIERS
-        for block in (message.get(key) if isinstance(message.get(key), list) else ())
+        for block in _list_at(message, key)
         if (fingerprint := _fingerprint(block)) is not None
     }
     # The provider-visible history changed while the canonical content fingerprint did

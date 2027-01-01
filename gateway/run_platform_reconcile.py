@@ -39,6 +39,20 @@ from pathlib import Path
 from typing import Any, Optional
 
 from gateway.run_shutdown import _log_suppressed
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.delivery import DeliveryRouter
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.config import Platform
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_adapters_recovery import GatewaySecondaryReconnectMixin
+    from gateway.run_profile_reconcile import GatewayProfileReconcileMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.run_startup import GatewayStartupMixin
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +360,38 @@ class PlatformChangeLedger:
 class GatewayPlatformReconcileMixin:
     """Per-profile platform adapter reconcile (primary and multiplexed secondaries)."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _failed_platforms: dict[Platform, dict[str, Any]]
+        _adapter_claims = GatewaySecondaryReconnectMixin._adapter_claims
+        _adapter_disconnect_timeout_secs = GatewayAdapterLifecycleMixin._adapter_disconnect_timeout_secs
+        _adapter_may_heal = GatewayAdapterLifecycleMixin._adapter_may_heal
+        _apply_profile_diff = GatewayProfileReconcileMixin._apply_profile_diff
+        _bounded_adapter_teardown = GatewayAdapterLifecycleMixin._bounded_adapter_teardown
+        _create_adapter_off_loop_deps = GatewayAdapterLifecycleMixin._create_adapter_off_loop_deps
+        _current_claim_owners = GatewaySecondaryReconnectMixin._current_claim_owners
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _ensure_reconnect_watcher_running = GatewayAdapterLifecycleMixin._ensure_reconnect_watcher_running
+        _get_cached_session_source = GatewayRunner._get_cached_session_source
+        _hold_secondary_claims = GatewaySecondaryReconnectMixin._hold_secondary_claims
+        _mark_adapter_unavailable = GatewaySecondaryReconnectMixin._mark_adapter_unavailable
+        _multiplex_on = GatewayAdapterLifecycleMixin._multiplex_on
+        _profile_adapters: dict[str, dict[Platform, BasePlatformAdapter]]
+        _reconcile_lock = GatewayProfileReconcileMixin._reconcile_lock
+        _refuse_duplicate_claim = GatewayAdapterLifecycleMixin._refuse_duplicate_claim
+        _release_secondary_claims = GatewaySecondaryReconnectMixin._release_secondary_claims
+        _retain_background_task = GatewayAdapterLifecycleMixin._retain_background_task
+        _run_housekeeping_in_executor = GatewayRunner._run_housekeeping_in_executor
+        _served_profile_homes: Optional[dict[str, Path]]
+        _snapshot_running_agents = GatewayRunner._snapshot_running_agents
+        _start_aggregate_connect_results = GatewayStartupMixin._start_aggregate_connect_results
+        _start_connect_pending = GatewayStartupMixin._start_connect_pending
+        _startup_retry_entry = GatewayStartupMixin._startup_retry_entry
+        _update_platform_runtime_status = GatewayShutdownMixin._update_platform_runtime_status
+        _wire_adapter_handlers = GatewayAdapterLifecycleMixin._wire_adapter_handlers
+        adapters: dict[Platform, BasePlatformAdapter]
+        config = GatewayRunner.config
+        delivery_router: DeliveryRouter
+
     _primary_platform_signature: Optional[tuple] = None
     _primary_platform_plan: Optional[PlatformPlan] = None
     _primary_credential_print: Optional[str] = None
@@ -572,7 +618,7 @@ class GatewayPlatformReconcileMixin:
         """Blocking. Under multiplex, runs inside the primary profile's runtime scope so ``check_fn``
         sees that profile's ``get_hermes_home()`` and secrets at boot and on reconcile alike."""
         home = self._primary_platform_home()
-        if self._multiplex_on():  # ty: ignore[missing-attribute]
+        if self._multiplex_on():
             from gateway.run import _profile_runtime_scope
             with _profile_runtime_scope(home):
                 return platform_build_print(platform, platform_config, home)

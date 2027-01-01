@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import time
+from typing import Any
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -313,6 +314,9 @@ def _render_sessions(ctx):
     # desktop/TUI and the messaging gateway, so the surface that gets rejected is rarely the one
     # holding the slots — without this the only way to find out is reading
     # runtime/active_sessions.json by hand.
+    # Bound by the import below; read only under ``if cap:``, which needs that import to have run.
+    active_session_registry_snapshot: Any = None
+    format_age: Any = None
     try:
         from hermes_cli.active_sessions import (
             active_session_registry_snapshot, format_age, resolve_max_concurrent_sessions)

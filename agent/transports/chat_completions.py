@@ -8,7 +8,7 @@ import hashlib
 import json
 import re
 import string
-from typing import Any
+from typing import Any, Callable
 
 from agent.reasoning_effort import (
     KIMI_K3_EFFORTS, KIMI_K3_OVERRIDES, clamp_chat_reasoning, clamp_effort,
@@ -296,14 +296,15 @@ def _swap_developer_role(sanitized: list, system_role: str) -> list:
 
 def _apply_max_tokens(api_kwargs: dict, model: str, reasoning_config: Any, params: dict, compat, profile_max: Any = None) -> None:
     """Preserve internal task/recovery budgets and provider protocol exceptions."""
-    max_tokens_fn = params.get("max_tokens_param_fn")
+    max_tokens_fn: Callable[..., dict[str, Any]] | None = params.get("max_tokens_param_fn")
     for candidate in (params.get("ephemeral_max_output_tokens"), params.get("max_tokens"), profile_max or None):
         if candidate is not None and (compat.max_tokens_param or callable(max_tokens_fn)):
             value = _raise_gemini_thinking_max_tokens(model, reasoning_config, candidate)
             if compat.max_tokens_param:
                 api_kwargs[compat.max_tokens_param] = value
             elif callable(max_tokens_fn):
-                api_kwargs.update(max_tokens_fn(value))
+                kw_sink: Any = api_kwargs
+                kw_sink.update(max_tokens_fn(value))
             return
 
 
@@ -634,7 +635,7 @@ class ChatCompletionsTransport(ProviderTransport):
         finish_reason = _normalize_finish_reason(str(_fr) if isinstance(_fr, int) else _fr) or "stop"
 
         tool_calls = None
-        if getattr(msg, "tool_calls", None):
+        if msg is not None and getattr(msg, "tool_calls", None):
             tool_calls = [tc for tc in (self._normalize_tool_call(tc) for tc in msg.tool_calls) if tc is not None]
 
         usage = Usage.from_openai(response.usage) if hasattr(response, "usage") and response.usage else None
@@ -644,7 +645,7 @@ class ChatCompletionsTransport(ProviderTransport):
         provider_data: dict[str, Any] = {}
         if reasoning_content is not None:
             provider_data["reasoning_content"] = reasoning_content
-        if getattr(msg, "reasoning_details", None):
+        if msg is not None and getattr(msg, "reasoning_details", None):
             provider_data["reasoning_details"] = msg.reasoning_details
         # Message-level carriers (Gemini text-turn signature, profile-declared reasoning keys):
         # agent/reasoning_carriers.py.
@@ -692,12 +693,14 @@ class ChatCompletionsTransport(ProviderTransport):
         fn_sig = _attr_or_model_extra(tc_function, "thought_signature")  # gateway-signed Gemini 3 calls
         provider_data = {k: v for k, v in (("extra_content", None if extra is None else _dump_extra_content(extra)),
                                             ("thought_signature", fn_sig)) if v is not None}
+        call_name: Any = name  # non-None: the guard above returned on None
         call = ToolCall(
-            id=getattr(tc, "id", None), name=name, arguments="{}" if arguments is None else arguments,
+            id=getattr(tc, "id", None), name=call_name, arguments="{}" if arguments is None else arguments,
             provider_data=provider_data or None,
         )
         if getattr(tc_function, "args_repaired", False) is True:
-            call.args_repaired = True  # stream assembly fixed the JSON; read by tool-call quality metrics
+            marked: Any = call
+            marked.args_repaired = True  # stream assembly fixed the JSON; read by tool-call quality metrics
         return call
 
     def validate_response(self, response: Any) -> bool:

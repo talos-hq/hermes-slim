@@ -422,6 +422,7 @@ def _token_validation_status(
                             (binary is None, "bws not installed")):
         if skipped:
             return f"[dim]not checked[/dim] ({reason})", []
+    assert binary is not None  # the loop above returns when the bws binary is missing
     messages: list[str] = []
     if not token.startswith("0."):
         messages.append(_NOT_BSM_TOKEN_WARNING_CONTINUING)

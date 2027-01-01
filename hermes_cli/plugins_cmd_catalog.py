@@ -243,6 +243,7 @@ def login_backend_provenance_error(manifest, rule: str = LOGIN_BACKEND_RULE) -> 
     if not isinstance(block, dict) or not block.get("name"):
         return (f"{rule}; this plugin was not installed from the Hermes plugin catalog "
                 "(a local directory or Git URL install)")
+    assert record is not None  # a catalog block is read only from a record
     if record.get("allow_removed"):
         return f"{rule}; this plugin was installed with --allow-removed"
     tier = str(block.get("tier") or "community")
@@ -355,7 +356,8 @@ def installed_plugin_removal(name: str, plugin_dir) -> Optional[RemovedEntry]:
     record = (_install_record(plugin_dir) if plugin_dir else None) or {}
     if record.get("allow_removed") is True:
         return None
-    block = record.get("catalog") if isinstance(record.get("catalog"), dict) else {}
+    catalog = record.get("catalog")
+    block = catalog if isinstance(catalog, dict) else {}
     source = str(record.get("source") or "").split("#", 1)[0]
     candidates = [name, source, block.get("name"), block.get("repo"), plugin_dir.name if plugin_dir else None]
     entries = cached_removed_entries()

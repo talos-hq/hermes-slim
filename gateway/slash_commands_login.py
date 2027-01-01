@@ -16,6 +16,13 @@ from agent.i18n import t
 from gateway.run_agent_cache import _first_agent
 from gateway.slash_access import policy_for_runner_source
 from hermes_cli import anon_auth
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_notifications import GatewayNotificationsMixin
 
 logger = logging.getLogger("gateway.run")
 
@@ -56,6 +63,13 @@ def _publish_local_notice(runner, source, text: str) -> bool:
 
 
 class GatewayLoginCommandsMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _deliver_platform_notice = GatewayNotificationsMixin._deliver_platform_notice
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _retain_background_task = GatewayAdapterLifecycleMixin._retain_background_task
+        _session_model_overrides = GatewayRunner._session_model_overrides
+        async_session_store = GatewayRunner.async_session_store
+
     _LOGIN_SINGLE = _LOGIN_SINGLE
 
     def _login_registry(self):

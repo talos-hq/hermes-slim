@@ -135,7 +135,7 @@ def event_name(payload: dict[str, Any]) -> str:
 
 
 def _payload(**values: Any) -> dict[str, Any]:
-    payload = dict.fromkeys(_FIELDS)
+    payload: dict[str, Any] = dict.fromkeys(_FIELDS)
     payload.update(values, harness="hermes")
     payload["kind"] = _closed(payload["kind"], _KINDS)
     payload["scope"] = _closed(payload["scope"], _SCOPES)
@@ -202,7 +202,8 @@ def attempt_payload(record: dict[str, Any], *, compression_count: Any = None) ->
 
 def micro_payload(record: dict[str, Any]) -> dict[str, Any]:
     """Map one micro-compaction telemetry record onto the v1 schema."""
-    outcome = _MICRO_OUTCOMES.get(record.get("outcome"), "failed")
+    outcome_key: Any = record.get("outcome")
+    outcome = _MICRO_OUTCOMES.get(outcome_key, "failed")
     before, after = _int(record.get("tokens_before")), _int(record.get("tokens_after"))
     return _payload(
         kind="micro_summarize", scope="history", official=False, trigger="between_turns", outcome=outcome,

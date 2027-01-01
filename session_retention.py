@@ -269,6 +269,7 @@ def run_auto_prune_and_vacuum(
         logger.warning("state.db auto-maintenance failed: %s", exc)
         result["error"] = str(exc)
     finally:
-        if maintenance_lock is not None:
+        # A lock is only taken through ``admin`` (see above), so it is never held without one.
+        if maintenance_lock is not None and admin is not None:
             admin.release_auto_maintenance_lock(maintenance_lock)
     return result

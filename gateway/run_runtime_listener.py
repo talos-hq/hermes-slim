@@ -6,6 +6,7 @@ from contextlib import suppress
 import errno
 import logging
 import time
+from typing import Any
 
 # Log-record parity with gateway/run_runtime.py.
 logger = logging.getLogger("gateway.run_runtime")
@@ -38,9 +39,10 @@ async def _close_listener_if_stopping(run_api, runner, handle) -> bool:
     from gateway.run_common import startup_should_abort
     if not startup_should_abort(runner):
         return False
-    stop_api = getattr(run_api, "stop_gateway_api", None)
-    if callable(stop_api):
-        await stop_api(handle)
+    stop_api: Any = getattr(run_api, "stop_gateway_api", None)
+    if stop_api is not None and callable(stop_api):
+        stop_call: Any = stop_api(handle)
+        await stop_call
     return True
 
 

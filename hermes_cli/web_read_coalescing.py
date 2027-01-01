@@ -3,7 +3,7 @@ import asyncio
 import inspect
 from functools import partial, wraps
 from weakref import WeakKeyDictionary
-from typing import get_type_hints
+from typing import Any, get_type_hints
 
 from anyio.to_thread import run_sync
 from hermes_constants import get_hermes_home
@@ -61,6 +61,7 @@ def coalesced_read(func, *, thread_runner=run_sync):
         # A disconnected caller must not release admission for a live worker.
         return await asyncio.shield(task)
 
-    wrapped.__signature__ = signature
+    marked: Any = wrapped  # __signature__ is a runtime attribute on the wrapper
+    marked.__signature__ = signature
     wrapped.__annotations__ = hints
     return wrapped

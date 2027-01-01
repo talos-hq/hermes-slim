@@ -3,15 +3,19 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from gateway.platforms.event import MessageEvent, ProcessingOutcome
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
 
 logger = logging.getLogger(__name__)
 
 
 class DiscordReactionsMixin:
-    name: str
+    if TYPE_CHECKING:  # the host's adapter name property, so the mixin sees the same type
+        name = BasePlatformAdapter.name
     _client: Any
     _extra_or_env_flag: Any
     _resolve_channel: Any
@@ -55,7 +59,8 @@ class DiscordReactionsMixin:
         channel_id = source.parent_chat_id if source.auto_thread_created else source.chat_id
         try:
             channel = await self._resolve_channel(channel_id)
-            return channel.get_partial_message(int(event.message_id))
+            message_id: Any = event.message_id
+            return channel.get_partial_message(int(message_id))
         except Exception:
             logger.debug("[%s] No reaction target for message %s", self.name, event.message_id, exc_info=True)
             return None

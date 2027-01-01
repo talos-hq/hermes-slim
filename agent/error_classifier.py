@@ -124,8 +124,7 @@ _BILLING_PATTERNS = (
     "can only afford",
     # OpenRouter org-level monthly cap arrives as 403 "Budget limit exceeded (monthly limit)" (#107166):
     # account exhaustion, not a credential problem.
-    "budget limit exceeded",
-    *_FREE_TIER_REFUSAL_PATTERNS,
+    "budget limit exceeded", *_FREE_TIER_REFUSAL_PATTERNS,
     # LiteLLM proxies word a hard cap as "hard billing limit" (structured twin:
     # ``terminal_quota_exhausted`` in _BILLING_ERROR_CODES). "terminal billing
     # limit" free text is NOT matched: substring rules can't negate the
@@ -334,8 +333,7 @@ _CONTEXT_OVERFLOW_PATTERNS = (
     "prompt exceeds max length", "max_tokens", "maximum number of tokens",
     "exceeds the max_model_len", "max_model_len", "prompt length", "input is too long", "maximum model length",
     "context length exceeded", "truncating input",
-    "slot context", "n_ctx_slot",
-    "超过最大长度", "上下文长度",
+    "slot context", "n_ctx_slot", "超过最大长度", "上下文长度",
     "tokens in request more than max tokens allowed",
     "input is too long", "max input token", "input token", "exceeds the maximum number of input tokens",
     # Together/Fireworks-style: "Input length 131393 exceeds the maximum allowed input length of 131040
@@ -781,7 +779,9 @@ def _billing_hints(error_msg: str) -> Verdict:
     return {**_V_BILLING, "error_context": ctx}
 
 
-def _first_match(error_msg: str, rules: Sequence[tuple[Sequence[str], Any]]) -> Optional[Verdict]:
+def _first_match(
+    error_msg: str, rules: Sequence[tuple[Sequence[str], Verdict | Callable[[str], Verdict]]],
+) -> Optional[Verdict]:
     """Verdict of the first rule whose pattern list hits ``error_msg``."""
     for patterns, verdict in rules:
         if any(p in error_msg for p in patterns):
@@ -1259,7 +1259,7 @@ def classify_api_error(
         host = _off_route_host(c)
         if host:
             message = f"{message} (endpoint: {host})"
-    base = {"status_code": status_code, "provider": provider, "model": model, "message": message}
+    base: dict[str, Any] = {"status_code": status_code, "provider": provider, "model": model, "message": message}
     return ClassifiedError(**{**base, **verdict})
 
 

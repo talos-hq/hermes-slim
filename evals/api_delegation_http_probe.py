@@ -7,6 +7,7 @@ import inspect
 import json
 import os
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock
 
 from aiohttp import web
@@ -20,18 +21,20 @@ async def probe():
     from gateway.wake import persist_delegation_delivery
     from persistence.conversation.messages import NewMessage
     from persistence.conversation.sessions import NewSession
+    from persistence.core.identity import SessionId
     from persistence_assembly import open_persistence, profile_scope
     from agent.subagents.batch import _resolve_async_wake_sid
     import gateway.session_context as sc
 
     store = open_persistence(profile_scope(home=Path(os.environ["HERMES_HOME"])), eager=True)
-    store.sessions.create(NewSession(session_id="parent", source="api_server"))
+    store.sessions.create(NewSession(session_id=SessionId("parent"), source="api_server"))
     store.messages.append("parent", NewMessage(role="user", content="request"))
     store.messages.append("parent", NewMessage(role="assistant", content="acknowledged"))
     store.sessions.end("parent", "compression")
-    store.sessions.create(NewSession(session_id="child", source="api_server", parent_session_id="parent"))
+    store.sessions.create(NewSession(session_id=SessionId("child"), source="api_server", parent_session_id=SessionId("parent")))
     # The adapter opens this home's store itself, with its storage interface handle beside it.
-    adapter = APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "fixture-api-key"}))
+    # Annotated Any: the probe replaces the _create_agent method on this instance.
+    adapter: Any = APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "fixture-api-key"}))
     captured = []
 
     def create_agent(**kwargs):
@@ -40,10 +43,11 @@ async def probe():
         agent.session_prompt_tokens = agent.session_completion_tokens = agent.session_total_tokens = 0
         def run(**turn):
             sid = get_session_env("HERMES_SESSION_CHAT_ID", "")
-            args = [sid]
             if len(inspect.signature(_resolve_async_wake_sid).parameters) > 1:
-                args.append(sc.session_history_delivery_supported())
-            captured.append({"session_id": sid, "target": _resolve_async_wake_sid(*args), "history": turn.get("conversation_history")})
+                target = _resolve_async_wake_sid(sid, sc.session_history_delivery_supported())
+            else:
+                target = _resolve_async_wake_sid(sid)
+            captured.append({"session_id": sid, "target": target, "history": turn.get("conversation_history")})
             callback = kwargs.get("stream_delta_callback")
             if callback:
                 callback("fixture reply")
@@ -78,7 +82,7 @@ async def probe():
         resumed_history = captured[-1]["history"]
         snapshot = [{"role": "user", "content": "caller snapshot"}]
         adapter._response_store.put("resp-seed", {"conversation_history": snapshot, "session_id": "parent"})
-        store.sessions.create(NewSession(session_id="declared", source="api_server", session_key="fixture-key"))
+        store.sessions.create(NewSession(session_id=SessionId("declared"), source="api_server", session_key="fixture-key"))
         store.messages.append("declared", NewMessage(role="assistant", content="DECLARED_HISTORY"))
         for name, body, extra_headers in (
             ("session", {"session_id": "parent"}, {}),

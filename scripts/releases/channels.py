@@ -5,6 +5,7 @@ from copy import deepcopy
 import hashlib
 import http.client
 import secrets
+from typing import Any
 import uuid
 
 from hermes_cli.release_channels import (
@@ -178,7 +179,7 @@ class ChannelPublisher:
             self._preview("create", existing[0])
             self._require_branding(existing[0], branding)
             return existing[0]
-        record = {"schema": 1, "name": name, "repository": self.repository,
+        record: dict[str, Any] = {"schema": 1, "name": name, "repository": self.repository,
                   "policy": "preview", "state": "active", "revision": 1,
                   "nextSequence": 1, "head": None}
         self.authorize("create", record)
@@ -270,12 +271,13 @@ class ChannelPublisher:
         key = build_prefix(build_id) + "request.json"
         for _ in range(16):
             current = self._read(name)
+            record: dict[str, Any]
             record, etag = current if current else ({
                 "schema": 1, "name": name, "repository": self.repository, "policy": policy,
                 "state": "active", "revision": 1, "nextSequence": 1, "head": None,
                 "identity": deepcopy(identity)}, None)
             validate_record(record, repository=self.repository)
-            request = {**facts, "buildId": build_id, "sequence": record["nextSequence"]}
+            request: dict[str, Any] = {**facts, "buildId": build_id, "sequence": record["nextSequence"]}
             validate_request(request, repository=self.repository, base_url=self.public_base, policy=policy)
             self._protected("allocate-protected", record, request, policy, release_gate)
             if record["identity"] != identity:

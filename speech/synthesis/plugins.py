@@ -28,6 +28,8 @@ def _lookup_plugin_provider(key: str, *, discover: bool = True, retry: bool = Fa
         _ensure_plugins_discovered()
     plugin_provider = get_provider(key)
     if plugin_provider is None and retry:
+        # Every caller pairs retry with discover (the default), so the name is bound here; the import stays local.
+        from hermes_cli.plugins import _ensure_plugins_discovered
         _ensure_plugins_discovered(force=True)
         plugin_provider = get_provider(key)
     return plugin_provider

@@ -17,11 +17,21 @@ from __future__ import annotations
 from typing import Iterable
 
 from gateway.platforms._shared import get_scoped_secret
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
 
 OPTIN_TRUTHY = frozenset({"true", "1", "yes"})
 
 
 class OwnAccessPolicyMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _allow_from = WhatsAppAdapter._allow_from
+        _dm_policy: str
+        _group_allow_from: set[str]
+        _group_policy: str
+
     ALLOW_ALL_ENV_PREFIX: str = ""
 
     def __init_subclass__(cls, **kwargs):

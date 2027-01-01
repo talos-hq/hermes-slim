@@ -669,7 +669,7 @@ def _build_rename_summary(*, before_names: set[str], after_report: list[dict[str
     if total > SHOW:
         lines.append(f"  … and {total - SHOW} more")
     lines.append("full report: hermes curator status")
-    umbrellas = sorted({e.get("into") for e in diff.consolidated if e.get("into")})
+    umbrellas = sorted({e["into"] for e in diff.consolidated if e.get("into")})
     if umbrellas:
         lines.append(f"keep an umbrella stable: hermes curator pin {umbrellas[0]}")
     return "\n".join(lines)
@@ -690,7 +690,7 @@ def _rewrite_cron_refs(consolidated: list[dict[str, Any]], pruned: list[dict[str
         return {"rewrites": [], "jobs_updated": 0, "jobs_scanned": 0, "error": str(e)}
 
 
-def _write_file(path: Path, label: str, render: Any) -> bool:
+def _write_file(path: Path, label: str, render: Callable[[], str] | dict[str, Any]) -> bool:
     """Best-effort write of *render()* (or the JSON dump of a non-callable payload); True once written.
     Rendering runs inside the guard so a serialisation error is logged, not raised; a partial file a
     failed write left behind is removed, so an existing report file is always a complete one."""
@@ -824,7 +824,7 @@ def _render_report_markdown(p: dict[str, Any]) -> str:
         f"- state transitions (active ↔ stale ↔ archived): **{counts.get('state_transitions', 0)}**", "",
     ]
     for key, title, intro, render, show, hint in _REPORT_SECTIONS:
-        items = p.get(key) or []
+        items: Any = p.get(key) or []
         if key == "cron_rewrites":  # lets users audit that the auto-rewrite did the right thing
             items = items.get("rewrites") or []
         if not items:

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+from typing import Any
 import logging
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ def vault_prompt_scope(turn, agent):
     from agent.vault_backends import unlock
     authority, session_id, _generation = turn._approval_owner
 
-    def ask(method, params, timeout):
+    def ask(method, params, timeout) -> str:
         # A request no viewer answered (none attached, an error response, a timeout) is not a decline:
         # the tool must not tell the agent the user declined a card they were never shown.
         from gateway.session_server_requests import ask_viewer_result
@@ -58,7 +59,8 @@ def vault_prompt_scope(turn, agent):
             cancelled=lambda: bool(getattr(agent, "_interrupt_requested", False)))
         if result is None:
             raise unlock.VaultPromptUnavailable
-        return result.get("value") if isinstance(result.get("value"), str) else ""
+        value: Any = result.get("value")
+        return value if isinstance(value, str) else ""
 
     def unlock_prompt(backend, display_name):
         return ask("vault.unlock_prompt", {"backend": backend, "display_name": display_name}, UNLOCK_TIMEOUT_S)

@@ -43,6 +43,8 @@ class SyntheticHeavyAgent:
     ``clear_interrupt`` plus the ``model``/``provider``/``session_*`` attributes consumed by
     ``_get_usage`` and ``_session_info``). Never opens a socket or spawns a subprocess."""
 
+    _process_owner_task_ids: set[str]  # annotation only: AIAgent declares the same (agent/_agent_state.py)
+
     def __init__(self, session_id: str, *, model: str = "synthetic-heavy") -> None:
         self.session_id, self.model, self.provider, self.api_mode = session_id, model, "synthetic", "chat_completions"
         self.base_url = self.api_key = self.platform = self._cached_system_prompt = ""

@@ -97,7 +97,7 @@ def _gh(argv: list[str]) -> str:
     return subprocess.check_output(argv, text=True, encoding="utf-8")
 
 
-def version_from_tag(ref: str) -> str | None:
+def version_from_tag(ref: str | None) -> str | None:
     """The version a final release tag names, or None for anything else.
 
     ``-rc`` claims, build-metadata identities and non-``v`` receipt namespaces

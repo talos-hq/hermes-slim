@@ -65,7 +65,7 @@ def clear_if_stale(session_key: str, timeout: float = DEFAULT_TIMEOUT_SECONDS) -
         return stale
 
 
-async def resolve(session_key: str, confirm_id: str, choice: str,
+async def resolve(session_key: str, confirm_id: str | None, choice: str,
                   timeout: float = DEFAULT_TIMEOUT_SECONDS) -> Optional[str]:
     """Run the pending handler with ``choice`` ("once" / "always" / "cancel").
 

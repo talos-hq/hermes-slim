@@ -54,8 +54,9 @@ def add_slides(prs, spec):
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Fill {{tokens}} in a .pptx template and optionally "
                     "append slides using the template's own layouts.",

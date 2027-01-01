@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Bot-relay JSON-RPC handlers — the gateway side of cross-connection A2A. Connections ARE the
 peer set: the Desktop owns every gateway socket and relays between them via four doors on EACH
 gateway: ``roster.sync`` (push OTHER connections' agents so ``message_agent`` resolves them),
@@ -10,6 +11,11 @@ import logging
 from pathlib import Path
 
 from .method_ctx import HandlerRegistry
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.transport import current_transport
+    from .server import _err, _ok
 
 _registry = HandlerRegistry()
 method = _registry.method

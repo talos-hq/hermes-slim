@@ -56,6 +56,7 @@ def probe():
                 [sys.executable, __file__, "--child", "progress"])))
             thread.start()
             log = Path(temp) / "logs" / "update.log"
+            text = ""
             while time.monotonic() - started < 5:
                 text = log.read_text(encoding="utf-8") if log.exists() else ""
                 if "build-progress" in text:

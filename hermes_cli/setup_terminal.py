@@ -2,6 +2,7 @@
 setup.py names are resolved through the module object so test patches on ``hermes_cli.setup.<name>``
 take effect; setup.py re-exports the public entry points."""
 
+from typing import Any
 import json
 import logging
 import os
@@ -11,7 +12,7 @@ from tools import tool_backend_helpers
 logger = logging.getLogger("hermes_cli.setup")
 
 from hermes_cli.config_defaults import DEFAULT_SANDBOX_IMAGE as _SANDBOX_IMAGE, DEFAULT_VERCEL_IMAGE
-_RUN_KW = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
+_RUN_KW: dict[str, Any] = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def _prompt_vercel_sandbox_settings(config: dict):
@@ -251,7 +252,7 @@ def _setup_backend_ssh(config: dict) -> None:
 def _setup_backend_plugin(config: dict, backend: str) -> None:
     try:
         from agent.terminal_env_registry import get_provider
-        provider = get_provider(backend)
+        provider: Any = get_provider(backend)
         _setup.print_success(f"Terminal backend: {provider.display_name}")
         for line in provider.setup_instructions():
             _setup.print_info(line)
@@ -301,7 +302,7 @@ def setup_terminal_backend(config: dict):
     if terminal_idx == len(backends):
         _setup.print_info(f"Keeping current backend: {current_backend}")
         return
-    selected_backend = backends[terminal_idx][0] if 0 <= terminal_idx < len(backends) else None
+    selected_backend = backends[terminal_idx][0]  # prompt_choice returns an index into terminal_choices
     config.setdefault("terminal", {})["backend"] = selected_backend
     # Plugin names shadow only the ssh built-in (dispatch order of the original chain).
     handler = _TERMINAL_BACKEND_SETUP.get(selected_backend)

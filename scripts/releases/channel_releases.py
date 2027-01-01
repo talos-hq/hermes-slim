@@ -127,7 +127,8 @@ def admit_transaction(policy: str, env: dict, *, require_published: bool = False
         if parse_attempt_ref(tag) is None:
             raise ChannelError("Invalid protected release tag")
     else:
-        if release_version(tag) is None or not is_release_version(release_version(tag)):
+        version = release_version(tag)
+        if version is None or not is_release_version(version):
             raise ChannelError("Invalid protected release tag")
         if (policy == "canary-release") != is_canary_tag(tag):
             raise ChannelError("Protected release policy/tag mismatch")
@@ -143,11 +144,13 @@ def admit_transaction(policy: str, env: dict, *, require_published: bool = False
         if (env.get("GITHUB_EVENT_NAME") not in {"workflow_dispatch", "workflow_run", "schedule"}
                 or env.get("GITHUB_WORKFLOW_REF") not in expected):
             raise ChannelError("Protected publication requires its stable release controller")
+        attempt = parse_attempt_ref(tag)
+        assert attempt is not None  # checked above for the stable policy
         try:
             # final_context binds the final vX.Y.Z receipt to the claim; the
             # release tag env carries the attempt ref, so patch the payload tag.
             _verified_tag, verified_commit, _claim = stable.final_context(
-                {**env, "RELEASE_TAG": f"v{parse_attempt_ref(tag)[0]}"}, run=run)
+                {**env, "RELEASE_TAG": f"v{attempt[0]}"}, run=run)
         except (ValueError, subprocess.CalledProcessError) as error:
             raise ChannelError(str(error)) from error
         return tag, verified_commit

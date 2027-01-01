@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import Any
 
 
 def build_identity(repo: Path, builder: str, platform_tag: str, python_abi: str) -> dict[str, str]:
@@ -36,7 +37,7 @@ def write_manifest(payload: Path, identity: dict[str, str], **metadata: str) -> 
     wheels = sorted((payload / "wheelhouse").glob("*.whl"))
     if not wheels:
         raise ValueError("cannot cache an empty wheelhouse")
-    index = {
+    index: dict[str, Any] = {
         **metadata,
         "schemaVersion": 2,
         "inputs": identity,

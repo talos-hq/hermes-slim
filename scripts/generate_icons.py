@@ -101,6 +101,7 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import Any
 
 from defusedxml import ElementTree as SafeET
 from PIL import IcnsImagePlugin, IcoImagePlugin, Image
@@ -791,7 +792,7 @@ def build_logo_image(art: IconArt, dark: bool = False) -> Image.Image:
     return render_svg(svg, (W, H))
 
 
-def target_bytes(art: IconArt, kind: str, arg: object) -> bytes:
+def target_bytes(art: IconArt, kind: str, arg: Any) -> bytes:
     """Produce the exact bytes for one target. Shared by write + check."""
     if kind == "svg":
         return art.master.encode("utf-8")

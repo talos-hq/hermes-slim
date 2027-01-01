@@ -43,7 +43,7 @@ class CanonicalProfileRow(ProfileRow):
 
 
 class CanonicalProfilesResult(ProfilesListResult):
-    profiles: list[CanonicalProfileRow]
+    profiles: list[CanonicalProfileRow]  # pyright: ignore[reportIncompatibleVariableOverride]  # narrower rows
 
 
 class CanonicalProfilesParams(ProfileParams):

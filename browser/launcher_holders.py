@@ -29,7 +29,7 @@ import logging
 import os
 import time
 from pathlib import Path
-from typing import Iterator, Optional
+from typing import Any, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -81,10 +81,11 @@ def nt_lock_failure(exc: OSError, records: Path, expired: bool) -> Optional[OSEr
 
 def _lock_nt(fd: int, records: Path, blocking: bool) -> bool:
     import msvcrt
+    win_msvcrt: Any = msvcrt
     deadline = time.monotonic() + _NT_LOCK_TIMEOUT_S
     while True:
         try:
-            msvcrt.locking(fd, msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
+            win_msvcrt.locking(fd, win_msvcrt.LK_LOCK if blocking else win_msvcrt.LK_NBLCK, 1)
             return True
         except OSError as exc:
             failure = nt_lock_failure(exc, records, not blocking or time.monotonic() >= deadline)

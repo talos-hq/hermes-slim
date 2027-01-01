@@ -7,12 +7,15 @@ import csv
 import json
 import os
 import sys
+from typing import Any
 
 
 def _reconfigure_stdio() -> None:
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(encoding="utf-8")
+            reconfigure = getattr(stream, "reconfigure", None)
+            if reconfigure is not None:
+                reconfigure(encoding="utf-8")
         except Exception:
             pass
 
@@ -116,7 +119,7 @@ def read_fields(path: str, password: str | None) -> dict:
         ftype = FIELD_TYPES.get(str(field.get("/FT")), str(field.get("/FT")))
         value = field.get("/V")
         states = field.get("/_States_")
-        entry = {"type": ftype, "value": None if value is None else str(value)}
+        entry: dict[str, Any] = {"type": ftype, "value": None if value is None else str(value)}
         if states:
             entry["options"] = [str(s) for s in states]
         out[name] = entry

@@ -9,6 +9,14 @@ from typing import Optional
 
 from gateway.platforms.event import MessageEvent
 from gateway.platforms.helpers import cancel_task
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Callable
+
+    from gateway.platforms.base import BasePlatformAdapter
+    from plugins.platforms.telegram.adapter import TelegramAdapter
+    from telegram.ext import Application
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
@@ -34,6 +42,30 @@ def _insert_by_arrival(held: list, event: MessageEvent) -> None:
 class TelegramHeldInboundMixin:
     """Hold / redispatch / hand-over of inbound events for ``TelegramAdapter``."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _accept_update = TelegramAdapter._accept_update
+        _app: Optional[Application]
+        _committed_flush_tasks: dict[tuple[str, str], asyncio.Task]
+        _go_fatal_network = TelegramAdapter._go_fatal_network
+        _is_permanent_fatal = TelegramAdapter._is_permanent_fatal
+        _media_group_events: dict[str, MessageEvent]
+        _media_group_tasks: dict[str, asyncio.Task]
+        _pending_photo_batch_tasks: dict[str, asyncio.Task]
+        _pending_photo_batches: dict[str, MessageEvent]
+        _pending_text_batch_tasks: dict[str, asyncio.Task]
+        _pending_text_batches: dict[str, MessageEvent]
+        _polling_error_callback_ref: Optional[Callable[[Exception], None]]
+        _polling_heartbeat_loop = TelegramAdapter._polling_heartbeat_loop
+        _recovery_in_flight = TelegramAdapter._recovery_in_flight
+        _restart_task_attr = TelegramAdapter._restart_task_attr
+        _should_drop_delayed_delivery = TelegramAdapter._should_drop_delayed_delivery
+        _start_polling_once = TelegramAdapter._start_polling_once
+        _teardown_started = TelegramAdapter._teardown_started
+        _webhook_mode: bool
+        handle_message = TelegramAdapter.handle_message
+        has_fatal_error = BasePlatformAdapter.has_fatal_error
+        name = BasePlatformAdapter.name
+
     async def stop_inbound(self) -> None:
         """Gateway drain: stop getUpdates while the message handler is still installed (#143122).
 
@@ -51,7 +83,7 @@ class TelegramHeldInboundMixin:
         self._polling_generation = getattr(self, "_polling_generation", 0) + 1
         self._polling_progress_event = asyncio.Event()
         updater = getattr(self._app, "updater", None) if self._app else None
-        if getattr(updater, "running", False):
+        if updater is not None and getattr(updater, "running", False):
             await _await_with_thread_deadline(updater.stop(), timeout=_UPDATER_STOP_TIMEOUT, label="stop_inbound")
 
     async def settle_inbound_for_restart(self) -> bool:

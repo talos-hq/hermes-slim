@@ -232,7 +232,7 @@ def cmd_user(a, token):
 
 
 def cmd_doctor(a, token):
-    report = {"oauth_credentials": bool(oauth_credentials()), "user_agent": USER_AGENT}
+    report: dict[str, object] = {"oauth_credentials": bool(oauth_credentials()), "user_agent": USER_AGENT}
     if token:
         try:
             _api("/r/announcements/hot", token, limit=1)

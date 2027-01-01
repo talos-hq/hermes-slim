@@ -8,7 +8,7 @@ import contextvars
 import inspect
 import json
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
@@ -83,7 +83,7 @@ class _ManagedAttempt:
             runtime.relay, self.relay_request, relay_request_body=self.body, metadata=metadata
         )
         self.operation = _relay_operation_name(name, metadata)
-        self.relay_kwargs = {
+        self.relay_kwargs: dict[str, Any] = {
             "handle": self.parent, "metadata": _relay_metadata(name, metadata), "model_name": model_name,
             "codec": _codec(runtime.relay, metadata), "response_codec": _codec(runtime.relay, metadata),
         }
@@ -266,7 +266,7 @@ def _aclose_on_loop(loop: asyncio.AbstractEventLoop, stream: Any) -> bool:
     ``_ACLOSE_TIMEOUT``. Returns False when the attempt is abandoned: the daemon
     thread still owns the running loop, so the caller must leave it open rather
     than ``loop.close()`` under it."""
-    close = getattr(stream, "aclose", None)
+    close: Callable[[], Awaitable[Any]] | None = getattr(stream, "aclose", None)
     if not callable(close):
         return True
 
@@ -485,14 +485,17 @@ class ManagedLlmStream(Iterator[Any]):
         if self._prefetched_chunks:
             return self._prefetched_chunks.pop()
         if self._loop is None:
+            assert self._stream is not None  # next(None) already fails on the line below
             chunk = next(self._stream, self)  # self: exhausted sentinel
             if chunk is self or (self._accept_chunk is not None and not self._accept_chunk(chunk)):
                 self._close(logical_outcome="cancelled")
                 raise StopIteration
             return chunk
 
+        owner: Any = self  # late read of _stream inside the coroutine, as before
+
         async def next_chunk() -> Any:
-            return await anext(self._stream)
+            return await anext(owner._stream)
 
         try:
             chunk = self._loop.run_until_complete(next_chunk())
@@ -582,7 +585,7 @@ class ManagedLlmStream(Iterator[Any]):
                 except Exception as exc:
                     self._keep_first_close_error(exc)
             self._finish_logical(logical_outcome, error)
-            if close_loop:
+            if loop is not None and close_loop:
                 loop.close()
         finally:
             self._release_runtime_lease()
@@ -599,7 +602,7 @@ class ManagedLlmStream(Iterator[Any]):
 stream = ManagedLlmStream
 
 
-_ANTHROPIC_APPEND_DELTAS = {"text_delta": "text", "thinking_delta": "thinking", "signature_delta": "signature"}
+_ANTHROPIC_APPEND_DELTAS: dict[str | None, str] = {"text_delta": "text", "thinking_delta": "thinking", "signature_delta": "signature"}
 
 
 class AnthropicStreamAccumulator:
@@ -652,7 +655,7 @@ class AnthropicStreamAccumulator:
                 usage = {**current_usage, **{k: v for k, v in usage.items() if v is not None}}
             self._message["usage"] = usage
 
-    _EVENT_HANDLERS = {
+    _EVENT_HANDLERS: dict[str | None, Callable[..., Any]] = {
         "message_start": _on_message_start, "content_block_start": _on_content_block_start,
         "content_block_delta": _on_content_block_delta, "message_delta": _on_message_delta,
     }
@@ -855,7 +858,8 @@ def _restore_provider_message_extensions(
 ) -> None:
     """Restore provider wire fields that Relay's typed codec cannot represent."""
     message_lists = tuple(body.get("messages") for body in (original, final, baseline, intercepted))
-    if not all(isinstance(m, list) for m in message_lists) or len({len(m) for m in message_lists}) != 1:
+    if not all(isinstance(m, list) for m in message_lists) or len(
+            {len(m) for m in message_lists if isinstance(m, list)}) != 1:
         return
     for messages in zip(*message_lists, strict=True):
         if not all(isinstance(message, dict) for message in messages):
@@ -954,7 +958,8 @@ def _json_equal(left: Any, right: Any) -> bool:
 
 
 def _run_awaitable(
-    value: Any, *, loop_error: str = "Synchronous Relay LLM execution cannot run on an event-loop thread",
+    value: Coroutine[Any, Any, Any],
+    *, loop_error: str = "Synchronous Relay LLM execution cannot run on an event-loop thread",
 ) -> Any:
     if not inspect.isawaitable(value):
         return value

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 # The installers run this file directly under an isolated interpreter, which
 # leaves the checkout off sys.path. Same idiom as hermes_cli/_launchers.py.
@@ -245,8 +246,8 @@ def main(argv: list[str] | None = None) -> int:
     # Called inside an update tree (venv_sync's interrupted-update finish), the prepared child
     # keeps the checkout lock this bootstrap inherited.
     fds = checkout_lock_fds(root)
-    return subprocess.call(command, cwd=root, env=activation_environment(root),
-                           **({"pass_fds": fds} if fds else {}))
+    pass_kwargs: dict[str, Any] = {"pass_fds": fds} if fds else {}
+    return subprocess.call(command, cwd=root, env=activation_environment(root), **pass_kwargs)
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ from agent.custom_entry_pool import entry_scoped_pool
 logger = logging.getLogger(__name__)
 
 
-def _normalize_api_key(raw: Any) -> str | Callable[[], str]:
+def _normalize_api_key(raw: Any) -> str | Callable[..., Any]:
     """A key_cmd/Entra callable passes through uncalled; strings are stripped; anything else is ''."""
     if callable(raw) and not isinstance(raw, str):
         return raw
@@ -115,5 +115,5 @@ def fast_catalog_provider(runtime: dict[str, Any], main_provider: str) -> str:
     owns = found is not None and custom_entry_for_endpoint(str(runtime.get("base_url") or ""), requested) == found
     # The entry's ``providers:`` key (``custom:<name>`` spellings included), never a built-in's: a
     # registry name would read that provider's catalog and send its fast model to this entry's URL.
-    key = str(found[1].get("provider_key") or "") if owns else ""
+    key = str(found[1].get("provider_key") or "") if owns and found is not None else ""
     return key if key and not is_known_auth_provider(key) else main_provider

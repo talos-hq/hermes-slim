@@ -204,7 +204,7 @@ def _render_apikey_providers(ctx):
             models = probe_lmstudio_models(api_key=_status.get_env_value("LM_API_KEY") or "",
                                            base_url=base, timeout=1.5)
             ok = models is not None
-            msg = f"reachable ({len(models)} model(s)) at {base}" if ok else f"unreachable at {base}"
+            msg = f"reachable ({len(models)} model(s)) at {base}" if models is not None else f"unreachable at {base}"
         except AuthError:
             ok, msg = False, "auth rejected — set LM_API_KEY"
         _status._row("LM Studio", ok, msg, 16, " ")

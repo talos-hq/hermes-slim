@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import Optional
+from typing import Any, Optional
 
 # Hard cap on scanned text: scanners are advisory, so bound worst-case runtime.
 # The whole input is still scanned — just in bounded chunks of this size — so a
@@ -172,10 +172,11 @@ _SCOPE_SETS = {"all": ("all", "context", "strict"), "context": ("context", "stri
 
 def _compile() -> dict[str, list[tuple[re.Pattern, str]]]:
     compiled: dict[str, list[tuple[re.Pattern, str]]] = {"all": [], "context": [], "strict": []}
+    re_internal: Any = re  # re._parser is the runtime parser module; the stubs do not declare it
     for pattern, pid, scope in _PATTERNS:
         if scope not in _SCOPE_SETS:
             raise ValueError(f"threat_patterns: unknown scope {scope!r} for pattern {pid!r}")
-        if (width := re._parser.parse(pattern).getwidth()[1]) > _CHUNK_OVERLAP:
+        if (width := re_internal._parser.parse(pattern).getwidth()[1]) > _CHUNK_OVERLAP:
             raise ValueError(f"threat_patterns: pattern {pid!r} can match {width} chars, "
                              f"wider than the {_CHUNK_OVERLAP}-char chunk overlap")
         for s in _SCOPE_SETS[scope]:

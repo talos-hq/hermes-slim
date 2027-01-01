@@ -12,6 +12,13 @@ from agent.credits_tracker import AgentNotice
 from agent.manual_compression_feedback import summary_blocked_by_data_policy
 from agent.notice_clear import deliver_notice_clear
 from agent.session_activity import ActivityProvenance
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import Any, Callable
+
+    from agent.activity_tracking import ActivityTrackingMixin
+    from agent.stream_delivery import StreamDeliveryMixin
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -38,6 +45,15 @@ def deliver_kept_startup_notices(agent) -> None:
 
 class StatusOutputMixin:
     """Status/warning/notice emission and retry-chatter buffering (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _executing_tools: bool
+        _has_stream_consumers = StreamDeliveryMixin._has_stream_consumers
+        _touch_activity = ActivityTrackingMixin._touch_activity
+        _print_fn: Callable[..., Any] | None
+        log_prefix: str
+        quiet_mode: bool
+        tool_progress_callback: Callable[..., Any] | None
 
     def _safe_print(self, *args, diagnostic: bool = False, **kwargs):
         """Print that swallows broken pipes / closed stdout (headless stdout can vanish mid-session);

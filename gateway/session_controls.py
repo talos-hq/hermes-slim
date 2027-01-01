@@ -8,6 +8,8 @@ from functools import partial
 from pathlib import Path
 import sqlite3
 import uuid
+from collections.abc import Callable
+from typing import Any
 
 from gateway.config import Platform
 from gateway.session_contract import (
@@ -26,7 +28,7 @@ logger = logging.getLogger(__name__)
 def _refusal_data(exc: AuthorityRefusal) -> dict:
     """The ``error.data`` for one ``AuthorityRefusal``: always the reason, plus the field and the
     detail when the raiser named them."""
-    data = {'reason': exc.reason}
+    data: dict[str, Any] = {'reason': exc.reason}
     for key in ('field', 'detail'):
         value = getattr(exc, key, None)
         if value:
@@ -279,6 +281,7 @@ class AuthorityConnection:
     def handlers(self):
         """Method → handler for every verb ``dispatch`` serves outside the group controls; each
         name is declared in ``tui_gateway/contracts`` (``METHODS`` or ``CANONICAL_METHODS``)."""
+        handlers: dict[str, Callable[..., Any]]
         handlers = {'session.create': self.create, 'ping': self.ping, 'runtime.describe': self.describe,
                     'commands.catalog': self.command_catalog, 'complete.slash': self.slash_completions,
                     'plugins.list': self.plugins_list, 'command.observe': self.command_observe,
@@ -443,9 +446,11 @@ class AuthorityConnection:
                         'data': {'reason': 'unknown_method'}}}
                 else:
                     result = await handlers[method](ref, params)
+                    assert contract is not None  # every dispatched method has a wire contract
                     if isinstance(result, DeferredReply):  # answered off the serial dispatch
                         check_params_accepted(contract, original_params)
                         return result.start(self, rid, partial(check_result, contract))
+            assert contract is not None  # a group method without a contract cannot be checked
             check_params_accepted(contract, original_params)
             check_result(contract, result)
             return {'jsonrpc': '2.0', 'id': rid, 'result': result}
@@ -773,6 +778,7 @@ class AuthorityConnection:
         # Read-only mount (#85303): an ended row stays ended until the first admitted turn
         # reopens it (``reopen_local_session`` in the drain), so opening a finished chat
         # never re-lights DB-derived liveness with no new activity.
+        assert ref is not None  # every resolution above returns a ref or raises
         self.authority.authorize(self.actor, ref, 'session:read')
         mounted = self.authority.sessions[ref.session_id].source
         replay_from = replay_from if ref.session_id == requested else None
@@ -901,7 +907,8 @@ class AuthorityConnection:
         # replays that choice instead of picking up images staged after it.
         records_staged = (not explicit_attachments and not self.explicit_attachments_client()
                           and staged_key not in self._admitted_staged)
-        consumed_staged = list(submission.payload.get('attachments') or ()) if records_staged else []
+        staged_attachments: Any = submission.payload.get('attachments') if records_staged else None
+        consumed_staged = list(staged_attachments or ()) if records_staged else []
         self.authority.authorize(self.actor, ref, 'session:submit')
         from gateway.session_inbox import continue_if_inbox
         await continue_if_inbox(self, ref)  # a finished inbox run becomes this client's chat, once
@@ -1022,7 +1029,7 @@ class AuthorityConnection:
             raise
         # The branching viewer navigates straight into its new child; attach it
         # here (create parity) so the first submit is not refused as a stranger.
-        child = result.get('branched_session_id') if isinstance(result, dict) else None
+        child: Any = result.get('branched_session_id') if isinstance(result, dict) else None
         if child and child not in self.subscriptions:
             await self.resume(SessionRef(ref.profile_id, child), {})
         return result

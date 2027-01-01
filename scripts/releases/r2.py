@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone, UTC
-from typing import Callable, Iterable, Iterator, cast
+from typing import Callable, Iterable, Iterator, Mapping, Sequence, cast
 from urllib.parse import quote, urlparse
 
 from scripts.releases.r2_scope import R2Scope
@@ -212,6 +212,8 @@ def r2_headers(
 
 def _connection(url: str, timeout: float) -> http.client.HTTPConnection:
     parsed = urlparse(url)
+    # HTTPConnection(None) already fails inside http.client; this only narrows the type.
+    assert parsed.hostname is not None
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     if parsed.scheme == "https":
         import ssl
@@ -423,8 +425,9 @@ def signed_request(
             continue
         finally:
             conn.close()
-            if body_iter is not None and hasattr(body_iter, "close"):
-                body_iter.close()
+            body_close = getattr(body_iter, "close", None)
+            if body_close is not None:
+                body_close()
         response = Response(res.status, res.getheaders(), data)
         if 200 <= response.status < 300:
             return response
@@ -745,7 +748,7 @@ def _is_windows_reserved(value: str) -> bool:
     return False
 
 
-def relative_artifact_path(value: str) -> str:
+def relative_artifact_path(value: str | None) -> str:
     """Validate the original path before any filesystem normalization."""
     if (not isinstance(value, str) or not value or value.startswith("/")
             or any(part in ("", ".", "..") for part in value.split("/"))
@@ -896,9 +899,10 @@ def put_object(
         size = os.path.getsize(payload)
         body_hash = file_sha256(payload)
 
-        def body_iter_factory() -> Iterable[bytes]:
+        def stream_body() -> Iterable[bytes]:
             return stream_file(payload)
 
+        body_iter_factory = stream_body
         body: bytes | None = None
     else:
         size = len(payload)
@@ -1146,19 +1150,19 @@ def copy_object(
     print(f"OK r2: copied {source.key} -> {dest_key} ({source.size} bytes)")
 
 
-def finalize(tag: str, dir: str, variant: str | None = None, archive: str | None = None,
+def finalize(tag: str, dir: str | Path, variant: str | None = None, archive: str | None = None,
              verify_bytes: bool = True) -> None:
     """Lazy re-export of the Darwin finalize so callers can treat
     scripts.releases.r2 as the single transport surface."""
     from . import darwin as darwin_module
 
-    darwin_module.finalize(tag=tag, dir=dir, variant=variant, archive=archive, verify_bytes=verify_bytes)
+    darwin_module.finalize(tag=tag, dir=str(dir), variant=variant, archive=archive, verify_bytes=verify_bytes)
 
 
 def put(
     tag: str,
     key: str,
-    file: str,
+    file: str | Path,
     key_is_full: bool = False,
     immutable: bool = False,
 ) -> None:
@@ -1169,7 +1173,7 @@ def put(
     now = amz_timestamp()
     key_path = key if key_is_full else staging_key_for(tag, key)
     conditions = {"If-None-Match": "*"} if immutable else {}
-    put_object(creds, base, bucket, key_path, file, now, content_type_for(key), conditions)
+    put_object(creds, base, bucket, key_path, str(file), now, content_type_for(key), conditions)
 
 
 # ---------------------------------------------------------------------------
@@ -1353,7 +1357,7 @@ def _feed_bundle_uris(appinstaller_xml: str | None) -> list[str]:
 
 def stale_feed_bundle_keys(
     keys: list[str],
-    feed_xml_by_dir: dict[str, list[str | None]],
+    feed_xml_by_dir: Mapping[str, Sequence[str | None]],
     last_modified_ms: dict[str, float] | None = None,
     cutoff_ms: float = float("-inf"),
 ) -> list[str]:
@@ -1623,7 +1627,8 @@ def main(argv: list[str] | None = None) -> None:
         print(USAGE, file=sys.stderr)
         raise SystemExit(2)
     cmd, rest = argv[0], argv[1:]
-    args: dict[str, str | bool] = {}
+    values: dict[str, str] = {}
+    switches: set[str] = set()
     i = 0
     while i < len(rest):
         flag = rest[i]
@@ -1632,25 +1637,25 @@ def main(argv: list[str] | None = None) -> None:
             if i >= len(rest):
                 print(USAGE, file=sys.stderr)
                 raise SystemExit(2)
-            args[flag[2:]] = rest[i]
+            values[flag[2:]] = rest[i]
         elif flag in _BOOL_FLAGS:
-            args[flag[2:]] = True
+            switches.add(flag[2:])
         else:
             print(USAGE, file=sys.stderr)
             raise SystemExit(2)
         i += 1
 
     if cmd == "put":
-        tag = args.get("tag") or os.environ.get("HERMES_PAYLOAD_TAG")
-        key, file = args.get("key"), args.get("file")
+        tag = values.get("tag") or os.environ.get("HERMES_PAYLOAD_TAG")
+        key, file = values.get("key"), values.get("file")
         if not tag or not key or not file:
             print(USAGE, file=sys.stderr)
             raise SystemExit(2)
-        immutable = bool(args.get("immutable"))
+        immutable = "immutable" in switches
         if not immutable:
             # Preserve the JS CLI's derivation: darwin artifact staging keys
             # are immutable per-release (rerun-safe via If-None-Match: *).
-            key_path = key if args.get("key-is-full") else staging_key_for(str(tag), str(key))
+            key_path = key if "key-is-full" in switches else staging_key_for(str(tag), str(key))
             immutable = key_path.startswith("releases/tag/") and bool(
                 re.search(r"-mac-(?:arm64|x64)\.(?:zip|dmg)(?:\.blockmap)?$", key_path)
             )
@@ -1658,31 +1663,31 @@ def main(argv: list[str] | None = None) -> None:
             tag=tag,
             key=key,
             file=file,
-            key_is_full=bool(args.get("key-is-full")),
-            immutable=bool(args.get("immutable")) or immutable,
+            key_is_full="key-is-full" in switches,
+            immutable="immutable" in switches or immutable,
         )
     elif cmd == "finalize":
-        tag, dir_path = args.get("tag"), args.get("dir")
+        tag, dir_path = values.get("tag"), values.get("dir")
         if not tag or not dir_path:
             print(USAGE, file=sys.stderr)
             raise SystemExit(2)
         from . import darwin as darwin_module
 
-        darwin_module.finalize(tag=tag, dir=dir_path, variant=args.get("variant"))
+        darwin_module.finalize(tag=tag, dir=dir_path, variant=values.get("variant"))
     elif cmd == "list":
-        listing = list_objects(prefix=str(args.get("prefix") or ""))
+        listing = list_objects(prefix=str(values.get("prefix") or ""))
         for key in listing["keys"]:
             print(key)
     elif cmd == "prune-canaries":
         try:
-            keep_days = int(args.get("keep-days", ""))
+            keep_days = int(values.get("keep-days", ""))
         except ValueError:
             print(USAGE, file=sys.stderr)
             raise SystemExit(2)
         if keep_days <= 0:
             print(USAGE, file=sys.stderr)
             raise SystemExit(2)
-        prune(keep_days, dry_run=bool(args.get("dry-run")))
+        prune(keep_days, dry_run="dry-run" in switches)
     else:
         print(USAGE, file=sys.stderr)
         raise SystemExit(2)

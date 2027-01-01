@@ -173,7 +173,8 @@ def _list_transitions(old_names: set[str], new_names: set[str], kind: str, namer
 
 def _toolset_transitions(old: dict, new: dict) -> Iterable[tuple[str, str, str]]:
     def scope(config: dict) -> tuple[Any, Any]:
-        agent = config.get("agent") if isinstance(config.get("agent"), dict) else {}
+        agent = config.get("agent")
+        agent = agent if isinstance(agent, dict) else {}
         return config.get("platform_toolsets"), agent.get("disabled_toolsets")
 
     if scope(old) == scope(new):

@@ -157,5 +157,5 @@ def forget_retired(authority, session_id):
     from gateway.session_local_recovery import local_adapter_map
     local = local_adapter_map(authority).get(Platform.LOCAL)
     saved = local.sources.get(session_id) if local is not None else None
-    if saved is not None:
+    if saved is not None and local is not None:
         local.forget(saved[0], route)

@@ -13,16 +13,18 @@ from __future__ import annotations
 import functools
 import ntpath
 import os
+from typing import Any
 
 
 @functools.cache
 def _system_directory() -> str:
     import ctypes
 
+    win_ctypes: Any = ctypes
     buf = ctypes.create_unicode_buffer(260)
-    length = ctypes.WinDLL("kernel32", use_last_error=True).GetSystemDirectoryW(buf, len(buf))
+    length = win_ctypes.WinDLL("kernel32", use_last_error=True).GetSystemDirectoryW(buf, len(buf))
     if not 0 < length < len(buf):
-        raise ctypes.WinError(ctypes.get_last_error())
+        raise win_ctypes.WinError(win_ctypes.get_last_error())
     return buf.value
 
 

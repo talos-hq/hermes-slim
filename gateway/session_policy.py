@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
 
 from persistence.core.errors import AuthorityRefusal
 
@@ -772,6 +773,7 @@ def _extract_config_secrets(value, private, path=()):
     containers = {'env', 'headers', 'extra_headers', 'docker_env', 'docker_extra_args',
                   'terminal_docker_env', 'terminal_docker_extra_args'}
     items = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    container: Any = value  # a dict or a list: ``key`` is a str for the first and an index for the second
     for key, child in items:
         child_path = path + (key,)
         sensitive = isinstance(key, str) and (key.lower() in _SECRET_CONFIG_KEYS
@@ -780,7 +782,7 @@ def _extract_config_secrets(value, private, path=()):
             if private is None:
                 raise AuthorityRefusal('launch_credentials_unavailable')
             private[child_path] = child
-            value[key] = None
+            container[key] = None
         else:
             _extract_config_secrets(child, private, child_path)
 

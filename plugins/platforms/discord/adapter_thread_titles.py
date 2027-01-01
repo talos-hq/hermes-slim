@@ -8,15 +8,20 @@ restart each renamed thread re-renders once.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 try:
     import discord
 except ImportError:  # the adapter does not start without discord.py
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     discord = None
+
+if TYPE_CHECKING:
+    from plugins.platforms.discord.adapter import DiscordAdapter
 
 _MAX_RECORDS = 2000
 
@@ -77,8 +82,9 @@ class SemanticThreadRenames:
 
 class DiscordThreadTitlesMixin:
     _semantic_thread_renames: SemanticThreadRenames
-    _is_forum_parent: Callable[[Any], bool]
-    _get_effective_topic: Callable[..., str | None]
+    if TYPE_CHECKING:  # host methods: the aliases keep DiscordAdapter's real signatures
+        _is_forum_parent = DiscordAdapter._is_forum_parent
+        _get_effective_topic = DiscordAdapter._get_effective_topic
 
     async def _on_platform_raw_thread_update(self, payload: Any) -> None:
         # discord.py updates the cached thread before cached callbacks run, so batched updates

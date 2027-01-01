@@ -87,7 +87,7 @@ class SubagentHandle:
 
 @dataclasses.dataclass(frozen=True)
 class SubagentStatus:
-    handle: SubagentHandle
+    handle: SubagentHandle | Mapping[str, Any]
     state: SubagentState
     updated_at: float
     diagnostic: Optional[str] = None
@@ -95,7 +95,7 @@ class SubagentStatus:
 
 @dataclasses.dataclass(frozen=True)
 class SubagentTerminalState:
-    handle: SubagentHandle
+    handle: SubagentHandle | Mapping[str, Any]
     state: SubagentState
     completed: bool
     timed_out: bool = False
@@ -113,7 +113,7 @@ class SubagentCancelResult:
 
 @dataclasses.dataclass(frozen=True)
 class SubagentResult:
-    handle: SubagentHandle
+    handle: SubagentHandle | Mapping[str, Any]
     terminal_state: SubagentState
     ready: bool
     summary: Optional[str] = None

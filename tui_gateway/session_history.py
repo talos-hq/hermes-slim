@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session history/message shaping: image-ref messages, content coercion, history->wire messages, in-flight
 turn tracking and turn-failure detail. Bodies are rebound onto server.py's globals (method_ctx.bind_module)."""
 
@@ -7,6 +8,19 @@ import re
 
 from .method_ctx import bind_module
 from agent.prompt_builder import STEER_DISPLAY_KIND
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from agent.compaction_display import project_compaction_message_for_display
+    from pathlib import Path
+    from session_rules.turns import describe_skill_invocation
+    from typing import Any
+    from typing import Optional
+    import json
+    import time
+    from .server import _tool_ctx
+    from logging import Logger
+    logger: Logger
 
 # Discord routing note (gateway/run_inbound.py::discord_triggering_note) persisted as user
 # ``content`` by gateways before the authored-text fix; presentation-only heal for those rows.
@@ -405,7 +419,7 @@ def _start_inflight_turn(
     display_metadata: dict | None = None,
 ) -> None:
     now = time.time()
-    turn = {
+    turn: dict[str, object] = {
         "assistant": "", "started_at": now, "streaming": True, "updated_at": now,
         "user": _inflight_text(text),
     }
@@ -420,7 +434,7 @@ def _append_inflight_delta(session: dict, delta: Any) -> None:
     text = "" if delta is None else str(delta)
     if not text:
         return
-    turn = session.get("inflight_turn")
+    turn: dict[str, object] | None = session.get("inflight_turn")
     if not isinstance(turn, dict):
         turn = {"assistant": "", "streaming": True, "user": ""}
     turn.update(assistant=f"{turn.get('assistant') or ''}{text}", streaming=True, updated_at=time.time())
@@ -456,7 +470,7 @@ def _fail_inflight_turn(session: dict, error: Any, error_surface: Optional[dict]
     prompt, partial text and error. Lives until the next turn starts or the session closes. Caller holds history_lock."""
     message = str(error) if not isinstance(error, BaseException) else (str(error) or type(error).__name__)
     now = time.time()
-    turn = session.get("inflight_turn")
+    turn: dict[str, object] | None = session.get("inflight_turn")
     if not isinstance(turn, dict):
         turn = {"assistant": "", "user": "", "started_at": now}
     turn.update(

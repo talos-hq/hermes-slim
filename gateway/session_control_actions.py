@@ -135,6 +135,7 @@ async def publish_async(authority, session_id, *, only_if_present=False, only_if
     live = authority.sessions.get(session_id) if authority is not None else None
     if live is None:
         return
+    assert authority is not None  # a live session exists only under an authority
     live.control_seq += 1
     ticket = live.control_seq
     try:

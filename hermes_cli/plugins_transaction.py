@@ -92,6 +92,15 @@ def _refresh_declared_dependencies(target: Path, staged: Path, manifest: dict, *
             f"Update declined: {reason}. The installed plugin and active environment are unchanged.")
 
 
+def _require_git() -> str:
+    from hermes_cli import plugins_cmd as pc  # health: allow PLC0415 -- the same lazy import update_plugin uses
+
+    git = pc._resolve_git_executable()
+    if git is None:
+        raise pc.PluginOperationError("git is not installed or not in PATH.", failure_class="git_missing")
+    return git
+
+
 def update_plugin(
     target: Path,
     *,
@@ -124,7 +133,7 @@ def update_plugin(
 
     target = target.resolve()
     metadata = pc._read_install_metadata()
-    record = dict(metadata.get(target.name, {}))
+    record: dict[str, Any] = dict(metadata.get(target.name, {}))  # JSON install record: mixed value types
     if catalog_entry is None and record.get("pinned"):
         raise pc.PluginOperationError(f"Plugin '{target.name}' is pinned; reinstall with an explicit --ref to change it.")
     source = catalog_entry.install_identifier if catalog_entry else str(record.get("source") or "")
@@ -174,10 +183,10 @@ def update_plugin(
                 from hermes_cli.plugins_cmd_catalog import write_catalog_sidecar_record
                 write_catalog_sidecar_record(staged, catalog_record, revision)
             else:
+                git = _require_git()
                 # Copy Git metadata and local changes. Autostash only ever touches the copy.
                 shutil.copytree(target, staged, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
                 if feed_revision:
-                    git = pc._resolve_git_executable()
                     _refuse_foreign_checkout(git, target)
                     status = pc._git_or_raise(git, target, "status", "--porcelain", failure_prefix="Could not inspect plugin edits: ")
                     if status.stdout.strip():
@@ -188,7 +197,7 @@ def update_plugin(
                     ok, output = pc._git_pull_plugin_dir(staged)
                     if not ok:
                         raise pc.PluginOperationError(output)
-                revision = pc._git_head_revision(staged, pc._resolve_git_executable())
+                revision = pc._git_head_revision(staged, git)
             merged = carry_user_files(staged) if carry_user_files is not None else None
             manifest = pc._read_manifest_for_install(staged)
             surface_gate(manifest, staged)

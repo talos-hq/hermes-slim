@@ -211,7 +211,8 @@ def bind_api_steps(authority, session_id, *, hosted_dispatch=None, declared_key=
             receipt['room_generation'] = room_generation
 
     from persistence.authority.bindings import NewApiBinding
-    binding = NewApiBinding(session_id=session_id, route=route, storage_source=storage_source, title=title,
+    from persistence.core.identity import SessionId
+    binding = NewApiBinding(session_id=SessionId(session_id), route=route, storage_source=storage_source, title=title,
                             declared_key=declared_key or None, caller_key=caller_key or None,
                             origin=source.to_dict(), entry=entry.to_dict(), receipt=receipt,
                             started_at=now.timestamp())
@@ -272,6 +273,8 @@ def restore_api_session(authority, session_id):
         # Minted under an older home of this store (it moved with its profile): the stored origin
         # still places the turn's runtime scope (``bind_api_session``), so it must name this profile.
         raise AuthorityRefusal('profile_mismatch')
+    if source is None:  # a stored entry without an origin names no API chat to restore
+        raise AuthorityRefusal('admission_conflict')
     _pin_api_identity(authority.runner, source, transport_profile=entry.transport_profile)
     row = persistence.sessions.get(session_id)
     if (receipt.session_id != session_id or entry.session_id != session_id

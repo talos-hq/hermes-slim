@@ -194,9 +194,11 @@ def bundled_sibling(directory: str, stem: str = "gateway_env") -> Any:
     if not path.is_file():
         return None
     spec = importlib.util.spec_from_file_location(f"_hermes_bundled_{stem}_{directory}", path)
+    assert spec is not None  # module_from_spec(None) already fails here, outside the try below
     module = importlib.util.module_from_spec(spec)
     try:
-        spec.loader.exec_module(module)
+        loader: Any = spec.loader
+        loader.exec_module(module)
     except Exception as exc:  # health: allow BLE001 -- one broken bundled declaration must not stop config load
         # A folder an earlier release shipped and a file-level update left behind (a platform that has
         # since moved out of core still names ``Platform.<X>``) must not take the gateway down: the

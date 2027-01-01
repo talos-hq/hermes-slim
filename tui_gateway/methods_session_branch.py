@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Branch (session.branch / session.branch_whole) helpers (``methods_session`` split).
 
 Moved verbatim from ``tui_gateway/methods_session.py`` (file-line ratchet, #66663 CI repair):
@@ -6,6 +7,52 @@ publication still runs from the parent's ``register()``.
 """
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import profile_name_for_home
+    import contextlib
+    import time
+    import uuid
+    from .methods_session import _make_agent_in_context, _profile_build_scope, _str_param
+    from .methods_session_seed import _persist_branch
+    from .model_switch import _session_default_route
+    from .server import (
+        _IDEMPOTENCY_KEY_TTL,
+        _current_profile_name,
+        _db_unavailable_error,
+        _err,
+        _idempotency_keys,
+        _ok,
+        _session_info,
+        _sessions,
+        _sessions_lock,
+        _transfer_db_to_agent,
+    )
+    from .session_history import _coerce_message_text, _history_to_messages
+    from .session_registry import (
+        _fallback_session_info,
+        _init_session,
+        _new_session_key,
+        _reconcile_display_with_live,
+    )
+    from .session_transports import _session_auth_user_id
+    from .session_workdir import (
+        _context_cwd_is_launch_artifact,
+        _is_remote_launch_cwd,
+        _session_cwd,
+        _session_db,
+        _session_source,
+    )
+    from .store_handles import (
+        _persistence_beside,
+        _persistence_for,
+        _profile_session_db,
+        _release_db,
+        _release_persistence,
+    )
+    from logging import Logger
+    logger: Logger
 
 _registry = HandlerRegistry()
 
@@ -13,6 +60,7 @@ _registry = HandlerRegistry()
 def _branch_title(db, parent_key: str) -> str:
     """Next title in the parent's lineage (mirrors the TUI /branch naming)."""
     with _persistence_for(db) as persistence:
+        assert persistence is not None
         current = persistence.sessions.get_title(parent_key) or "branch"
         return persistence.sessions.next_title_in_lineage(current)
 

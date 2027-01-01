@@ -613,7 +613,7 @@ def cmd_whales(args):
 
 def cmd_price(args):
     """Quick price lookup for a token by mint address or known symbol."""
-    query = args.token
+    query: str = args.token
 
     # Check if it's a known symbol
     mint = _SYMBOL_TO_MINT.get(query.upper(), query)

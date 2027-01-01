@@ -406,7 +406,7 @@ def _proactive_tool_result_prune(
         if _prune_would_have_run(compressor, current_tokens):
             _record_checkpoint_gate_suppression(agent, "the proactive tool-result prune")
         return messages
-    prune = getattr(compressor, "prune_tool_results_only", None)
+    prune: Any = getattr(compressor, "prune_tool_results_only", None)
     if not callable(prune):
         return messages
     # The built-in prunes only a session with a store row; it opts in to that gate, so a plugin engine
@@ -422,7 +422,8 @@ def _proactive_tool_result_prune(
     if isinstance(turn_start, int) and accepts_keyword_argument(prune, "turn_start"):
         kwargs["turn_start"] = turn_start  # the running turn is never shortened
     try:
-        pruned_msgs, pruned_n = prune(messages, **kwargs)
+        pruned: Any = prune(messages, **kwargs)
+        pruned_msgs, pruned_n = pruned
     except Exception:
         logger.debug("proactive tool-result prune failed; skipping", exc_info=True)
         return messages

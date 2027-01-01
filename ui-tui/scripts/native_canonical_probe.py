@@ -18,6 +18,7 @@ import termios
 import threading
 import time
 from http.server import ThreadingHTTPServer
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -108,7 +109,7 @@ def run():
         target = base / 'owned-removal'
         target.mkdir()
         (target / 'owned.txt').write_text('fixture')
-        model = ThreadingHTTPServer(('127.0.0.1', 0), peer_class)
+        model: Any = ThreadingHTTPServer(('127.0.0.1', 0), peer_class)  # the probe attaches its own fields to it
         model.command = 'rm -r -- ' + shlex.quote(str(target))
         model.requests, model.metadata_requests = [], []
         model.blocked, model.release, model.disconnected = threading.Event(), threading.Event(), threading.Event()

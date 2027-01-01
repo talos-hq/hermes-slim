@@ -1,3 +1,4 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Session working-directory + durable session row: cwd resolution/healing, session.db row ensure,
 branch seed, history rewind, git meta persistence. Bodies are rebound onto server.py's globals at
 install time (method_ctx.bind_module), so they reference server.py globals bare.
@@ -11,6 +12,34 @@ from typing import Any
 from tui_gateway import git_probe
 
 from .method_ctx import bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from hermes_constants import get_hermes_home
+    from hermes_constants import profile_name_for_home
+    from pathlib import Path
+    import os
+    import threading
+    from .agent_factory import _resolve_session_platform
+    from .model_switch import _session_default_route
+    from .server import (
+        ProfileUnavailableError,
+        _current_profile_name,
+        _db_error,
+        _emit,
+        _get_db,
+        _launch_configured_cwd,
+        _load_cfg,
+        _profile_configured_cwd,
+        _profile_home,
+        _session_info,
+        _sessions,
+    )
+    from .session_lifecycle import _require_transcript_owner
+    from .session_transports import _session_auth_user_id
+    from .store_handles import _persistence_for
+    from logging import Logger
+    logger: Logger
 
 
 def _normalize_completion_path(path_part: str) -> str:
@@ -500,7 +529,7 @@ def _register_session_cwd(session: dict | None) -> None:
         return
     # Workspace moves must reach lazy/restarted runtimes, not just terminal tools.
     # Do not reinitialize memory providers or invalidate the cached system prompt.
-    if hasattr(agent := session.get("agent"), "session_cwd"):
+    if (agent := session.get("agent")) is not None and hasattr(agent, "session_cwd"):
         agent.session_cwd = session.get("cwd") or None
     # A session that adopted a real workspace out of a home-fallback cwd (#76902: the
     # packaged Desktop pins $HOME when no default project dir is configured) resumes
@@ -666,7 +695,7 @@ def _schedule_row_git_meta(session: dict, key: str, db, persistence) -> None:
     session["row_git_meta_checked"] = True
     row = persistence.sessions.get(key)
     cwd = str((row.cwd if row is not None else None) or "").strip()
-    if cwd and not (row.git_branch and row.git_repo_root):
+    if cwd and row is not None and not (row.git_branch and row.git_repo_root):
         _persist_session_cwd_and_schedule_git_meta(session, cwd, db=db)
 
 
@@ -701,8 +730,9 @@ _WORKDIR_MESSAGE_FIELDS = (
 def _new_message(msg: dict):
     """The transcript row a write takes for one live message dict: every key the store reads off the dict."""
     from persistence.conversation.messages import NewMessage
+    fields: dict[str, Any] = {field: msg.get(field) for field in _WORKDIR_MESSAGE_FIELDS}
     return NewMessage(
-        role=msg.get("role", "unknown"), **{field: msg.get(field) for field in _WORKDIR_MESSAGE_FIELDS},
+        role=msg.get("role", "unknown"), **fields,
         tool_calls=tuple(msg.get("tool_calls") or ()),
         platform_message_id=msg.get("platform_message_id") or msg.get("message_id"),
         compressed_summary=bool(msg.get("_compressed_summary")), observed=bool(msg.get("observed")),
@@ -803,7 +833,7 @@ def _write_submit_user_row(session: dict, text: Any, display_kind: str | None,
     from agent.context_compressor import _DB_PERSISTED_MARKER
     from agent.message_metadata import stamp_message_timestamp, stamp_message_uid
     from persistence.conversation.messages import NewMessage
-    staged = stamp_message_timestamp({"role": "user", "content": text})
+    staged: dict[str, Any] = stamp_message_timestamp({"role": "user", "content": text})
     if display_kind:
         staged["display_kind"] = display_kind
     if accept_metadata:
@@ -893,8 +923,9 @@ def _workdir_owner_db(session: dict, fail_log: str):
         yield db
     finally:
         if close_db and db is not None:
+            handle: Any = db
             with contextlib.suppress(Exception):
-                db.close()
+                handle.close()
 
 
 @contextlib.contextmanager

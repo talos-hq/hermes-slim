@@ -15,7 +15,7 @@ import time
 from contextvars import ContextVar
 from datetime import datetime, timezone, UTC
 from weakref import WeakValueDictionary
-from typing import Any, Awaitable, Callable, Dict, Iterator, List, Optional, Set
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Iterator, List, Optional, Set
 from hermes_cli import setup_platforms
 
 logger = logging.getLogger(__name__)
@@ -120,6 +120,7 @@ try:
     try:
         from telegram import LinkPreviewOptions
     except ImportError:
+        if TYPE_CHECKING: raise  # the checker sees the import as available
         LinkPreviewOptions = None
     from telegram.ext import (
         Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, MessageHandler as TelegramMessageHandler,
@@ -129,24 +130,25 @@ try:
     TELEGRAM_AVAILABLE = True
 except ImportError as _import_exc:
     # Not installed is a normal optional state (debug); installed-but-broken logs its traceback (#87455).
+    if TYPE_CHECKING: raise  # the checker sees the import as available
     logger.log(logging.DEBUG if _import_exc.name == "telegram" else logging.WARNING, "[Telegram] python-telegram-bot import failed: %s", _import_exc, exc_info=True)
     TELEGRAM_AVAILABLE = False
-    Update: Any = None
-    Bot: Any = None
-    Message: Any = None
-    InlineKeyboardButton: Any = None
-    InlineKeyboardMarkup: Any = None
-    Application: Any = None
-    CommandHandler: Any = None
-    CallbackQueryHandler: Any = None
-    InlineQueryHandler: Any = None
-    TypeHandler: Any = None
-    TelegramMessageHandler: Any = None
-    HTTPXRequest: Any = None
-    LinkPreviewOptions: Any = None
-    filters: Any = None
-    ParseMode: Any = None
-    ChatType: Any = None
+    Update = None
+    Bot = None
+    Message = None
+    InlineKeyboardButton = None
+    InlineKeyboardMarkup = None
+    Application = None
+    CommandHandler = None
+    CallbackQueryHandler = None
+    InlineQueryHandler = None
+    TypeHandler = None
+    TelegramMessageHandler = None
+    HTTPXRequest = None
+    LinkPreviewOptions = None
+    filters = None
+    ParseMode = None
+    ChatType = None
 
     # Mock so ContextTypes.DEFAULT_TYPE annotations don't crash class definition without the lib.
     ContextTypes = type("_MockContextTypes", (), {"DEFAULT_TYPE": Any})
@@ -281,10 +283,7 @@ def check_telegram_requirements() -> bool:
     install, re-imports the SDK and flips ``TELEGRAM_AVAILABLE`` to True
     so the adapter's class-level type aliases get rebound.
     """
-    global TELEGRAM_AVAILABLE, Update, Bot, Message, InlineKeyboardButton
-    global InlineKeyboardMarkup, LinkPreviewOptions, Application
-    global CommandHandler, CallbackQueryHandler, InlineQueryHandler, TelegramMessageHandler
-    global ContextTypes, filters, ParseMode, ChatType, HTTPXRequest, TypeHandler
+    global TELEGRAM_AVAILABLE
     if TELEGRAM_AVAILABLE:
         return True
     try:
@@ -296,14 +295,13 @@ def check_telegram_requirements() -> bool:
         import importlib
         _tg, _ext, _const, _req = (
             importlib.import_module(m) for m in ("telegram", "telegram.ext", "telegram.constants", "telegram.request"))
-        Update, Bot, Message, InlineKeyboardButton, InlineKeyboardMarkup = (
-            getattr(_tg, n) for n in ("Update", "Bot", "Message", "InlineKeyboardButton", "InlineKeyboardMarkup"))
-        LinkPreviewOptions = getattr(_tg, "LinkPreviewOptions", None)
-        Application, CommandHandler, CallbackQueryHandler, InlineQueryHandler, TelegramMessageHandler = (
-            getattr(_ext, n) for n in ("Application", "CommandHandler", "CallbackQueryHandler", "InlineQueryHandler", "MessageHandler"))
-        ContextTypes, filters, TypeHandler = _ext.ContextTypes, _ext.filters, _ext.TypeHandler
-        ParseMode, ChatType = _const.ParseMode, _const.ChatType
-        HTTPXRequest = _req.HTTPXRequest
+        names = {n: getattr(_tg, n) for n in ("Update", "Bot", "Message", "InlineKeyboardButton", "InlineKeyboardMarkup")}
+        names |= {n: getattr(_ext, n) for n in (
+            "Application", "CommandHandler", "CallbackQueryHandler", "InlineQueryHandler", "ContextTypes", "filters", "TypeHandler")}
+        names |= {n: getattr(_const, n) for n in ("ParseMode", "ChatType")}
+        names |= {"LinkPreviewOptions": getattr(_tg, "LinkPreviewOptions", None), "HTTPXRequest": _req.HTTPXRequest,
+                  "TelegramMessageHandler": _ext.MessageHandler}
+        globals().update(names)  # by name: assignments here would make the checker see variables, not classes
     except (ImportError, AttributeError):
         return False
     TELEGRAM_AVAILABLE = True
@@ -487,7 +485,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
     def __init__(self, config: PlatformConfig):
         super().__init__(config, Platform.TELEGRAM)
         extra = self.config.extra
-        self._app: Optional[Application] = None
+        self._app: Any = None
         self._seen_update_ids: dict = {}
         self._inflight_update_ids: dict = {}
         self._update_admission = None
@@ -498,7 +496,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         self._update_receipts_loaded: set = set()
         self._update_receipts_dirty: set = set()
         self._update_receipt_flush: Optional[asyncio.Task] = None
-        self._bot: Optional[Bot] = None
+        self._bot: Any = None
         self._webhook_mode: bool = False
         self._mention_patterns = self._compile_mention_patterns()
         self._reply_to_mode: str = getattr(config, 'reply_to_mode', 'first') or 'first'
@@ -553,6 +551,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         self._bot_identity_refresh_task: Optional[asyncio.Task] = None
         self._post_connect_task: Optional[asyncio.Task] = None  # command menu + DM topics, off the connect path
         self._polling_conflict_count = self._polling_network_error_count = self._polling_generation = 0
+        self._polling_generation: int
         self._polling_conflict_quiet_since: Optional[float] = None
         self._polling_progress_event = asyncio.Event()
         self._polling_progress_accepting = self._polling_teardown_started = False
@@ -637,9 +636,9 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         # polling-death site. getattr: tests build adapters via object.__new__().
         return bool(getattr(self, "_send_path_degraded", False))
 
-    def _mark_connected(self) -> None:
+    def _mark_connected(self, *, listener_base: Optional[str] = None) -> None:
         self._drop_delayed_deliveries = False
-        super()._mark_connected()
+        super()._mark_connected(listener_base=listener_base)
         self._schedule_held_inbound_redispatch()  # PTB will not redeliver these events
 
     def _mark_disconnected(self) -> None:
@@ -1363,6 +1362,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         try:
             from telegram.error import TimedOut as _TimedOut
         except (ImportError, AttributeError):
+            if TYPE_CHECKING: raise  # the checker sees the import as available
             _TimedOut = None
         return bool((_TimedOut and isinstance(exc, _TimedOut)) or "timed out" in str(exc).lower())
 
@@ -1750,9 +1750,9 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     def _spawn_polling_recovery(self, loop, coro) -> None:
         """Start ``coro`` as the tracked in-flight recovery task (reentrancy guard)."""
-        self._polling_error_task = loop.create_task(coro)
-        self._background_tasks.add(self._polling_error_task)
-        self._polling_error_task.add_done_callback(self._background_tasks.discard)
+        task = self._polling_error_task = loop.create_task(coro)
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
 
     def _recovery_in_flight(self) -> bool:
         return bool(self._polling_error_task and not self._polling_error_task.done())
@@ -2350,7 +2350,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         await self._notify_fatal_error()
 
     async def _create_dm_topic(
-        self, chat_id: int, name: str, icon_color: Optional[int] = None, icon_custom_emoji_id: Optional[str] = None) -> Optional[int]:
+        self, chat_id: int | str, name: str, icon_color: Optional[int] = None, icon_custom_emoji_id: Optional[str] = None) -> Optional[int]:
         """Create a forum topic in a private (DM) chat (Bot API 9.4+); message_thread_id or None."""
         if not self._bot:
             return None
@@ -3100,8 +3100,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                 getattr(self, "_polling_error_task", None), getattr(self, "_polling_progress_verifier_task", None),
                 # Hold-queue redispatch must be cancellable+awaitable on teardown too.
                 getattr(self, "_held_inbound_redispatch_task", None),
-           ],
-            current_task)
+           ], current_task)
         awaitable_tasks = [t for t in pending_tasks if asyncio.isfuture(t) or asyncio.iscoroutine(t)]
         # Hold-queue redispatch must be cancellable+awaitable on teardown so it cannot dispatch
         # handle_message into a torn-down session (same lifecycle rule teknium called out on #72037 for
@@ -3252,11 +3251,13 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         try:
             from telegram.error import BadRequest as _BadReq
         except ImportError:
-            _BadReq = None  # type: ignore[assignment,misc]
+            if TYPE_CHECKING: raise  # the checker sees the import as available
+            _BadReq = None
         try:
             from telegram.error import TimedOut as _TimedOut
         except (ImportError, AttributeError):
-            _TimedOut = None  # type: ignore[assignment,misc]
+            if TYPE_CHECKING: raise  # the checker sees the import as available
+            _TimedOut = None
         return _NetErr, _BadReq, _TimedOut
 
     async def _send_chunk_markdown_or_plain(self, chunk: str, send_kwargs: dict[str, Any]):
@@ -3383,8 +3384,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         final = any((metadata or {}).get(k) for k in ("notify", "job_id"))
         if final or not getattr(getattr(self, "config", None), "typing_indicator", True):
             return
-        tasks: dict[str, asyncio.Task] = self.__dict__.setdefault("_telegram_typing_retrigger_tasks", {})
-        sent_at: dict[str, float] = self.__dict__.setdefault("_telegram_typing_retrigger_at", {})
+        tasks: dict[str, asyncio.Task] = vars(self).setdefault("_telegram_typing_retrigger_tasks", {})
+        sent_at: dict[str, float] = vars(self).setdefault("_telegram_typing_retrigger_at", {})
         key = str(chat_id)
         in_flight = tasks.get(key)
         if in_flight is not None and not in_flight.done():
@@ -3529,7 +3530,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         undelivered = raw.get("undelivered_chunks") or raw.get("unattempted_chunks")
         if not undelivered or not self._bot:
             return None
-        delivered = list(raw.get("delivered_message_ids") or ())
+        delivered: list[str] = list(raw.get("delivered_message_ids") or ())
         prior = len(delivered)
         async with self._chat_send_lock(chat_id):
             cooldown = self._send_flood_cooldown_remaining(chat_id)
@@ -3693,8 +3694,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                         # first refusal asked for. Fail closed canonically so the ledger arms its
                         # timer on this delay rather than storing the platform's raw wording, which
                         # it would read as an ordinary failure and never redeliver.
-                        return _flood_cap_result(
-                            float(retry_wait) if retry_wait is not None else wait)
+                        return _flood_cap_result(float(retry_wait) if retry_wait is not None else wait)
                     return SendResult(success=False, error=safe_retry_error)
             safe_error = _redact_telegram_error_text(e)
             # Transient network errors must not permanently disable progress-message editing.
@@ -3773,7 +3773,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     delete_message_confirmed = _flood_window.delete_message_confirmed
 
-    def supports_draft_streaming(self, chat_type: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> bool:
+    def supports_draft_streaming(
+        self, chat_type: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, chat_id: Optional[str] = None) -> bool:
         """sendMessageDraft works for private chats only (Bot API 9.5) and needs PTB >= 22.6; groups and
         older installs use the edit-based path. ``rich_drafts`` controls draft *format*, not availability."""
         if not self._bot or not hasattr(self._bot, "send_message_draft"):
@@ -3857,7 +3858,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             counter = getattr(self, "_update_prompt_counter", None)
             if counter is None:
                 counter = prompt_id_counter()
-                self.__dict__["_update_prompt_counter"] = counter
+                vars(self)["_update_prompt_counter"] = counter
             prompt_id = next(counter)  # an old /update card must not answer this one
             keyboard = InlineKeyboardMarkup([[
                 InlineKeyboardButton(t("platform.telegram.prompt.affirm"), callback_data=f"update_prompt:y:{prompt_id}"),
@@ -3907,7 +3908,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             counter = getattr(self, "_approval_counter", None)
             if counter is None:
                 counter = prompt_id_counter()
-                self.__dict__["_approval_counter"] = counter
+                vars(self)["_approval_counter"] = counter
             approval_id = next(counter)
             buttons = [InlineKeyboardButton(label, callback_data=f"ea:{choice}:{approval_id}")
                        for label, choice, _ in prompt.actions]
@@ -3965,8 +3966,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         try:
             from hermes_cli.providers import get_label
         except ImportError:
-            def get_label(slug):
-                return slug
+            def get_label(provider_id: str) -> str:
+                return provider_id
         return get_label
 
     async def send_model_picker(
@@ -4587,7 +4588,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             from hermes_constants import get_hermes_home
             response_path = get_hermes_home() / ".update_response"
             tmp = response_path.with_suffix(".tmp")
-            tmp.write_text(answer, encoding="utf-8")
+            answer_text: Any = answer  # a missing colon leaves None; write_text then raises inside this try
+            tmp.write_text(answer_text, encoding="utf-8")
             tmp.replace(response_path)
             logger.info("Telegram update prompt answered '%s' by user %s", answer, hash_for_log(getattr(query.from_user, "id", None)))
         except Exception as exc:
@@ -4774,8 +4776,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             os.close(fd)
 
             img.save(
-                tmp,
-                "JPEG",
+                tmp, "JPEG",
                 quality=self._IMG_JPEG_QUALITY,
                 progressive=True,
                 optimize=True,
@@ -5136,8 +5137,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         nest: send_voice → send_document, and ``super().send_*`` fallbacks reach ``send()``; a plain
         ``asyncio.Lock`` re-acquired by its holder would wedge that chat's sends for good)."""
         key = str(normalize_telegram_chat_id(chat_id))
-        locks: dict[str, asyncio.Lock] = self.__dict__.setdefault("_telegram_chat_send_locks", {})
-        owners: dict[str, asyncio.Task] = self.__dict__.setdefault("_telegram_chat_send_lock_owners", {})
+        locks: dict[str, asyncio.Lock] = vars(self).setdefault("_telegram_chat_send_locks", {})
+        owners: dict[str, asyncio.Task] = vars(self).setdefault("_telegram_chat_send_lock_owners", {})
         task = asyncio.current_task()
         if owners.get(key) is task:
             yield
@@ -5161,7 +5162,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     def _chat_outbound_slot_remaining(self, chat_id: Any) -> float:
         """Seconds until this chat's shared send+edit slot is open again (0 = may fire now)."""
-        slot_until: dict[str, float] = self.__dict__.setdefault("_telegram_chat_outbound_slot_until", {})
+        slot_until: dict[str, float] = vars(self).setdefault("_telegram_chat_outbound_slot_until", {})
         key = str(normalize_telegram_chat_id(chat_id))
         deadline = slot_until.get(key)
         if deadline is None:
@@ -5174,7 +5175,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     def _hold_chat_outbound_slot(self, chat_id: Any) -> None:
         """Arm/re-arm this chat's slot after an actual send/edit API call fires."""
-        slot_until: dict[str, float] = self.__dict__.setdefault("_telegram_chat_outbound_slot_until", {})
+        slot_until: dict[str, float] = vars(self).setdefault("_telegram_chat_outbound_slot_until", {})
         budget = getattr(self, "_telegram_chat_outbound_slot_secs", _TELEGRAM_CHAT_OUTBOUND_BUDGET_SECS)
         slot_until[str(normalize_telegram_chat_id(chat_id))] = (
             asyncio.get_running_loop().time() + max(0.0, budget))
@@ -5274,9 +5275,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
     def _telegram_bots_require_mention(self) -> bool:
         """Whether another bot's message must explicitly @mention us (a quote-reply alone won't);
         breaks two-bot reply loops in groups while human replies stay unaffected."""
-        return self._extra_bool(
-            "bots_require_mention", "TELEGRAM_BOTS_REQUIRE_MENTION", "false"
-        )
+        return self._extra_bool("bots_require_mention", "TELEGRAM_BOTS_REQUIRE_MENTION", "false")
 
     def _telegram_free_response_chats(self) -> set[str]:
         return self._extra_str_set("free_response_chats", "TELEGRAM_FREE_RESPONSE_CHATS")
@@ -6004,7 +6003,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         existing = self._pending_text_batches.get(self._text_batch_key(event))
         before, merged = getattr(existing, "text", None), merged_typed_text(existing, event)
         super()._enqueue_text_event(event)
-        if merged is not None and existing.text != before:  # merged (not dropped)
+        if merged is not None and existing is not None and existing.text != before:  # merged (not dropped)
             record_typed_text(existing, merged)
         self._accept_update()
 
@@ -6012,7 +6011,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         """Shared delayed-flush body: sleep (or ``pause(delay)``), pop, hold if teardown started, else dispatch.
         A cancel after the pop but before durable dispatch re-holds the event (never lose it)."""
         current_task = asyncio.current_task()
-        committed = self.__dict__.setdefault("_committed_flush_tasks", {})
+        committed = vars(self).setdefault("_committed_flush_tasks", {})
         event = None
         try:
             await (pause or asyncio.sleep)(delay)
@@ -6521,7 +6520,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         resolution, so two edits in one second would share it: the update id is unique per edit and
         stable on redelivery; without one, the edited text tells same-second edits apart."""
         edit_date = getattr(message, "edit_date", None)
-        if not hasattr(edit_date, "timestamp"):
+        if edit_date is None or not hasattr(edit_date, "timestamp"):
             return None
         if update_id is not None:
             return f"u{update_id}"
@@ -6672,7 +6671,8 @@ def _apply_yaml_config(yaml_cfg: dict, telegram_cfg: dict) -> dict | None:
         # Seeded into extra so ``_build_ptb_requests`` keeps a secondary's route without the env bridge.
         extras.setdefault("proxy_url", str(telegram_cfg["proxy_url"]).strip())
         _set_env("TELEGRAM_PROXY", str(telegram_cfg["proxy_url"]).strip())
-    _telegram_extra = telegram_cfg.get("extra") if isinstance(telegram_cfg.get("extra"), dict) else {}
+    _telegram_extra_raw = telegram_cfg.get("extra")
+    _telegram_extra: dict = _telegram_extra_raw if isinstance(_telegram_extra_raw, dict) else {}
     _telegram_rtm = telegram_cfg["reply_to_mode"] if "reply_to_mode" in telegram_cfg else _telegram_extra.get("reply_to_mode")
     if _telegram_rtm is not None:
         _set_env("TELEGRAM_REPLY_TO_MODE", "off" if _telegram_rtm is False else str(_telegram_rtm).lower())

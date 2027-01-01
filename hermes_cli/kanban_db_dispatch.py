@@ -18,12 +18,7 @@ import time
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
-from typing import Any
-from typing import Callable
-from typing import Iterable
-from typing import Mapping
-from typing import Optional
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Optional, TypeVar
 
 from hermes_cli.quiet_single_query import KANBAN_WORKER_EXIT_TRAILER
 from hermes_cli._startup_fast import project_root_str
@@ -31,6 +26,7 @@ from hermes_cli.kanban_worker_log import open_task_worker_log as _open_worker_lo
 
 if TYPE_CHECKING:
     from hermes_cli.kanban_db import Task
+    _T = TypeVar("_T")
 
 
 # After this many consecutive non-success attempts on a task/profile the
@@ -388,7 +384,7 @@ def _kill_fn(signal_fn) -> Optional[Callable[[int, int], None]]:
     return os.kill if hasattr(os, "kill") else None
 
 
-def _poll_worker_exit(pid: int, started_at: Optional[int] = None) -> bool:
+def _poll_worker_exit(pid: int, started_at: int | str | None = None) -> bool:
     """Poll ~5 s (10 x 0.5 s) for ``pid`` to die; True once it is gone."""
     for _ in range(10):
         if not _worker_alive(pid, started_at):
@@ -516,9 +512,10 @@ def _reap_terminal_worker_row(conn, row, host_prefix: str, signal_fn, reaped: li
             (row["id"], pid, fingerprint),
         )
         if alive:
+            termination_view: Any = termination
             _kb._append_event(
                 conn, row["task_id"], "terminal_worker_reaped",
-                {"pid": pid, "worker_started_at": fingerprint, **termination}, run_id=row["id"],
+                {"pid": pid, "worker_started_at": fingerprint, **termination_view}, run_id=row["id"],
             )
     if alive:
         reaped.append(row["task_id"])
@@ -1942,7 +1939,7 @@ def _dispatch_lane_task(
                 _kb._append_event(conn, task_id, "respawn_guarded", {"reason": guard_reason})
         return False
 
-    def _count_spawn(name: str) -> None:
+    def _count_spawn(name: str | None) -> None:
         # Later rows in this tick respect the per-profile cap; subsequent
         # ticks re-query from the DB.
         if per_profile_cap is not None and name:
@@ -2250,7 +2247,7 @@ def _dispatch_once_locked(
     return result
 
 
-def _positive_int(value: Any, default: int, *, minimum: int = 1) -> int:
+def _positive_int(value: Any, default: _T, *, minimum: int = 1) -> int | _T:
     try:
         parsed = int(value)
     except (TypeError, ValueError):
@@ -2556,7 +2553,7 @@ def _default_spawn(task: Task, workspace: str, *, board: Optional[str] = None) -
         )
     # For another profile, host plumbing only: a gateway the client cold-starts gets this env plus the
     # assignee's secrets, which replace values but never remove one (kanban_worker_env).
-    if routed:
+    if profile_home and routed:  # routed is only True for a home, so this is the same test
         env = worker_client_env(env, profile_home)
     # The dispatcher is detached from every conversation; its worker must never
     # inherit routing mirrored by a previous gateway turn.

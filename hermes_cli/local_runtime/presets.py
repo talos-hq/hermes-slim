@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from hermes_cli.local_runtime.context_policy import (
-    RUNTIME_OVERHEAD_BYTES, fit_to_free_memory, launch_args, plan_launch, ub_logits_bytes)
+    RUNTIME_OVERHEAD_BYTES, WindowDecision, fit_to_free_memory, launch_args, plan_launch, ub_logits_bytes)
 from hermes_cli.local_runtime.estimator import (
     HardwareBudget, PhysicsRefusal, as_loaded, ctx_bytes, footprint_bytes, profile_from_gguf)
 from hermes_cli.local_runtime.gguf import model_id_from_stem, read_gguf_header
@@ -214,6 +214,7 @@ def preset_for_model(gguf: Path, budget: HardwareBudget,
         engine_tag=engine_tag, window_without=decision.window)
     if dflash is not None:
         plan, decision = dflash, dflash.decision
+        assert isinstance(decision, WindowDecision)  # _dflash_plan returns None for a refusal
     # Router discovery is preset-only: refused files must never autoload with stock fit.
     keys = _args_to_keys(launch_args(
         profile, decision, mtp_capable=is_mtp and dflash is None, uma=budget.uma,
@@ -221,6 +222,7 @@ def preset_for_model(gguf: Path, budget: HardwareBudget,
         mtp_draft_depth=entry.mtp_draft_depth if entry is not None else 3))
     keys["model"] = str(gguf)
     from hermes_cli.local_runtime.hardware import prompt_cache_bytes
+    assert plan.profile is not None  # plan_launch always prices the posture it returns
     cache = prompt_cache_bytes(live, footprint_bytes(plan.profile, decision.window,
                                                      overhead_bytes=plan.overhead_bytes), residents)
     if cache is not None:
@@ -289,6 +291,7 @@ def resident_footprint(gguf: Path, budget: HardwareBudget, window: int, *, draft
     else:
         plan = plan_launch(profile, budget, mtp_capable=_runs_mtp(entry, companions),
                            fixed_overhead=fixed_overhead, requested_window=window)
+    assert plan.profile is not None  # plan_launch always prices the posture it returns
     return footprint_bytes(plan.profile, window, overhead_bytes=plan.overhead_bytes)
 
 
@@ -317,6 +320,7 @@ def _launch_footprint(gguf: Path, budget: HardwareBudget, engine_tag: str | None
         return None
     # Priced whole even when the plan spills: a spilled model still holds part of its weights on
     # the device, and over-counting errs toward the side that cannot thrash.
+    assert plan.profile is not None  # plan_launch always prices the posture it returns
     price = footprint_bytes(plan.profile, plan.decision.window, overhead_bytes=plan.overhead_bytes)
     # Where the engine loads the draft, the preset runs it in place of MTP: the model holds the
     # larger of the two launches, never both.
@@ -324,6 +328,7 @@ def _launch_footprint(gguf: Path, budget: HardwareBudget, engine_tag: str | None
         entry, profile, budget, None, fixed_overhead=fixed_overhead, requested_window=requested,
         engine_tag=engine_tag, window_without=plan.decision.window)
     if dflash is not None:
+        assert dflash.profile is not None and isinstance(dflash.decision, WindowDecision)
         price = max(price, footprint_bytes(dflash.profile, dflash.decision.window,
                                            overhead_bytes=dflash.overhead_bytes))
     return price

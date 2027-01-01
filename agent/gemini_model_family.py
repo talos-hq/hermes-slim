@@ -63,9 +63,10 @@ def normalize_gemini_thinking_config(config: Any) -> Optional[dict[str, Any]]:
         return None
     values = {key: config.get(key, config.get(alias)) for key, alias, _, _ in _THINKING_KEYS}
     normalized = {
-        key: norm(values[key])
+        key: norm(value)
         for key, _, types, norm in _THINKING_KEYS
-        if isinstance(values[key], types) and (values[key].strip() if isinstance(values[key], str) else True)
+        for value in [values[key]]
+        if isinstance(value, types) and (value.strip() if isinstance(value, str) else True)
     }
     return normalized or None
 
@@ -90,7 +91,7 @@ def effective_gemini_max_output_tokens(max_tokens: Optional[int], thinking_confi
     truncates on its low internal default); an explicit cap is raised to the ceiling when
     thinking is enabled so thoughts don't starve the answer."""
     try:
-        requested = int(max_tokens)
+        requested = int(max_tokens or 0)
     except (TypeError, ValueError):
         requested = 0
     if requested <= 0 or thinking_requests_output_headroom(thinking_config):

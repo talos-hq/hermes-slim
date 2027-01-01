@@ -98,7 +98,7 @@ def declare(transport, device: Optional[Mapping[str, Any]]) -> None:
             same = device_id is not None and route.descriptor.get("device_id") == device_id
             if off and (mine or same):
                 route.withdraw()  # Off on that computer, from whichever of its connections
-            elif off or not (mine or (same and route.withdrawn)):
+            elif off or device is None or not (mine or (same and route.withdrawn)):  # off covers None
                 continue
             elif same:
                 route.redeclare(device, transport)

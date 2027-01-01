@@ -19,6 +19,7 @@ import hmac
 import json
 import logging
 import threading
+from typing import Any
 import uuid
 
 from gateway.session_persistence import authority_persistence
@@ -63,8 +64,9 @@ def validate_servers(servers):
     except (ValidationError, KeyError, AttributeError, TypeError, ValueError) as exc:
         # Never the message: pydantic's carries ``input_value=`` and a server's argv may hold a credential.
         if isinstance(exc, ValidationError):
+            validation_exc: Any = exc  # pydantic is not resolved by the checker here, so the isinstance is not seen
             why = '; '.join(f"{'.'.join(map(str, err['loc']))}: {err['type']}"
-                            for err in exc.errors(include_input=False))
+                            for err in validation_exc.errors(include_input=False))
         else:
             why = 'duplicate server' if str(exc) == 'duplicate server' else type(exc).__name__
         raise AuthorityRefusal('invalid_params', field='editor.mcp_servers',

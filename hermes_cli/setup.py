@@ -425,7 +425,7 @@ def _apply_default_agent_settings(config: dict):
           "  Run `hermes setup agent` later to customize.")
 
 
-def _prompt_number(label: str, current, cast=int):
+def _prompt_number(label: str, current, cast: Callable[[str], float] = int):
     """Prompt for a number; ``None`` when the answer does not parse."""
     try:
         return cast(prompt(label, str(current)))

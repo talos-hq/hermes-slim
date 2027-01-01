@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import functools
 import sys
+from collections.abc import Callable
 
 from hermes_cli import projects_db as pdb
 
@@ -87,7 +88,7 @@ def _resolve(conn, ident: str):
     return proj
 
 
-def _db_command(fn):
+def _db_command(fn: Callable[..., int | str]) -> Callable[[argparse.Namespace], int]:
     """Open the DB and run ``fn(args, conn)``; a ``str`` result is printed (rc 0), an ``int`` is the rc;
     a ``ValueError`` prints ``project: …`` and exits 2."""
 
@@ -107,7 +108,7 @@ def _db_command(fn):
     return wrapper
 
 
-def _with_project(fn):
+def _with_project(fn: Callable[..., int | str]) -> Callable[[argparse.Namespace], int]:
     """Like ``_db_command`` but also resolves ``args.project`` into ``fn(args, conn, proj)``."""
 
     @functools.wraps(fn)
@@ -203,7 +204,7 @@ def _cmd_use(args, conn):
     return f"Active project: {proj.slug}"
 
 
-def _flag_command(op: str, verb: str):
+def _flag_command(op: str, verb: str) -> Callable[[argparse.Namespace], int]:
     """Handler for ``pdb.<op>(conn, proj.id)`` followed by ``"<verb> <slug>"``."""
     return _with_project(lambda args, conn, proj: (getattr(pdb, op)(conn, proj.id), f"{verb} {proj.slug}")[1])
 

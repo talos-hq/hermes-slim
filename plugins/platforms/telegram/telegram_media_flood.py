@@ -23,6 +23,12 @@ from typing import Any, Awaitable, Callable, Optional
 from gateway.platforms.base import SendResult
 from plugins.platforms.telegram.telegram_media_budget import media_sources, scaled_budgets
 from plugins.platforms.telegram.telegram_media_retry import send_media_retrying, unconfirmed_media_result
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from plugins.platforms.telegram.adapter import Bot, TelegramAdapter
+    from plugins.platforms.telegram.telegram_flood_cooldown import TelegramFloodCooldownMixin
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
@@ -97,6 +103,17 @@ class _KnownFloodWindow(Exception):
 class TelegramMediaFloodMixin:
     """Native local-file upload shell + flood recovery shared by every media sender."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _bot: Optional[Bot]
+        def _chat_send_lock(self, chat_id: Any) -> Any: ...
+        _media_send_kwargs = TelegramAdapter._media_send_kwargs
+        _missing_media_path_error = TelegramAdapter._missing_media_path_error
+        _notify_media_delivery_failure = BasePlatformAdapter._notify_media_delivery_failure
+        _record_send_flood_cooldown = TelegramFloodCooldownMixin._record_send_flood_cooldown
+        _send_flood_cooldown_remaining = TelegramFloodCooldownMixin._send_flood_cooldown_remaining
+        _send_with_dm_topic_reply_anchor_retry = TelegramAdapter._send_with_dm_topic_reply_anchor_retry
+        name = BasePlatformAdapter.name
+
     media_caption_limit = 1024  # a photo's caption cap: the runtime footer may ride it (gateway.runtime_footer)
 
     async def _send_media(
@@ -125,8 +142,9 @@ class TelegramMediaFloodMixin:
         if not await asyncio.to_thread(os.path.exists, path):
             return SendResult(success=False, error=self._missing_media_path_error(label, path))
         if redo is None:
-            def redo(p: Optional[str]) -> Awaitable[SendResult]:
+            def _redo_local(p: Optional[str]) -> Awaitable[SendResult]:
                 return self._send_local_file(label, p or path, chat_id, reply_to, metadata, media_key, build_kwargs, on_error)
+            redo = _redo_local
             source = path
 
         what = f"{media_key} {os.path.basename(path)}"

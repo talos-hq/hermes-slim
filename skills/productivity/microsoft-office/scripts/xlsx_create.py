@@ -139,6 +139,7 @@ def apply_cell(ws, coord, spec):
 
 def ref_from_range(ws, rng):
     min_col, min_row, max_col, max_row = range_boundaries(rng)
+    assert min_col is not None and min_row is not None  # a bounded A1 range always has its corners
     return Reference(ws, min_col=min_col, min_row=min_row,
                      max_col=max_col, max_row=max_row)
 
@@ -237,7 +238,9 @@ def main(argv=None):
             spec = json.load(fh)
 
     wb = Workbook()
-    wb.remove(wb.active)
+    default_sheet = wb.active
+    assert default_sheet is not None  # a new Workbook always has its first sheet
+    wb.remove(default_sheet)
     for sheet_spec in spec.get("sheets", []):
         ws = wb.create_sheet(sheet_spec.get("name", "Sheet1"))
         build_sheet(ws, sheet_spec)

@@ -225,7 +225,7 @@ def _diag_threads(worker_thread: Optional[threading.Thread]) -> list[str]:
     lines = ["## Worker thread stack at timeout"]
     frames = _sys._current_frames()
     if worker_thread is not None and worker_thread.is_alive():
-        worker_frame = frames.get(worker_thread.ident)
+        worker_frame = frames.get(worker_thread.ident) if worker_thread.ident is not None else None
         lines.extend(_format_thread_stack(worker_frame, "  ") if worker_frame is not None else ["  <worker frame not available>"])
     else:
         lines.append("  <no worker thread handle>" if worker_thread is None else "  <worker thread already exited>")
@@ -879,7 +879,8 @@ def _checkpointing(inner: Any, checkpoint: Any) -> Any:
             with _quiet("Durable subagent checkpoint failed: %s"):
                 checkpoint()
     if hasattr(inner, "_flush"):
-        _cb._flush = inner._flush
+        marked: Any = _cb
+        marked._flush = inner._flush
     return _cb
 
 

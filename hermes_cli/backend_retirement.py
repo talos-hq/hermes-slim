@@ -69,6 +69,7 @@ class RetirementFence:
         # No admissions can cross the freeze. Do not hold our lock while reading ledgers:
         # some callers already hold a session/cron lock when reserving their work.
         verdict = None
+        token = None  # bound in the finally only when verdict is True, the only read
         try:
             verdict = idle_proof()["idle"]
         except Exception:

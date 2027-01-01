@@ -18,7 +18,7 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import AbstractSet, Any, Callable, Dict, List, Optional
 
 from hermes_constants import get_hermes_home, hermes_home_key
 from persistence.authority.coordination import (
@@ -429,7 +429,7 @@ def _queued_completion_ids(*queues) -> Optional[set]:
 
 
 def _copy_may_be_live(delegation_id: str, pid, updated_at: float, live_ids: set, home: str,
-                      offered: set, now: float) -> bool:
+                      offered: AbstractSet[Any], now: float) -> bool:
     """For a row whose copy this process made (it owns the row or offered it): whether that copy may still be
     delivered, so the sweep must not add another. Live = queued or held (``live_ids``), or the row or this
     process's last re-offer was touched within a claim lease, the span after which a silent claim counts as

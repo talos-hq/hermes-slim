@@ -7,6 +7,11 @@ import time
 from typing import Any, Dict, List
 
 from agent.model_metadata import estimate_messages_tokens_rough
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.context_compressor import ContextCompressor
+    from agent.context_compressor_durable import DurableStateMixin
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +24,16 @@ _FALLBACK_PROBE_AT_MODEL_CONFIG_KEY = "_fallback_probe_at"
 
 class PreLlmSkipMixin:
     """Decides, before the summary call, whether compress() should skip the summary model."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _ANTI_THRASH_RECOVERY_SECONDS = ContextCompressor._ANTI_THRASH_RECOVERY_SECONDS
+        _durable_write = DurableStateMixin._durable_write
+        _fallback_compression_streak: int
+        _ineffective_compression_count: int
+        _load_durable = DurableStateMixin._load_durable
+        _prellm_skip_count: int
+        quiet_mode: bool
+        threshold_tokens = ContextCompressor.threshold_tokens
 
     def _set_fallback_probe_at(self, at: float) -> None:
         """Set the summary-model probe deadline, persisting on change only (0 = unarmed) so a rebuilt

@@ -119,7 +119,8 @@ def _run(cli: "HermesCLI", command: str) -> str:
     import cli as cli_mod
     from rich.console import Console
 
-    cli._harvested_seed = ""  # one-shot: a fresh run never re-sends a stale seed
+    cli_any: Any = cli  # HermesCLI has no declaration for the runtime-only attributes set here
+    cli_any._harvested_seed = ""  # one-shot: a fresh run never re-sends a stale seed
     cmd = (command or "").strip()
     if not cmd:
         return ""
@@ -142,7 +143,7 @@ def _run(cli: "HermesCLI", command: str) -> str:
     # under the gateway's inherited COLORTERM) would leak raw escapes; strip at this single choke point.
     from utils.text import strip_ansi
     output = strip_ansi(buf.getvalue().rstrip())
-    cli._harvested_seed, cli._pending_agent_seed = getattr(cli, "_pending_agent_seed", None) or "", None
+    cli_any._harvested_seed, cli_any._pending_agent_seed = getattr(cli, "_pending_agent_seed", None) or "", None
     return output
 
 
@@ -182,7 +183,8 @@ def main():
     if args.base_url:  # a seed, not launch policy: HermesCLI seeds the default provider's model.base_url (#141953)
         cli.base_url = args.base_url
     cli._slash_metrics_surface = None  # the TUI/Desktop client already counted the typed command
-    cli.is_slash_worker = True
+    worker_cli: Any = cli  # runtime-only marker attribute; HermesCLI does not declare it
+    worker_cli.is_slash_worker = True
     # Spurious stdin-EOF recovery (same shared-file-description O_NONBLOCK issue as the gateway entry
     # point — any child inheriting fd 0 can flip the flag).
     _sw_recovery_times: list[float] = []

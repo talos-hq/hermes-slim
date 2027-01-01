@@ -10,6 +10,11 @@ import time
 from contextlib import suppress
 
 from hermes_cli.cli_commands_session_tools import _command_arg, _cp, _t
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from hermes_cli.cli_init_mixin import CLIInitMixin
+    from hermes_cli.gateway_session_store import GatewaySessionStore
 
 
 def _db_unavailable_line() -> str:
@@ -27,6 +32,11 @@ def _local_handoff_store():
 
 class CLIHandoffMixin:
     """``/handoff <platform>`` for ``HermesCLI``."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        # Instance attributes set in CLIInitMixin (no class-level value to alias): declared by type.
+        _session_db: GatewaySessionStore | None
+        session_id: str
 
     _HANDOFF_PENDING_TIMEOUT = 60.0
     _HANDOFF_RUNNING_TIMEOUT = 900.0  # full synthetic agent turn + delivery
@@ -53,12 +63,13 @@ class CLIHandoffMixin:
             return True
         # Without the gateway session store the handoff runs on a local writer handle.
         store = None if self._session_db else _local_handoff_store()
+        me: Any = self  # the checker sees _session_db as Optional; the reads below are unchanged
         try:
             session_title = self._handoff_prepare_session(store)
             if session_title is None:
                 return True
             requested = (store.coordination.request_handoff(session_id=self.session_id, platform=platform_name)
-                         if store is not None else self._session_db.request_handoff(self.session_id, platform_name))
+                         if store is not None else me._session_db.request_handoff(self.session_id, platform_name))
             if not requested:
                 return self._handoff_keep(f"  {_t('handoff.already_in_flight')}")
             _cp(f"  {_t('handoff.queued', title=session_title, platform=platform_name, home=home.name)}",
@@ -95,18 +106,19 @@ class CLIHandoffMixin:
         # The gateway switches onto the session's row; a session without one is offered the handoff
         # title (setting a title writes nothing when no row exists).
         title = f"handoff-{self.session_id[:8]}"
+        me: Any = self  # the checker sees _session_db as Optional; the reads below are unchanged
         try:
             if store is not None:
                 if store.sessions.get(self.session_id) is None:
                     store.sessions.set_title(self.session_id, title)
-            elif not self._session_db.get_session(self.session_id):
-                self._session_db.set_session_title(self.session_id, title)
+            elif not me._session_db.get_session(self.session_id):
+                me._session_db.set_session_title(self.session_id, title)
         except Exception as exc:  # health: allow BLE001 -- the failure is printed and the handoff does not start
             return _cp(f"  {_t('handoff.session_row_failed', error=exc)}")
         session_title = ""
         with suppress(Exception):
             session_title = ((store.sessions.get_title(self.session_id) if store is not None
-                              else (self._session_db.get_session(self.session_id) or {}).get("title")) or "")
+                              else (me._session_db.get_session(self.session_id) or {}).get("title")) or "")
         return session_title or self.session_id[:8]
 
     def _handoff_wait(self, platform_name: str, session_title: str, store=None, read_state=None,
@@ -119,10 +131,11 @@ class CLIHandoffMixin:
         ``read_state`` / ``fail_pending`` read and CAS-fail the row; by default ``store`` (a local
         writer handle) or, without one, this process's own store, the shared gateway's
         ``handoff.state`` / ``handoff.fail`` when it owns the session."""
+        me: Any = self  # the lambda below reads _session_db when called, as before
         if read_state is None:
             from hermes_cli.gateway_session_store import SurfaceLabelReader
             read_state = ((lambda: SurfaceLabelReader(store).get_handoff_state(self.session_id)) if store is not None
-                          else (lambda: self._session_db.get_handoff_state(self.session_id)))
+                          else (lambda: me._session_db.get_handoff_state(self.session_id)))
         fail_pending = fail_pending or (lambda reason: self._handoff_fail_pending(reason, store))
         pending_deadline = time.time() + self._HANDOFF_PENDING_TIMEOUT
         running_deadline = None
@@ -186,8 +199,9 @@ class CLIHandoffMixin:
             store.coordination.fail_handoff(session_id=self.session_id, error=reason,
                                             only_states=(HandoffStatus.PENDING,))
             return
+        me: Any = self
         try:
-            self._session_db.fail_handoff(self.session_id, reason, only_states=("pending",))
+            me._session_db.fail_handoff(self.session_id, reason, only_states=("pending",))
         except TypeError:
             # Older SessionDB without only_states (mixed installs): legacy unconditional fail.
-            self._session_db.fail_handoff(self.session_id, reason)
+            me._session_db.fail_handoff(self.session_id, reason)

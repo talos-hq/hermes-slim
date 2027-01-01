@@ -104,7 +104,7 @@ class Resolved:
     locked: Optional[str]
     style: str
     version: Optional[str] = None  # lockfile label: full (semver) or X.Y (minor)
-    per_target: dict[str, str] = field(default_factory=dict)  # target -> exact version
+    per_target: dict[str, str | None] = field(default_factory=dict)  # target -> exact version (None: no match)
     reason: str = ""  # "up to date" / "no source" / "no shared minor" / ""
     artifact_updates: dict[str, list[str]] = field(default_factory=dict)
 
@@ -137,7 +137,7 @@ def resolve_best(
 
     if style == "minor":
         # Highest major.minor every target has; per-target exact patch.
-        minor_sets = [set(minor_of(v) for v in vs if minor_of(v)) for vs in present.values()]
+        minor_sets = [set(m for m in map(minor_of, vs) if m) for vs in present.values()]
         common = set.intersection(*minor_sets) if len(minor_sets) > 1 else set(minor_sets[0])
         if not common:
             return Resolved(name, locked, style, reason="no shared minor")
@@ -429,7 +429,7 @@ def btbn_index() -> dict[str, dict[str, tuple[str, str]]]:
             break
     out: dict[str, dict[str, tuple[str, str]]] = {}
     newest_month = None
-    months_seen: set[tuple[str, str]] = set()
+    months_seen: set[tuple[str, ...]] = set()
     for release in sorted(releases, key=lambda r: r.get("tag_name", ""), reverse=True):
         if release.get("draft") or release.get("prerelease"):
             continue

@@ -396,7 +396,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
     ):
         super().__init__(*args, **kwargs)
         # mcp 2.x uses a task-owned anyio.Lock held across the yielded request; HTTPX may close from another task.
-        self.context.lock = anyio.Semaphore(1, max_value=1)  # ty: ignore[invalid-assignment]  # intentional Semaphore drop-in for task-owned anyio.Lock across cross-task HTTPX close
+        self.context.lock = anyio.Semaphore(1, max_value=1)  # intentional Semaphore drop-in for task-owned anyio.Lock across cross-task HTTPX close
         self._hermes_oauth_flow = oauth_flow
         self._hermes_token_user_agent = token_user_agent
         self._hermes_configured_scope = getattr(self.context.client_metadata, "scope", None) or None
@@ -495,7 +495,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
                 result = result.model_copy(update={"iss": issuer})
             return result
 
-        _with_normalized_iss._hermes_redirect_iss = True  # ty: ignore[missing-attribute]  # idempotency marker read via getattr on wrapped handler
+        _with_normalized_iss._hermes_redirect_iss = True  # pyright: ignore[reportFunctionMemberAccess]  # idempotency marker read via getattr on wrapped handler
         self.context.callback_handler = _with_normalized_iss
 
     async def _perform_authorization_code_grant(self):
@@ -550,7 +550,7 @@ class HermesMCPOAuthProvider(_SDKOAuthClientProvider):
             query.setdefault("prompt", "consent")
             await inner(urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)))
 
-        _with_offline_access._hermes_offline_access = True  # ty: ignore[missing-attribute]  # idempotency marker read via getattr on wrapped handler
+        _with_offline_access._hermes_offline_access = True  # pyright: ignore[reportFunctionMemberAccess]  # idempotency marker read via getattr on wrapped handler
         self.context.redirect_handler = _with_offline_access
 
     async def _hermes_accept_origin_issued_metadata(self, response):

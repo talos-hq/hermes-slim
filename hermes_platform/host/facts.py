@@ -11,7 +11,7 @@ import os
 import platform
 import sys
 import sysconfig
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from hermes_platform.host import darwin_pci
 
@@ -67,7 +67,8 @@ def _wow64_native_machine() -> int | None:
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     probe = getattr(kernel32, "IsWow64Process2", None)
     if probe is None:
         return None
@@ -125,9 +126,10 @@ def _read_text(path: str, limit: int = 65536) -> str:
 def _winreg_str(subkey: str, name: str) -> str:
     import winreg
 
+    win_winreg: Any = winreg
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, subkey) as key:
-            value = winreg.QueryValueEx(key, name)[0]
+        with win_winreg.OpenKey(win_winreg.HKEY_LOCAL_MACHINE, subkey) as key:
+            value = win_winreg.QueryValueEx(key, name)[0]
     except OSError:
         return ""
     return str(value).strip()
@@ -238,7 +240,8 @@ def _windows_ram_total() -> int | None:
 
     status = MEMORYSTATUSEX()
     status.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
-    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+    win_ctypes: Any = ctypes
+    if not win_ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
         return None
     return int(status.ullTotalPhys) or None
 
@@ -309,12 +312,13 @@ def parse_windows_display_adapters(rows: list[tuple[str, str, str]]) -> list[tup
 def _windows_display_adapters() -> tuple[tuple[str, str, str], ...] | None:
     import winreg
 
+    win_winreg: Any = winreg
     rows = []
     try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _DISPLAY_CLASS_KEY) as root:
+        with win_winreg.OpenKey(win_winreg.HKEY_LOCAL_MACHINE, _DISPLAY_CLASS_KEY) as root:
             for index in range(_GPU_SCAN_LIMIT):
                 try:
-                    subkey = winreg.EnumKey(root, index)
+                    subkey = win_winreg.EnumKey(root, index)
                 except OSError:
                     break
                 path = f"{_DISPLAY_CLASS_KEY}\\{subkey}"
@@ -410,7 +414,8 @@ def _windows_session_id() -> int | None:
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     session_id = wintypes.DWORD()
     if not kernel32.ProcessIdToSessionId(kernel32.GetCurrentProcessId(), ctypes.byref(session_id)):
         return None
@@ -434,7 +439,8 @@ def _windows_interactive_session() -> bool:
     session_id = _windows_session_id()
     if not session_id:
         return False
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
     active_session = kernel32.WTSGetActiveConsoleSessionId()
     if active_session != 0xFFFFFFFF and active_session == session_id:
         return True

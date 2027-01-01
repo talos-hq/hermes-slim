@@ -11,6 +11,7 @@ import os
 import re
 import shlex
 import threading
+from typing import Any
 from urllib.parse import unquote_plus
 
 # Shared with agent/file_safety's read-block list so the two defenses can't
@@ -910,6 +911,7 @@ def _is_glued_identifier(m: "re.Match[str]", token: str | None = None) -> bool:
     """A _PREFIX_SUB_RE match glued to an identifier by ``-``/``_`` whose body (``token``,
     default the match's) is not opaque."""
     token = m.group(1) if token is None else token
+    assert token is not None  # group 1 of _PREFIX_SUB_RE is mandatory; the next line already calls token.startswith
     # Google OAuth prefixes are distinctive even when base64url separators break every long run.
     return (m.start() > 0 and m.string[m.start() - 1] in "-_"
             and not token.startswith(("GOCSPX-", "ya29.", "1//0")) and not _is_opaque_prefixed_token(token))
@@ -1741,6 +1743,7 @@ def _command_reads_secret_file(command: str | None) -> bool:
         reader = tokens[0].rsplit("/", 1)[-1].lower()
         if reader not in _FILE_READ_COMMANDS:
             continue
+        m: Any = None  # bound by the walrus in the filter below before any element reads it
         positional = [
             arg if not arg.startswith("-") else m.group(1)
             for arg in tokens[1:]

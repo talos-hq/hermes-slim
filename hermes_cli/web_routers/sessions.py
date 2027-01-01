@@ -18,7 +18,7 @@ import sqlite3
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Annotated, Callable, Optional
+from typing import Annotated, Any, Callable, Optional, TypeVar
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from fastapi.encoders import jsonable_encoder
@@ -39,6 +39,7 @@ from hermes_cli.web_routers._common import (
 from persistence.conversation.messages import TranscriptCursor, TranscriptRead, TranscriptView
 from persistence.conversation.sessions import SessionCountQuery, SessionOrder, SessionQuery, SessionWindow
 from persistence.core.errors import AuthorityRefusal, CorruptStoreError, PersistenceError, SearchIndexCorrupt, StoreReplaced
+from persistence.core.identity import MessageId
 from persistence.core.health import StorageState
 from persistence.housekeeping.maintenance import PruneCriteria
 from persistence_assembly import profile_scope, storage_health, store_location
@@ -249,7 +250,10 @@ def _with_db(profile: Optional[str], fn: Callable, *, read_only: bool):
 _TRANSCRIPT_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="transcript-read")
 
 
-async def _on_transcript_pool(fn: Callable, *args, **kwargs):
+_T = TypeVar("_T")
+
+
+async def _on_transcript_pool(fn: Callable[..., _T], *args, **kwargs) -> _T:
     """``fn(*args, **kwargs)`` on the transcript pool, in this request's context (its profile scope), as
     ``asyncio.to_thread`` would run it on the default executor."""
     context = contextvars.copy_context()
@@ -319,7 +323,7 @@ def get_sessions(
             include_subagents, exclude_list = subagent_listing_scope(
                 home, source=source or None, sources=source_list or None,
                 exclude_sources=_csv(exclude_sources) or None)
-            scope = dict(
+            scope: dict[str, Any] = dict(
                 source=source or None, sources=source_list or None,
                 exclude_sources=exclude_list or None, cwd_prefix=(cwd_prefix or None),
                 min_message_count=min_message_count, include_archived=include_archived,
@@ -784,7 +788,8 @@ def _stored_tool_call_labels(message: dict) -> dict:
     for call in message.get("tool_calls") or ():
         if not isinstance(call, dict):
             continue
-        fn = call.get("function") if isinstance(call.get("function"), dict) else {}
+        raw_fn = call.get("function")
+        fn = raw_fn if isinstance(raw_fn, dict) else {}
         call_id, name = str(call.get("id") or ""), str(fn.get("name") or "")
         if not call_id or name not in BRIDGE_TOOL_NAMES:
             continue
@@ -858,14 +863,16 @@ def _project_for_display(messages: list, *, home=None, inline_images: bool = Tru
     # inline_images=False (#116511): render content through the gateway's ``_coerce_message_text``
     # projection so a data-URI image part becomes ``[image]`` — the same branch session.resume's
     # ``inline_images=false`` uses, kilobytes instead of re-transmitting every stored attachment.
-    coerce = None
+    coerce: Optional[Callable[[dict], dict]] = None
     if not inline_images:
         from tui_gateway.session_history import _coerce_message_text
 
-        def coerce(message: dict) -> dict:
+        def _coerce_text(message: dict) -> dict:
             if message.get("content") is not None:
                 return {**message, "content": _coerce_message_text(message["content"], image_urls=False)}
             return message
+
+        coerce = _coerce_text
 
     projected_messages = []
     for message in messages:
@@ -1269,7 +1276,7 @@ async def export_session_endpoint(session_id: str, profile: Optional[str] = None
             last_id, first = 0, True
             while True:
                 messages = [row.as_wire_row() for row in store.messages.read_transcript(
-                    sid, TranscriptRead(view=TranscriptView.ALL, limit=500, after_id=last_id))]
+                    sid, TranscriptRead(view=TranscriptView.ALL, limit=500, after_id=MessageId(last_id)))]
                 for message in messages:
                     yield ("" if first else ",") + _compact_json(message)
                     first = False

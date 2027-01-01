@@ -1,6 +1,7 @@
 """Project model request data for a session with a saved replay binding."""
 
 import json
+from typing import Any
 
 from persistence.protected_replay import (
     REPLAY_BINDING_KEY,
@@ -41,7 +42,7 @@ def session_request_keybox(store, session_id):
     return _open_sidecar(path, session_id, binding, writable=True)
 
 
-def _project(keybox, value, *, protocol=True):
+def _project(keybox, value, *, protocol=True) -> Any:
     one_way = bool(getattr(keybox, "is_one_way", False))
     if isinstance(value, str):
         return project_replay_text(keybox, value)
@@ -86,7 +87,7 @@ def project_request(keybox, request):
         raise ProtectedReplayError("Protected provider request could not be projected") from None
 
 
-def project_observer_history(keybox, messages, user_text, *, protocol=True):
+def project_observer_history(keybox, messages, user_text, *, protocol=True) -> tuple[Any, Any]:
     """Keep the request observer's history and user payload at the same boundary."""
     if keybox is None:
         return messages, user_text
@@ -111,7 +112,9 @@ def project_complete_response(keybox, assistant_message):
                 if isinstance(arguments, str):
                     call.function.arguments = _project_json_arguments(keybox, arguments)
                 continue
-            projected = _project(keybox, {"arguments": arguments})["arguments"]
+            projected = _project(keybox, {"arguments": arguments})
+            assert isinstance(projected, dict)  # a dict in, a dict out (see _project)
+            projected = projected["arguments"]
             if projected != arguments or (isinstance(arguments, str) and "[[CONVO_SAFE:" in arguments):
                 raise ProtectedReplayError("Protected tool arguments require local restoration")
     except (ValueError, RuntimeError):
@@ -143,7 +146,7 @@ def project_tool_result(agent, result):
         raise ProtectedReplayError("Protected tool result could not be projected") from None
 
 
-def protected_tool_arguments(agent, arguments):
+def protected_tool_arguments(agent, arguments) -> tuple[Any, bool]:
     """Return safe observer arguments and whether dispatch would require restoration."""
     keybox = request_keybox(agent)
     if keybox is None:
@@ -161,7 +164,7 @@ def protected_tool_arguments(agent, arguments):
     return projected, projected != arguments or "[[CONVO_SAFE:" in json.dumps(projected)
 
 
-def project_compression_input(compressor, history):
+def project_compression_input(compressor, history) -> Any:
     """Project structured records before the compressor serializes them."""
     store = getattr(compressor, "_persistence", None) or getattr(compressor, "_session_db", None)
     keybox = session_request_keybox(store, compressor._session_id)

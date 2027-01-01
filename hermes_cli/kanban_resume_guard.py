@@ -22,6 +22,7 @@ dispatcher-owned run — the one legitimate supervised continuation — and may 
 
 import logging
 import os
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -55,7 +56,8 @@ def kanban_resume_refusal(db, session_id: str, *, persistence=None):
     if persistence is None and probe is None:  # lightweight adaptor DB without the method — cannot classify
         return None
     try:
-        owned = probe(session_id) if probe is not None else persistence.sessions.is_kanban_owned(session_id)
+        store: Any = persistence
+        owned = probe(session_id) if probe is not None else store.sessions.is_kanban_owned(session_id)
     except Exception:
         # Deliberate fail-open boundary: an ordinary session must never be blocked by a
         # broken probe, so classify as unknown and log the full traceback for diagnosis.

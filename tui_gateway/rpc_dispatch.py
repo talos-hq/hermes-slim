@@ -1,9 +1,34 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """JSON-RPC admission and worker dispatch. Rebound onto the server namespace."""
 
 from __future__ import annotations
 
 from .method_ctx import bind_module
 from .methods_projects import _TREE_RPC_METHODS, _tree_pool
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    from tui_gateway.contracts import registry as _contracts
+    from tui_gateway.transport import Transport
+    from tui_gateway.transport import bind_transport
+    from tui_gateway.transport import reset_transport
+    from typing import Optional
+    import contextvars
+    from .compute_host_bridge import _relay_compute_host_response
+    from .methods_connectors import _CONNECTOR_RPC_METHODS, _capture_connector_rpc_owner
+    from .server import (
+        ProfileUnavailableError,
+        _LONG_HANDLERS,
+        _current_rpc_method,
+        _err,
+        _methods,
+        _normalize_request,
+        _pool,
+        _stdio_transport,
+    )
+    from .session_lifecycle import SessionNotOwned, _session_not_owned_err
+    from logging import Logger
+    logger: Logger
 
 
 def handle_request(req: dict) -> dict | None:
@@ -91,7 +116,7 @@ def dispatch(req: dict, transport: Optional[Transport] = None) -> dict | None:
                 if resp is not None:
                     t.write(resp)
             # `_pool` is server.py's, bound onto this module by bind_module.
-            pool = _tree_pool if normalized[1] in _TREE_RPC_METHODS else _pool  # ty: ignore[unresolved-reference]
+            pool = _tree_pool if normalized[1] in _TREE_RPC_METHODS else _pool
             future = pool.submit(lambda: ctx.run(run))
         except BaseException:
             retirement.release()

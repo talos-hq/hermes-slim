@@ -9,6 +9,7 @@ registered are stopped lazily on the next lookup.
 from __future__ import annotations
 
 import contextvars
+from enum import Enum
 import logging
 import queue
 import threading
@@ -20,14 +21,19 @@ from hermes_cli.middleware import OBSERVER_SCHEMA_VERSION
 logger = logging.getLogger(__name__)
 
 _QUEUE_SIZE = 1024
-_STOP = object()
+class _Stop(Enum):
+    """Queue sentinel that tells a consumer thread to exit (an enum member so ``is`` narrows)."""
+    STOP = "stop"
+
+
+_STOP = _Stop.STOP
 
 
 @dataclass
 class _ConsumerDispatcher:
     hook_name: str
     callback: Callable[..., Any]
-    events: queue.Queue[tuple[contextvars.Context, dict[str, Any]] | object]
+    events: queue.Queue[tuple[contextvars.Context, dict[str, Any]] | _Stop]
     thread: threading.Thread | None = None
 
 

@@ -12,7 +12,7 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Awaitable, Callable, ClassVar, Collection, Dict, Optional, Any, Tuple, List
+from typing import TYPE_CHECKING, Awaitable, Callable, ClassVar, Collection, Dict, Optional, Any, Tuple, List
 
 aiohttp: Any = None
 try:
@@ -24,6 +24,7 @@ try:
     aiohttp = _aiohttp
     SLACK_AVAILABLE = True
 except ImportError:
+    if TYPE_CHECKING: raise  # the checker sees the import as available
     SLACK_AVAILABLE = False
     AsyncApp: Any = None
     AsyncSocketModeHandler: Any = None
@@ -73,6 +74,7 @@ try:  # sibling modules; support both package and flat plugin-dir import
         append_forwards, files_with_forwarded, is_forward, own_bot_ids, shared_message_sections,
         slack_file_marker as _slack_file_marker)
 except ImportError:  # pragma: no cover - plugin loaded outside package context
+    if TYPE_CHECKING: raise  # the checker sees the package imports
     from adapter_forwarded import (  # type: ignore
         append_forwards, files_with_forwarded, is_forward, own_bot_ids, shared_message_sections,
         slack_file_marker as _slack_file_marker)
@@ -134,7 +136,7 @@ def _slack_unfurl_kwargs(extra: Optional[dict[str, Any]]) -> dict[str, bool]:
 async def _read_error_text_limited(
     response: Any, *, limit: int = _SLACK_ERROR_BODY_LIMIT_BYTES) -> str:
     content = getattr(response, "content", None)
-    read = getattr(content, "read", None)
+    read: Optional[Callable[[int], Awaitable[Any]]] = getattr(content, "read", None)
     if callable(read):
         chunks: list[bytes] = []
         total = 0
@@ -625,7 +627,7 @@ def _render_slack_table_block(
     return text
 
 
-def _extract_text_from_slack_attachments(attachments: list, own_ids: Collection[str] = (),
+def _extract_text_from_slack_attachments(attachments: list, own_ids: Collection[Optional[str]] = (),
                                          seen_text: str = "") -> str:
     """Extract readable text from legacy ``attachments`` (alert/CI bots post empty ``text``).
     Prefers structured fields; uses ``fallback`` only when nothing else exists. Forwards and
@@ -641,7 +643,7 @@ def _extract_text_from_slack_attachments(attachments: list, own_ids: Collection[
         for entry in att.get("fields", []) or []:
             if isinstance(entry, dict):
                 got += [str(entry[k]) for k in ("title", "value") if entry.get(k)]
-        block_text = _extract_text_from_slack_blocks(att.get("blocks")) if att.get("blocks") else ""
+        block_text = _extract_text_from_slack_blocks(att["blocks"]) if att.get("blocks") else ""
         if block_text:
             got.append(block_text)
         if not got and att.get("fallback"):
@@ -673,9 +675,8 @@ def _unescape_slack_entities(text: str) -> str:
     return _SLACK_HTML_ENTITY_RE.sub(lambda match: _SLACK_HTML_ENTITIES[match.group(1)], text or "")
 
 
-def _normalize_slack_text_for_dedupe(text: str, bot_uid: str = "") -> str:
+def _normalize_slack_text_for_dedupe(text: str, bot_uid: Optional[str] = "") -> str:
     """Normalize Slack text for comparison with rendered rich text."""
-
     def _link(match: re.Match) -> str:
         url, label = match.group(1), match.group(2)
         return f"{label} ({url})" if label and label != url else url
@@ -709,7 +710,7 @@ def _normalize_slack_text_for_dedupe(text: str, bot_uid: str = "") -> str:
 
 
 def _extract_additional_text_from_slack_blocks(
-    blocks: list, primary_text: str, bot_uid: str = "") -> str:
+    blocks: list, primary_text: str, bot_uid: Optional[str] = "") -> str:
     """Render rich-text content not already represented by primary_text."""
     primary = _normalize_slack_text_for_dedupe(primary_text, bot_uid)
     primary_fenced = {
@@ -795,13 +796,11 @@ def _extract_urls_from_slack_blocks(blocks: list) -> list[str]:
         return []
     found: list[str] = []
     seen: set[str] = set()
-
     def _walk(node: Any) -> None:
         if isinstance(node, dict):
             for key in ("url", "image_url", "external_url"):
                 value = node.get(key)
-                is_url = isinstance(value, str) and value.startswith(("http://", "https://"))
-                if is_url and value not in seen:
+                if isinstance(value, str) and value.startswith(("http://", "https://")) and value not in seen:
                     seen.add(value)
                     found.append(value)
             for value in node.values():
@@ -1033,7 +1032,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
 
     def __init__(self, config: PlatformConfig):
         super().__init__(config, Platform.SLACK)
-        self._app: Optional[Any] = None
+        self._app: Any = None
         self._handler: Optional[Any] = None
         self._socket_mode_task: Optional[asyncio.Task] = None
         # Bot identity per workspace (team_id → WebClient / bot_user_id / display name), so the
@@ -1236,9 +1235,9 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         """Start the Slack Socket Mode background task."""
         if not self._app or not self._app_token:
             raise RuntimeError("Socket Mode requires an initialized app and app token")
-        self._handler = AsyncSocketModeHandler(self._app, self._app_token, proxy=self._proxy_url)
-        _apply_slack_proxy(self._handler.client, self._proxy_url)
-        task = asyncio.create_task(self._handler.start_async())
+        self._handler = handler = AsyncSocketModeHandler(self._app, self._app_token, proxy=self._proxy_url)
+        _apply_slack_proxy(handler.client, self._proxy_url)
+        task = asyncio.create_task(handler.start_async())
         self._socket_mode_task = task
         self._socket_handler_started_monotonic = time.monotonic()
         task.add_done_callback(self._on_socket_mode_task_done)
@@ -1423,7 +1422,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         except Exception:  # pragma: no cover
             httpx = None
         if httpx is not None and isinstance(exc, httpx.HTTPStatusError):
-            template = _SLACK_HTTP_STATUS_TEMPLATES.get(exc.response.status_code)
+            status_exc: Any = exc  # httpx is not resolvable in the checker env; HTTPStatusError has .response
+            template = _SLACK_HTTP_STATUS_TEMPLATES.get(status_exc.response.status_code)
             if template:
                 return template.format(file_label=file_label)
         message = str(exc)
@@ -1771,7 +1771,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         proxy_url = _resolve_slack_proxy_url()
         if proxy_url:
             logger.info("[Slack] Using proxy for Slack transport: %s", safe_proxy_url_for_log(proxy_url))
-        bot_tokens = _load_slack_bot_tokens(raw_token, quiet=False)
+        bot_tokens = _load_slack_bot_tokens(str(raw_token), quiet=False)
         lock_acquired = False
         try:
             if not self._acquire_platform_lock("slack-app-token", app_token, "Slack app token"):
@@ -1793,10 +1793,10 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
             # Reset so a reconnect with dropped/rotated tokens carries no stale identities.
             self._bot_user_id = self._bot_display_name = None
             self._team_clients, self._team_bot_user_ids, self._team_bot_names = {}, {}, {}
-            self._app = AsyncApp(
+            self._app = app = AsyncApp(
                 token=bot_tokens[0], client=self._new_web_client(bot_tokens[0], proxy_url),
                 before_authorize=_slack_per_request_proxy_middleware(proxy_url))
-            _apply_slack_proxy(self._app.client, proxy_url)
+            _apply_slack_proxy(app.client, proxy_url)
             for token in bot_tokens:
                 await self._authenticate_workspace(token, proxy_url)
             self._register_bolt_handlers()
@@ -1925,7 +1925,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         return f"{team_id}:{event_id}" if team_id else str(event_id)
 
     @staticmethod
-    def _workspace_message_marker(team_id: str, message_id: str) -> Any:
+    def _workspace_message_marker(team_id: str, message_id: Optional[str]) -> Any:
         """Return an in-memory routing marker without changing legacy no-team tests."""
         return (str(team_id), str(message_id)) if team_id else str(message_id)
 
@@ -2266,7 +2266,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         blocks = self._maybe_blocks(content) if len(chunks) == 1 else None
         last_result = None
         for i, chunk in enumerate(chunks):
-            kwargs = {
+            kwargs: dict[str, Any] = {
                 "channel": chat_id, "text": chunk,
                 "mrkdwn": True, **_slack_unfurl_kwargs(self.config.extra)}
             if blocks and i == 0:
@@ -2309,7 +2309,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         return fallback_result
 
     async def send_private_notice(
-        self, chat_id: str, user_id: str, content: str, reply_to: Optional[str] = None,
+        self, chat_id: str, user_id: Optional[str], content: str, reply_to: Optional[str] = None,
         metadata: Optional[dict[str, Any]] = None) -> SendResult:
         """Send a Slack ephemeral message visible only to one user."""
         blocked = self._outbound_blocked(chat_id, "outbound generic ephemeral notice to")
@@ -2437,7 +2437,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         "method_deprecated", "not_authed", "streaming_not_allowed")
 
     def supports_draft_streaming(
-        self, chat_type: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> bool:
+        self, chat_type: Optional[str] = None, metadata: Optional[dict[str, Any]] = None,
+        chat_id: Optional[str] = None) -> bool:
         """Return whether Slack's native stream can preserve configured behavior."""
         if self._native_stream_unsupported:
             return False
@@ -2636,7 +2637,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
             return None
         key = self._stream_key(chat_id, md)
         stream = self._active_streams.get(key) if key else None
-        if stream is None:
+        if not key or stream is None:
             return None
         text = self._strip_stream_cursor(content)
         sent = stream.get("sent", "")
@@ -2760,7 +2761,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
     async def stop_typing(self, chat_id: str, metadata=None) -> None:
         """Clear the assistant thread status indicator."""
         if self._suppressed_ignored(chat_id, "status clear in", level=logging.DEBUG):
-            self._active_status_threads.pop(chat_id, None)
+            self._active_status_threads = {k: v for k, v in self._active_status_threads.items() if k[1] != chat_id}
             return
         if not self._app:
             return
@@ -2911,6 +2912,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                     raise
                 logger.debug("[Slack] %s retry %d/2 for %s: %s", label, attempt + 1, file_path, exc)
                 await asyncio.sleep(1.5 * (attempt + 1))
+        raise ValueError(f"attempts must be at least 1, got {attempts}")
 
     async def _upload_file(
         self, chat_id: str, file_path: str, caption: Optional[str] = None,
@@ -3386,7 +3388,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
 
     async def send_image_file(
         self, chat_id: str, image_path: str, caption: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         """Send a local image file to Slack by uploading it."""
         try:
             return await self._upload_file(chat_id, image_path, caption, reply_to, metadata)
@@ -3461,7 +3463,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
 
     async def send_video(
         self, chat_id: str, video_path: str, caption: Optional[str] = None,
-        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        reply_to: Optional[str] = None, metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         """Send a video file to Slack."""
         return await self._send_local_file(
             chat_id, video_path, caption, reply_to, metadata, "video", os.path.basename(video_path),
@@ -3470,7 +3472,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
     async def send_document(
         self, chat_id: str, file_path: str, caption: Optional[str] = None,
         file_name: Optional[str] = None, reply_to: Optional[str] = None,
-        metadata: Optional[dict[str, Any]] = None) -> SendResult:
+        metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         """Send a document/file attachment to Slack.
         Only ``display_name`` (never the host-local path) goes in the failure notice."""
         display_name = file_name or os.path.basename(file_path)
@@ -4635,7 +4637,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
 
     def _apply_bot_mention(
         self, text: str, original_text: str, command_probe_text: str, is_command_text: bool,
-        bot_uid: str, thread_ts: Optional[str], team_id: str) -> tuple[str, str, str, bool]:
+        bot_uid: Optional[str], thread_ts: Optional[str], team_id: str) -> tuple[str, str, str, bool]:
         """Strip our mention, re-probe for a command hidden behind it, remember the thread.
         Returns updated ``(text, original_text, command_probe_text, is_command_text)``."""
         text = text.replace(f"<@{bot_uid}>", "").strip()
@@ -4795,7 +4797,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
         self, event: dict, *, text: str, original_text: str, command_probe_text: str,
         is_command_text: bool, channel_id: str, team_id: str, ts: str, user_id: str,
         thread_ts: Optional[str], is_dm: bool, media_urls: list[str], media_types: list[str],
-        media_text_inlined: list[bool], channel_context: Optional[str], reply_expected: Optional[bool] = None) -> MessageEvent:
+        media_text_inlined: list[Optional[bool]], channel_context: Optional[str], reply_expected: Optional[bool] = None) -> MessageEvent:
         """Resolve names, title the DM thread, and build the ``MessageEvent``. Commands are restored
         from canonical input: the parser needs the token at char zero and enrichment (blocks,
         unfurls, file text, history) must never mutate arguments."""
@@ -4955,14 +4957,14 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
     async def _collect_inbound_media(
         self, event: dict, channel_id: str, team_id: str, text: str,
         thread_root_media_urls: list[str], thread_root_media_types: list[str],
-    ) -> tuple[list[str], list[str], list[bool], str]:
+    ) -> tuple[list[str], list[str], list[Optional[bool]], str]:
         """Download/cache ``event["files"]`` → ``(media_urls, media_types, media_text_inlined, text)``;
         root images lead. Small text-like docs are injected into ``text`` (gated on ext/MIME, not blind
         UTF-8 decode — PDF/zip headers decode) and flagged True in ``media_text_inlined``. Failures are
         prepended as an attachment notice."""
         media_urls = list(thread_root_media_urls)
         media_types = list(thread_root_media_types)
-        media_text_inlined: list[bool] = [False] * len(media_urls)
+        media_text_inlined: list[Optional[bool]] = [False] * len(media_urls)
         notices: list[str] = []
         for f in files_with_forwarded(event.get("files"), event.get("attachments")):
             if f.get("file_access") == "check_file_info":
@@ -5428,9 +5430,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
             state["selected_provider_slug"] = ""
             try:
                 from hermes_cli.providers import get_label
-                provider_label = get_label(
-                    state.get("current_provider", "")
-                )
+                provider_label = get_label(state.get("current_provider", ""))
             except Exception:
                 provider_label = state.get("current_provider", "")
             blocks = self._build_model_picker_provider_blocks(
@@ -5856,7 +5856,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
     # ----- Thread context fetching -----
 
     @staticmethod
-    def _render_message_text(msg: dict, bot_uid: str = "", own_ids: Collection[str] = ()) -> str:
+    def _render_message_text(msg: dict, bot_uid: Optional[str] = "", own_ids: Collection[str] = ()) -> str:
         """Display text for a message: ``text`` minus bot mentions plus readable block/attachment
         text, URLs and file markers (no JSON dump, unlike ``_serialize_slack_blocks_for_agent``)."""
         msg_text = (msg.get("text") or "").strip()
@@ -5864,7 +5864,6 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
             msg_text = msg_text.replace(f"<@{bot_uid}>", "").strip()
         blocks = msg.get("blocks")
         extras: list[str] = []
-
         def _unseen(piece: str, base: str) -> bool:
             return piece not in base and all(piece not in e for e in extras)
 
@@ -5899,7 +5898,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                 extras.append("URLs: " + ", ".join(new_urls))
         # File markers: thread context is text-only, so otherwise "the chart above" refers to
         # nothing (thread-root images are delivered separately, _collect_thread_root_images).
-        files = msg.get("files") if isinstance(msg.get("files"), list) else []
+        files = msg["files"] if isinstance(msg.get("files"), list) else []
         markers = [_slack_file_marker(f) for f in files if isinstance(f, dict)]
         if markers:
             extras.append(" ".join(markers))
@@ -6159,8 +6158,8 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                 if not mimetype.startswith("image/") or not url:
                     continue
                 try:
-                    cached_path, media_type, _ = await self._cache_slack_file(
-                        "image", f, url, mimetype, team_id)
+                    cached_info: Any = await self._cache_slack_file("image", f, url, mimetype, team_id)
+                    cached_path, media_type, _ = cached_info
                     media_urls.append(cached_path)
                     media_types.append(media_type)
                 except Exception as exc:
@@ -6478,6 +6477,7 @@ class SlackAdapter(SlackSocketLifecycleMixin, SlackVaultCodeMixin, BasePlatformA
                         await asyncio.sleep(1.5 * (attempt + 1))
                         continue
                     raise
+            raise RuntimeError("unreachable: every Slack download attempt returns or raises")
 
     async def _download_slack_file(
         self, url: str, ext: str, audio: bool = False, team_id: str = "") -> str:

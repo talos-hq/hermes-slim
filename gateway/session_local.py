@@ -15,6 +15,12 @@ from gateway.session import SessionSource
 from gateway.session_contract import CANONICAL_GATEWAY_PROTOCOL
 from gateway.session_persistence import authority_persistence
 from persistence.core.errors import AuthorityRefusal
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from gateway.session_contract import SessionHandle
 
 logger = logging.getLogger(__name__)
 
@@ -94,7 +100,7 @@ class LocalSessionAdapter(BasePlatformAdapter):
     async def get_chat_info(self, chat_id):
         return {'id': chat_id, 'type': 'dm'}
 
-    async def send_exec_approval(self, **kwargs):
+    async def send_exec_approval(self, *_args, **_kwargs):
         # The existing callback owns registration in PendingControls. An ACK here
         # selects that rendering path without a plaintext fallback or a second waiter.
         return SendResult(success=True, message_id=uuid.uuid4().hex)
@@ -225,8 +231,9 @@ def project_plugins_warning(policy):
     from utils import is_truthy_value
     # The client's folder is a path on this host only for a client the gateway proved local.
     env = policy.client_env() if policy is not None and not policy.client_env_remote else None
-    folder = Path(policy.cwd) / '.hermes' / 'plugins' if env else None
-    if not env or not is_truthy_value(env.get('HERMES_ENABLE_PROJECT_PLUGINS')) or not folder.is_dir():
+    folder = Path(policy.cwd) / '.hermes' / 'plugins' if env and policy is not None else None
+    if (not env or not is_truthy_value(env.get('HERMES_ENABLE_PROJECT_PLUGINS')) or folder is None
+            or not folder.is_dir()):
         return None
     try:
         if not any(folder.iterdir()):
@@ -482,7 +489,7 @@ def publish_local_session_info(authority, ref, payload=None, *, live=None):
     # Stamp idle session.info at publish time rather than inside local_session_info so
     # CanonicalSnapshotInfo (extra='forbid') stays valid on session.create/resume.
     target = authority.sessions[ref.session_id] if live is None else live
-    handle_fn = getattr(authority, '_handle', None)
+    handle_fn: Callable[..., SessionHandle] | None = getattr(authority, '_handle', None)
     stream = target.event_stream
     read_then_lock = getattr(stream, 'read_then_lock', None)
     if callable(handle_fn) and callable(read_then_lock):
@@ -625,7 +632,7 @@ def local_session_info(authority, ref):
         authority, live, agent, policy, model=info['model'], reasoning_override=override,
     ))
     from gateway.session_state import SERVICE_TIER_UNSET
-    pin = state.conversation.service_tier_override if state is not None else SERVICE_TIER_UNSET
+    pin: Any = state.conversation.service_tier_override if state is not None else SERVICE_TIER_UNSET
     if pin is not SERVICE_TIER_UNSET:  # a session /fast is the next turn's tier, over the agent's or policy's
         info.update(service_tier=pin or '', fast=service_tier_fast(authority, ref, pin or ''))
     if policy:

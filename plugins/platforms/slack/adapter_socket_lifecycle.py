@@ -2,11 +2,20 @@
 
 import asyncio
 import logging
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.slack.adapter import SlackAdapter
 
 logger = logging.getLogger("plugins.platforms.slack.adapter")
 
 
 class SlackSocketLifecycleMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _socket_watchdog_task: asyncio.Task | None
+        _socket_reconnect_lock: asyncio.Lock
+        _stop_socket_mode_handler = SlackAdapter._stop_socket_mode_handler
+
     async def _cancel_socket_watchdog(self, failure_msg: str) -> None:
         """Cancel and await the watchdog task (if any); exceptions are debug-logged."""
         watchdog_task = self._socket_watchdog_task

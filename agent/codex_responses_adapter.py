@@ -494,11 +494,13 @@ def _assistant_message_item(
     mint short UUIDs), so those are dropped there while other issuers' policies are unchanged."""
     item_id, phase = raw.get("id"), raw.get("phase")
     keep_id = not drop_replay_item_ids and _nonblank(item_id) and len(item_id.strip()) <= _MAX_RESPONSES_ITEM_ID_LENGTH
-    if keep_id and current_issuer_kind == "codex_backend" and not item_id.strip().startswith("msg"):
+    if (keep_id and current_issuer_kind == "codex_backend" and _nonblank(item_id)
+            and not item_id.strip().startswith("msg")):
         keep_id = False
     return _message_item(
         content, status=_normalize_responses_message_status(raw.get("status")),
-        item_id=item_id.strip() if keep_id else None, phase=phase.strip() if _nonblank(phase) else None,
+        item_id=item_id.strip() if keep_id and _nonblank(item_id) else None,
+        phase=phase.strip() if _nonblank(phase) else None,
     )
 
 
@@ -912,7 +914,8 @@ def _preflight_function_call_output(item: dict[str, Any], idx: int, ctx: _Prefli
             if ptype == "input_text" and _nonempty_str(part.get("text")):
                 cleaned.append({"type": "input_text", "text": ctx.sanitize_text(part["text"])})
             elif ptype == "input_image" and _nonempty_str(part.get("image_url")):
-                cleaned.append(_input_image_part(part, keep_empty_url=False))
+                image_part: Any = _input_image_part(part, keep_empty_url=False)
+                cleaned.append(image_part)
         output_value: Any = cleaned or ""
     else:
         output_value = ctx.sanitize_text(_str_or_empty(output))
@@ -948,7 +951,7 @@ def _preflight_message(item: dict[str, Any], idx: int, ctx: _PreflightCtx) -> di
         item.get("role") == "assistant" and isinstance(content, list)
         and any(key in item for key in ("id", "status"))
     )
-    if not is_replayed_assistant:
+    if not (is_replayed_assistant and isinstance(content, list)):
         return _preflight_role_message(item, idx, ctx)
     normalized_content = []
     for part_idx, part in enumerate(content):
@@ -990,7 +993,9 @@ def _preflight_role_message(item: dict[str, Any], idx: int, ctx: _PreflightCtx) 
             text = text if isinstance(text, str) else str(text or "")
             validated.append({"type": text_type, "text": ctx.sanitize_text(text)})
         elif ptype in _IMAGE_PART_TYPES:
-            validated.append(_input_image_part(part, role, keep_empty_url=True))
+            # keep_empty_url=True: the helper never returns None on this call (its only None return is gated on it).
+            image_part: Any = _input_image_part(part, role, keep_empty_url=True)
+            validated.append(image_part)
         else:
             raise ValueError(
                 f"Codex Responses input[{idx}].content[{part_idx}] has unsupported type {part.get('type')!r}."
@@ -1036,7 +1041,7 @@ def _preflight_tool(tool: Any, idx: int) -> dict[str, Any]:
         if not ok:
             raise ValueError(f"Codex Responses tools[{idx}] is missing {what}.")
     return {
-        "type": "function", "name": name.strip(), "description": _str_or_empty(tool.get("description", "")),
+        "type": "function", "name": str(name).strip(), "description": _str_or_empty(tool.get("description", "")),
         "strict": bool(tool.get("strict", False)), "parameters": parameters,
     }
 

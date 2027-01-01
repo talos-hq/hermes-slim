@@ -15,6 +15,7 @@ import logging
 import queue
 import threading
 import time
+from typing import Any
 
 from hermes_cli.gateway_client import (DEFAULT_RPC_TIMEOUT, DISCONNECTED, NOT_SENT, RESUME_KEY_MISMATCH,
                                        GatewayClientError, GatewayRPCError)
@@ -562,7 +563,7 @@ class GatewayConnection:
         if connect is None:
             from hermes_cli.gateway_client import connect_gateway
             connect = connect_gateway
-        task = asyncio.current_task()
+        task: Any = asyncio.current_task()  # always set inside this coroutine; the callback below reads it later
         stop = asyncio.ensure_future(asyncio.to_thread(wake.wait))
         stop.add_done_callback(lambda _stop: answer.done() or task.cancel())
         try:

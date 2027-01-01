@@ -15,7 +15,7 @@ import sys
 import time as _time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NoReturn
+from typing import Any, NoReturn
 
 # Old updaters load _no_prompt_git_kwargs from here after the checkout swap (frozen surface).
 from hermes_cli._subprocess_compat import no_prompt_git_kwargs as _no_prompt_git_kwargs
@@ -563,7 +563,7 @@ def _run_logged_subprocess(cmd, *, cwd=None, env=None):
     child_env = dict(os.environ if env is None else env)
     child_env.setdefault("PYTHONUNBUFFERED", "1")
     # detached-spawn: ok — awaited update step; a cancel tree-kills its group (kill_process_tree)
-    spawn = {"creationflags": windows_hide_flags()} if os.name == "nt" else {"process_group": 0}
+    spawn: dict[str, Any] = {"creationflags": windows_hide_flags()} if os.name == "nt" else {"process_group": 0}
     proc = subprocess.Popen(
         cmd, cwd=cwd, env=child_env, stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **spawn)
@@ -572,8 +572,10 @@ def _run_logged_subprocess(cmd, *, cwd=None, env=None):
     decoder = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8")("replace"), True)
     output = []
     try:
+        assert proc.stdout is not None  # stdout=PIPE was passed to Popen above
+        stdout_pipe: Any = proc.stdout  # binary pipe (a BufferedReader); typeshed sees IO[Any] through **spawn
         while True:
-            chunk = proc.stdout.read1(8192)
+            chunk = stdout_pipe.read1(8192)
             text = decoder.decode(chunk, final=not chunk)
             output.append(text)
             _log_only_write(text)
@@ -587,6 +589,7 @@ def _run_logged_subprocess(cmd, *, cwd=None, env=None):
             proc.wait(timeout=5)
         raise
     finally:
+        assert proc.stdout is not None  # stdout=PIPE was passed to Popen above
         proc.stdout.close()
 
 
@@ -683,7 +686,8 @@ def _is_shallow_checkout(git_cmd) -> bool:
 
 def _tip_shas(git_cmd, target_ref: str, base: str = "HEAD") -> tuple[str, str]:
     """``(<base> sha, <target_ref> sha)`` as printed by rev-parse ("" when unresolvable)."""
-    return tuple(_git_run(git_cmd, ["rev-parse", ref]).stdout.strip() for ref in (base, target_ref))
+    base_sha = _git_run(git_cmd, ["rev-parse", base]).stdout.strip()
+    return base_sha, _git_run(git_cmd, ["rev-parse", target_ref]).stdout.strip()
 
 
 def _source_completion_request(opts, plan, snapshot_id, windows_resume, desktop, gateway_mode) -> dict:
@@ -693,6 +697,7 @@ def _source_completion_request(opts, plan, snapshot_id, windows_resume, desktop,
     if current is None:
         _completion_receipt.begin_update_receipt()
         current = _completion_receipt._current.get()
+    assert current is not None  # begin_update_receipt() never raises, so it may leave this unset; the dict reads current.data
     return {
         "schema": 1, "source": str(_m().PROJECT_ROOT.resolve()),
         "home": str(get_hermes_home()), "branch": "main", "desktop": desktop,
@@ -930,6 +935,10 @@ def _roll_back_broken_update(git_cmd, pre_pull_sha, failing_path, syntax_error, 
         # The paused gateways' tree gate knows the rollback's target before git writes a file.
         with _checkout_move(_windows_gateway_resume, pre_pull_sha):
             added = _commit.files_added_by(git_cmd, root, pre_pull_sha, target_sha)
+            # Placeholders only: each is assigned below before any read (a branch rollback never reads
+            # rollback_result before its own reset), so they keep the type checker honest.
+            rollback_args: list[str] = []
+            rollback_result = subprocess.CompletedProcess(rollback_args, 1, "", "")
             if mode == "detach":  # never move the update branch onto a parked/detached commit
                 rollback_args = ["update-ref", "--no-deref", "HEAD", pre_pull_sha]
                 rollback_result = _git_run(git_cmd, rollback_args)
@@ -1409,7 +1418,7 @@ def _prepare_checkout_for_update(
         _posix_pause.pause_at_commit_point()
         with _checkout_move(_windows_gateway_resume, *(_resolved_commit(git_cmd, ref) for ref in (
                 f"refs/heads/{branch}", f"origin/{branch}"))):
-            track_result = _switch_branch_at_commit_point(
+            track_result: Any = _switch_branch_at_commit_point(
                 git_cmd, branch, target_ref, pre=moved_from_sha, stash=auto_stash_ref)
         if track_result.returncode != 0:
             _exit_after_failed_branch_switch(

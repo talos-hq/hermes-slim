@@ -136,6 +136,7 @@ def main(argv=None):
         return 0
 
     ws = wb[args.sheet] if args.sheet else wb.active
+    assert ws is not None
     rows = sheet_rows(ws)
     if args.json:
         print(json.dumps({"sheet": ws.title, "rows": rows}, ensure_ascii=False))

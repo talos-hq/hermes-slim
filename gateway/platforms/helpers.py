@@ -17,7 +17,7 @@ import threading
 import time
 import unicodedata
 from pathlib import Path
-from typing import Any, Iterator, MutableMapping, Optional
+from typing import Any, Callable, Iterator, MutableMapping, Optional
 from urllib.parse import urljoin, urlsplit
 from agent.async_utils import consume_detached_task_result
 from gateway.platforms.event import MessageEvent
@@ -326,10 +326,11 @@ def sender_may_see_activity(adapter: Any, event: Any) -> bool:
         return cached
     # The handler's own gate runs under the scope its wrapper binds (``_standalone_scoped``: the launch
     # profile's once multi-profile hosting is active); ambient ``os.environ`` can differ from it then.
-    launch_scope = getattr(runner, "_standalone_launch_scope", None)
+    launch_scope: Any = getattr(runner, "_standalone_launch_scope", None)
     muted = getattr(runner, "_mute_drops", None)
     try:
-        with launch_scope() if callable(launch_scope) else contextlib.nullcontext():
+        scope: Any = launch_scope() if callable(launch_scope) else contextlib.nullcontext()
+        with scope:
             # A /mute'd chat sees no typing or 👀 either: its message will be dropped too.
             verdict = bool(check(source)) and not (callable(muted) and muted(event) is True)
     except Exception:
@@ -1389,7 +1390,7 @@ def reply_file_off(on: bool = True) -> Iterator[None]:
         _REPLY_FILE_OFF.reset(token)
 
 
-async def hand_off_split(adapter: Any, chat_id: str, content: str, messages: Any, landed: tuple = (), *,
+async def hand_off_split(adapter: Any, chat_id: str, content: str, messages: int | Callable[[], int], landed: tuple = (), *,
                          reply_to: Optional[str] = None, metadata: Optional[dict] = None) -> Any:
     """An adapter's send is about to post ``messages`` (a count, or a callable computing it) for
     ``content`` after the ``landed`` message ids it already posted for it, a count its preflight did

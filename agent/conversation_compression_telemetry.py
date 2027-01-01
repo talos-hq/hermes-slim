@@ -101,15 +101,16 @@ def _emit_compression_attempt_telemetry(
     a split that failed after publishing the compacted history still did."""
     try:
         compressor = agent.context_compressor
-        telemetry = getattr(compressor, "_last_compression_telemetry", None) if include_last_telemetry else None
+        last_telemetry = getattr(compressor, "_last_compression_telemetry", None) if include_last_telemetry else None
         seed = _attempt_seed(agent, attempt_began=include_last_telemetry, attempt_seed=attempt_seed)
-        own = isinstance(telemetry, dict) and telemetry.get("attempt_id") == seed["attempt_id"]
-        if not own:
-            # Before dispatch the compressor still holds the previous attempt's dict, a pre-commit restore puts
-            # it back, and a newer attempt may have seeded its own: describe THIS attempt from its seed, never
-            # another's numbers.
-            telemetry = {**seed, "method": "none"}
-        payload = dict(telemetry)
+        own = isinstance(last_telemetry, dict) and last_telemetry.get("attempt_id") == seed["attempt_id"]
+        # Before dispatch the compressor still holds the previous attempt's dict, a pre-commit restore puts
+        # it back, and a newer attempt may have seeded its own: describe THIS attempt from its seed, never
+        # another's numbers.
+        telemetry: dict[str, Any] = (
+            last_telemetry if isinstance(last_telemetry, dict) and own else {**seed, "method": "none"}
+        )
+        payload: dict[str, Any] = dict(telemetry)
         payload.setdefault("event", "compression_attempt")
         payload.setdefault("route", "hermes")
         payload.setdefault("attempt_id", seed["attempt_id"])

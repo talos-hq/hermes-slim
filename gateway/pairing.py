@@ -16,7 +16,7 @@ import secrets
 import threading
 import time
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 from gateway.whatsapp_identity import expand_whatsapp_aliases, normalize_whatsapp_identifier
 from hermes_constants import get_hermes_dir, get_hermes_home
@@ -140,7 +140,7 @@ def _configured_allowlist(platform: str):
     """
     env_var = _allowlist_env_for_platform(platform)
     current = _read_allowlist_env(env_var) if env_var else ""
-    return (env_var, _split_allowlist(current)) if current else None
+    return (env_var, _split_allowlist(current)) if env_var and current else None  # current is "" without env_var
 
 
 def _write_allowlist_env(env_var: str, ids: list) -> None:
@@ -235,7 +235,8 @@ def _sync_allowlist_remove(platform: str, user_id: str) -> None:
     remaining = _purge_allowlist_entries(ids, platform, user_id)
     if len(remaining) == len(ids):
         return  # Not present.
-    _write_allowlist_env(env_var, remaining)
+    remaining_ids: Any = remaining
+    _write_allowlist_env(env_var, remaining_ids)
     _sync_live_adapter_allowlist_remove(platform, user_id)
 
 

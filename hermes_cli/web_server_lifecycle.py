@@ -509,7 +509,7 @@ def _dashboard_forwarded_allow_ips(dashboard_config: dict[str, Any]) -> list[str
         )
         configured = []
 
-    trusted = list(_DEFAULT_DASHBOARD_FORWARDED_ALLOW_IPS)
+    trusted: list[str] = list(_DEFAULT_DASHBOARD_FORWARDED_ALLOW_IPS)
     for raw_entry in configured:
         if not isinstance(raw_entry, str) or not raw_entry.strip():
             _log.warning(

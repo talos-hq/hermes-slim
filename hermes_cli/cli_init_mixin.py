@@ -374,7 +374,7 @@ class CLIInitMixin:
         # Reasoning config (OpenRouter reasoning effort level) Per-model override > global reasoning_effort
         # — resolved through the shared chokepoint in hermes_constants (Closes #21256).
         from hermes_constants import resolve_reasoning_config
-        self.reasoning_config = resolve_reasoning_config(CLI_CONFIG, self.model)
+        self.reasoning_config = resolve_reasoning_config(CLI_CONFIG, self.model or "")
         self._explicit_reasoning_config = None
         self._explicit_reasoning = None
         # --reasoning wins for this run only (never persisted); unparseable -> warn and ignore.
@@ -399,7 +399,7 @@ class CLIInitMixin:
         # OpenRouter Pareto Code router coding-score floor; out-of-range = unset.
         _raw_score = (CLI_CONFIG.get("openrouter", {}) or {}).get("min_coding_score")
         self._openrouter_min_coding_score: Optional[float] = None
-        if _raw_score not in {None, ""}:
+        if _raw_score is not None and _raw_score not in {None, ""}:
             try:
                 _f = float(_raw_score)
                 if 0.0 <= _f <= 1.0:

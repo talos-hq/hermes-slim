@@ -176,6 +176,11 @@ def test_only_the_page_stage_contract_lays_the_page_column(tmp_path):
     ]
 
 
+def test_several_page_column_reads_are_listed_in_file_and_line_order():
+    refs = {GUARD.PAGE_COLUMN: [("b.css", 2), ("a.css", 9), ("a.css", 3)]}
+    assert [(f.file, f.line) for f in GUARD.page_column_findings(refs)] == [("a.css", 3), ("a.css", 9), ("b.css", 2)]
+
+
 def test_only_settings_contracts_lay_the_settings_column(tmp_path):
     for rel, css in {
         "app/redesign/tokens/space.css": ":root { --portal-settings-column: 40rem; --portal-settings-inset: 2rem; }",

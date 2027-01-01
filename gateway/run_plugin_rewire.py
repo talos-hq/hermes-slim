@@ -19,12 +19,19 @@ import logging
 import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run_platform_reconcile import GatewayPlatformReconcileMixin
 
 logger = logging.getLogger(__name__)
 
 
 class GatewayPluginRewireMixin:
     """Subscribe once per plugin manager; re-wire that profile's adapters on every loaded event."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _schedule_platform_reconcile = GatewayPlatformReconcileMixin._schedule_platform_reconcile
 
     _plugin_rewire_unsubscribe: Optional[dict[str, Callable[[], None]]] = None
 

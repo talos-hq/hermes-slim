@@ -113,7 +113,7 @@ def render_remote_entry(planned: PlannedCall, remote: Mapping[str, Any]) -> dict
         if connection_id:
             payload["connection_id"] = connection_id
     else:
-        payload = {"code": code, "message": message}
+        payload: dict[str, Any] = {"code": code, "message": message}
         connector = _opt_str(error.get("connector"))
         if connector:
             payload["connector"] = connector

@@ -30,6 +30,9 @@ from hermes_cli.plugins_state import _plugin_settings_entry
 
 if TYPE_CHECKING:  # pragma: no cover
     from hermes_cli.plugins import LoadedPlugin, PluginContext
+    from hermes_cli.plugins import PluginManager
+    from hermes_cli.plugins_dispatch import PluginDispatchMixin
+    from hermes_cli.plugins_ledger import PluginLedgerMixin, PluginRegistration
 
 logger = logging.getLogger("hermes_cli.plugins")
 
@@ -365,6 +368,29 @@ def adopt_published_dependencies() -> bool:
 
 
 class PluginLoaderMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _cli_commands: dict[str, dict]
+        _discovery_lock: threading.RLock
+        _dispose_registrations = PluginLedgerMixin._dispose_registrations
+        _drop_fallback_hooks = PluginLedgerMixin._drop_fallback_hooks
+        _forget_registrations = PluginLedgerMixin._forget_registrations
+        _plugin_loaded_listeners: list[Callable]
+        _plugin_platform_names: set[str]
+        _plugin_tool_names: set[str]
+        _plugins: dict[str, LoadedPlugin]
+        _portable_mcp_server_plugins: dict[str, str]
+        _portable_mcp_servers: dict[str, dict[str, Any]]
+        _predeclared_modules: dict[str, types.ModuleType]
+        _predeclared_tools: dict[str, list[str]]
+        _publish_staged_registrations = PluginLedgerMixin._publish_staged_registrations
+        _registration_order: list[PluginRegistration]
+        _remove_platform_name_if_unowned = PluginLedgerMixin._remove_platform_name_if_unowned
+        _remove_plugin_subscriptions = PluginDispatchMixin._remove_plugin_subscriptions
+        _track_registration = PluginLedgerMixin._track_registration
+        _track_scoped_registration = PluginLedgerMixin._track_scoped_registration
+        owner_home = PluginManager.owner_home
+        scope_key: str
+
     def on_plugin_loaded(self, callback: Callable[[list[dict[str, Any]]], Any]) -> Callable[[], None]:
         """Subscribe to "a discovery sweep loaded plugins this process did not have": fires from INSIDE
         :meth:`discover_and_load` (never emitted by an install RPC) with one
@@ -562,7 +588,8 @@ class PluginLoaderMixin:
                     "available in CLI/TUI sessions.", lookup_key, declared,
                 )
                 return
-            register_tools(PluginContext(manifest, self))
+            plugin_manager: Any = self
+            register_tools(PluginContext(manifest, plugin_manager))
             registered = _credit()
             logger.debug(
                 "Deferred platform '%s': pre-registered %d client tool(s) %s", lookup_key, len(registered),
@@ -666,7 +693,8 @@ class PluginLoaderMixin:
         registration_start = len(self._registration_order)
         module_name = self._policy_module_name(manifest)
         self._track_tool_override_policy(manifest, module_name)
-        ctx = PluginContext(manifest, self)
+        plugin_manager: Any = self
+        ctx = PluginContext(manifest, plugin_manager)
         in_host = self._runs_in_plugin_host(manifest)
 
         def _import_and_register() -> bool:
@@ -784,8 +812,9 @@ class PluginLoaderMixin:
         scope = self.scope_key
         with replacement_coordinator.transaction():
             previous_policy = _registry.snapshot_plugin_override_policy(module_name, scope=scope)
+            plugin_manager: Any = self
             current_policy = _registry.register_plugin_override_policy(
-                module_name, PluginContext(manifest, self)._tool_override_allowed(""), scope=scope,
+                module_name, PluginContext(manifest, plugin_manager)._tool_override_allowed(""), scope=scope,
             )
             policy_lease = replacement_coordinator.acquire(
                 ("tool_override_policy", scope, module_name), current=current_policy,
@@ -828,9 +857,11 @@ class PluginLoaderMixin:
         lookup_key = manifest_key(manifest)
         try:
             from hermes_cli.agent_plugins import load_agent_plugin
+            assert manifest.path is not None  # a portable manifest is read from its directory, which it records
             package = load_agent_plugin(
                 Path(manifest.path), get_hermes_home() / "plugin-data" / manifest.data_namespace)
-            ctx = PluginContext(manifest, self)
+            plugin_manager: Any = self
+            ctx = PluginContext(manifest, plugin_manager)
             for diagnostic in package.diagnostics:
                 logger.warning("Agent Plugin '%s' [%s]: %s", lookup_key, diagnostic.scope, diagnostic.message)
             for skill in package.skills:

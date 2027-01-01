@@ -26,6 +26,7 @@ Usage:
 NEVER prints secret values — only lengths, scope, expiry, and HTTP status.
 """
 import json, os, sys, time, argparse, urllib.request, urllib.error, urllib.parse
+from typing import Any
 
 UA = "python-httpx/0.27"  # CF blocks default urllib UA on many providers
 
@@ -43,7 +44,7 @@ def _tokens_dir():
     return os.path.join(_hermes_home(), "mcp-tokens")
 
 
-def _post(url, data=None, headers=None, form=False, timeout=30):
+def _post(url, data: Any = None, headers=None, form=False, timeout=30):
     if form:
         body = urllib.parse.urlencode(data).encode()
     else:

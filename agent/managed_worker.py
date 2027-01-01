@@ -17,10 +17,12 @@ import json
 import logging
 import os
 import re
+from enum import Enum
 from pathlib import Path
 import sys
 import threading
 import time
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +196,12 @@ def activity_frame_interval(frame):
     return None
 
 
-_INTERRUPTED = object()
+class _Interrupted(Enum):
+    """Clarify-interrupted sentinel; an enum member so ``is`` checks narrow for the type checker."""
+    INTERRUPTED = 'interrupted'
+
+
+_INTERRUPTED = _Interrupted.INTERRUPTED
 # The owner's control pipe closing under a live worker means the owner died (a closing owner
 # signals the worker itself). The agent is interrupted at once; cooperative tools get this long.
 ORPHAN_GRACE_SECONDS = 10
@@ -331,7 +338,7 @@ class WorkerControls:
         from approval.clarify_gateway import get_clarify_timeout
         timeout = get_clarify_timeout()  # the frozen worker config; <= 0 is unlimited, as on every surface
         prompt_id = uuid.uuid4().hex
-        state = {'event': threading.Event(), 'answer': None}
+        state: dict[str, Any] = {'event': threading.Event(), 'answer': None}
         with self.lock:
             if self.stopped.is_set() or len(self.clarifications) >= 16:
                 return _INTERRUPTED
@@ -388,7 +395,9 @@ def retire_agent(agent):
 def tool_frame(call_id, name, args, *result):
     """The callback arguments an in-process turn publishes from (executor-redacted display args,
     the result and its failure verdict); the owner builds the shared tool event from them."""
-    frame = {'tool_call_id': str(call_id or ''), 'name': str(name or 'tool'), 'args': args if isinstance(args, dict) else {}}
+    frame: dict[str, Any] = {
+        'tool_call_id': str(call_id or ''), 'name': str(name or 'tool'), 'args': args if isinstance(args, dict) else {},
+    }
     if result:
         from agent.display import _detect_tool_failure
         frame['result'] = result[0] if isinstance(result[0], str) else str(result[0])
@@ -400,7 +409,7 @@ def tool_frame(call_id, name, args, *result):
     return json.loads(json.dumps(frame, default=str))
 
 
-def execute(frame, channel, controls_in=None):
+def execute(frame: dict[str, Any], channel, controls_in=None):
     # The owner RPC below imports gateway/config modules (hermes_cli.config, providers,
     # hermes_cli.plugins) transitively; the policy must already be frozen when they load.
     bind_worker_policy(frame)

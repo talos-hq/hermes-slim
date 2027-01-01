@@ -72,7 +72,7 @@ def with_reasoning_floor(kwargs: dict[str, Any]) -> Optional[dict[str, Any]]:
 
 
 def remember_reasoning_floor(
-    provider: Optional[str], base_url: Optional[str], rejected_kwargs: dict[str, Any], error: BaseException,
+    provider: Optional[str], base_url: Optional[str], rejected_kwargs: dict[str, Any], error: BaseException | None,
 ) -> None:
     """Record that this route's ``rejected_kwargs["model"]`` refuses to disable reasoning (the ladder
     calls this after the stepped-up retry succeeded)."""

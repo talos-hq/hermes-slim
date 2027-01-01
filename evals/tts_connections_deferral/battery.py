@@ -21,6 +21,7 @@ import sys
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 HERE = Path(__file__).resolve().parent
 RESULTS = Path(os.environ.get("TCD_RESULTS") or HERE / "results")
@@ -95,7 +96,7 @@ def _usd(r):
     return sum(t * p for t, p in zip(_tokens(r), PRICES.get(r["model"], (0, 0, 0, 0)))) / 1e6
 
 
-def _agg(cells):
+def _agg(cells) -> dict[str, Any]:
     n = len(cells)
     done = sum(1 for r in cells if r["score"] == 1.0)
     tok = sum(sum(_tokens(r)) for r in cells)
@@ -124,6 +125,7 @@ def report():
                   f"| {a['usd'] / a['n'] if a['n'] else 0:.4f} | {a['noise']} |")
         base = agg.get("A")
         for arm in [x for x in arms if x != "A"] if base else []:
+            assert base is not None
             a = agg[arm]
             checks = {"tasks done": a["done"] >= base["done"], "wrong route": a["wrong"] <= base["wrong"],
                       "calls/task (+0.2 max)": a["calls"] <= base["calls"] + 0.2, "tokens/task": a["tok_task"] <= base["tok_task"]}

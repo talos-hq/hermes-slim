@@ -7,6 +7,12 @@ import logging
 from typing import Optional
 
 from gateway.platforms.base import SendResult
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.config import Platform
+    from plugins.platforms.telegram.adapter import Bot, TelegramAdapter
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
@@ -14,7 +20,13 @@ logger = logging.getLogger("plugins.platforms.telegram.adapter")
 class TelegramReplacementMixin:
     """Replacement lookup and reconnect wait for ``TelegramAdapter``."""
 
-    def _replacement_telegram_adapter(self) -> "Optional[TelegramReplacementMixin]":
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _bot: Optional[Bot]
+        _is_permanent_fatal = TelegramAdapter._is_permanent_fatal
+        name = BasePlatformAdapter.name
+        platform: Platform  # an instance attribute of BasePlatformAdapter, so there is no class value to alias
+
+    def _replacement_telegram_adapter(self) -> "Optional[TelegramAdapter]":
         """Live adapter if the reconnect watcher replaced us in our own profile's adapter map
         (an in-flight turn still holds the old instance whose ``_bot`` stays None).
 

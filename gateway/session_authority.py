@@ -10,6 +10,10 @@ import collections
 import contextlib
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field
+from typing import TYPE_CHECKING, Any, overload
+
+if TYPE_CHECKING:
+    from persistence.authority.admissions import AdmissionRecord
 from functools import partial
 import sqlite3
 import threading
@@ -43,9 +47,13 @@ native_write_started = ContextVar('native_write_started', default=False)
 # Such an input is fenced by a later /stop or /new of its route (``fence_route``), and the future is
 # released once the input queues behind an earlier one of its chat, so a serial reader moves on
 # while acceptance itself still waits for the commit.
-messaging_admission = ContextVar('messaging_admission', default=None)
+messaging_admission: ContextVar[bool | asyncio.Future | None] = ContextVar('messaging_admission', default=None)
 
 
+@overload
+def admission_row(record: None) -> None: ...
+@overload
+def admission_row(record: AdmissionRecord) -> dict[str, Any]: ...
 def admission_row(record):
     """The admission row dict of *record* (None stays None) that the drain, the settlement and the
     producers read; a claim's row keeps its ``transcript_mark``."""
@@ -222,7 +230,7 @@ class SessionAuthority:
         self.retired = False
         self._classic_evict_at = {}  # route -> last leaked/reaped-slot eviction check (monotonic)
         self.executing = {}  # session id -> generation whose execution is in progress (publish fence)
-        self._loop = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._stopping = False
         self._pending_retry_tasks = set()
         # session id -> end_reason of a last-viewer close still waiting for an idle FIFO
@@ -970,14 +978,14 @@ class SessionAuthority:
         from gateway.session_cli_turn import admit_cli_turn
         finite = admit_finite(request.payload)
         store = authority_persistence(self)
-        def admitted():
+        def admitted_identity():
             # The exact durable identity (authenticated principal + target + request id); the
             # attachment fields it yields still pass the full payload-digest comparison below.
             return admission_row(store.admissions.find(principal_id=actor.subject, session_id=request.ref.session_id,
                                                        request_id=request.request_id))
         payload = {'text': request.payload['text'], **finite, **admit_surface(request.payload),
                    **admit_display(request.payload), **admit_cli_turn(request.payload),
-                   **admit_attachments(request.payload.get('attachments'), admitted=admitted)}
+                   **admit_attachments(request.payload.get('attachments'), admitted=admitted_identity)}
         if _kanban_card is not None:
             payload['kanban_card_v1'] = _kanban_card
         source = self.sessions[request.ref.session_id].source
@@ -1107,6 +1115,7 @@ class SessionAuthority:
         except AuthorityRefusal:
             self.cancel_obligations.discard(admission_id)  # a definite refusal: nothing committed
             raise
+        assert row is not None  # cancel returns the row it settled, or raises
         if (row['status'], row['outcome']) == ('terminal', 'cancelled') and admission_id in self.cancel_obligations:
             self._settle_cancelled(ref, admission_id)
         else:

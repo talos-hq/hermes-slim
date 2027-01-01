@@ -15,6 +15,7 @@ import logging
 import threading
 import uuid
 from functools import partial
+from typing import Any
 
 from gateway.session_contract import SessionRef
 from gateway.session_persistence import authority_persistence
@@ -112,7 +113,7 @@ def _choose_run(authority, request):
     db = persistence = authority_persistence(authority)
     open_ids = open_session_ids(db, persistence=persistence)
     stored = None if request.rerun or request.fresh_launch else next(iter(open_ids), None)
-    plan = {'stored': stored, 'open_ids': open_ids, 'claimed': None, 'facts': None, 'opening': None,
+    plan: dict[str, Any] = {'stored': stored, 'open_ids': open_ids, 'claimed': None, 'facts': None, 'opening': None,
             'replaced': [sid for sid in open_ids if sid != stored]}
     if stored is not None:
         stored_record = load(db, stored, persistence=persistence)
@@ -242,6 +243,7 @@ def _discard_unfinished_runs(db, stored_ids, discards, *, persistence=None):
     from agent.onboarding_record import delete_chat
     from gateway.session_ingress_media import native_inputs_root
     from session_retention import after_sessions_removed
+    assert persistence is not None  # both callers pass the handle; the next line already raised on None
     home = persistence.scope.profile_dir
     sessions_dir = home / 'sessions'
     deleted = []

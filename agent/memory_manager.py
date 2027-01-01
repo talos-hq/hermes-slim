@@ -773,7 +773,7 @@ class MemoryManager:
                 version = _LEGACY_PRE_COMPRESS_API_VERSION
             is_checkpoint_provider = version >= checkpoint_api_version
             use_evidence = is_checkpoint_provider and evidence_messages is not None
-            provider_messages = evidence_messages if use_evidence else messages
+            provider_messages = evidence_messages if use_evidence and evidence_messages is not None else messages
             kwargs: dict[str, Any] = {}
             # v1 providers and bare-shape v2 providers never see the signal.
             if is_checkpoint_provider and _accepts_require_checkpoint(provider.on_pre_compress):
@@ -851,7 +851,7 @@ class MemoryManager:
         target = str(tool_args.get("target") or "memory")
         operations = tool_args.get("operations")
         batched = isinstance(operations, list) and bool(operations)
-        for index, op in enumerate(operations if batched else [tool_args], start=1):
+        for index, op in enumerate(operations if isinstance(operations, list) and operations else [tool_args], start=1):
             action = str(op.get("action") or "") if isinstance(op, dict) else ""
             if action not in self._MIRRORED_MEMORY_ACTIONS:
                 continue

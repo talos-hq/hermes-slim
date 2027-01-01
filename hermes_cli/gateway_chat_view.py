@@ -4,6 +4,7 @@ from contextlib import suppress
 import logging
 import sys
 import uuid
+from typing import Any
 
 from agent.turn_lineage import launched_by_hermes_turn
 from hermes_cli.gateway_client import GatewayClientError
@@ -224,13 +225,15 @@ class GatewayChatView:
         self.cut.setdefault(admission, self.streams.pop(admission, ""))
         if status or any(kind == "message.complete" and own == admission for kind, own, _ in self._finite_events):
             return  # (its completion already arrived, held for the submit ack)
+        receipt: dict[str, Any]
         try:
             receipt = await self.client.rpc("prompt.receipt", session_id=sid, admission_id=admission, include_result=True)
         except Exception:  # health: allow BLE001 -- unreadable, like a receipt without its reply
             receipt = {"status": "terminal"}
         verdict = settled(receipt) if self.session_id == sid and admission not in self.completions else False
         if verdict:
-            outcome = {"interrupted": "cancelled"}.get(receipt.get("outcome"), receipt.get("outcome"))
+            aliases: dict[str | None, Any] = {"interrupted": "cancelled"}
+            outcome = aliases.get(receipt.get("outcome"), receipt.get("outcome"))
             result = receipt.get("result") or {}
             # A full disk ended it: the warning its completion frame carried rides in the result.
             warned = {"warning": result["storage_warning"], "failure_reason": "disk_full"} \

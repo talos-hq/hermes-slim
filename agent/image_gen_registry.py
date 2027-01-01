@@ -10,7 +10,7 @@ points the user at ``hermes tools``).
 from __future__ import annotations
 
 import logging
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from agent.image_gen_provider import ImageGenProvider
 from agent.provider_registry import ProviderRegistry, configured_provider_name, is_available_safe
@@ -22,6 +22,11 @@ _registry: ProviderRegistry[ImageGenProvider] = ProviderRegistry(
     label="Image gen", provider_cls=ImageGenProvider, logger=logger,
 )
 _registry.export(globals())
+if TYPE_CHECKING:  # export() above binds these at runtime
+    _providers, _scoped_providers, _lock = _registry._providers, _registry._scoped_providers, _registry._lock
+    register_provider, list_providers, get_provider = _registry.register, _registry.list_providers, _registry.get_provider
+    snapshot_registration, restore_registration = _registry.snapshot_registration, _registry.restore_registration
+    registry_generation, _reset_for_tests = _registry.registry_generation, _registry.reset_for_tests
 
 
 def get_active_provider() -> Optional[ImageGenProvider]:

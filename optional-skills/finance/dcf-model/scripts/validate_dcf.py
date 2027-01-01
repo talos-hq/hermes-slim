@@ -120,20 +120,20 @@ class DCFModelValidator:
             wacc = None
 
             # Search for terminal growth and WACC values
-            for row in dcf_sheet.iter_rows(max_row=100, max_col=20):
-                for cell in row:
+            for row_idx, row in enumerate(dcf_sheet.iter_rows(max_row=100, max_col=20), start=1):
+                for col_idx, cell in enumerate(row, start=1):
                     if cell.value and isinstance(cell.value, str):
                         cell_str = cell.value.lower()
                         if 'terminal' in cell_str and 'growth' in cell_str:
                             # Look for value in adjacent cells
                             for offset in range(1, 5):
-                                adjacent = dcf_sheet.cell(cell.row, cell.column + offset).value
+                                adjacent = dcf_sheet.cell(row_idx, col_idx + offset).value
                                 if isinstance(adjacent, (int, float)) and 0 < adjacent < 1:
                                     terminal_growth = adjacent
                                     break
                         if 'wacc' in cell_str and wacc is None:
                             for offset in range(1, 5):
-                                adjacent = dcf_sheet.cell(cell.row, cell.column + offset).value
+                                adjacent = dcf_sheet.cell(row_idx, col_idx + offset).value
                                 if isinstance(adjacent, (int, float)) and 0 < adjacent < 1:
                                     wacc = adjacent
                                     break
@@ -159,15 +159,15 @@ class DCFModelValidator:
     def _check_wacc_range(self):
         """Check if WACC is in reasonable range"""
         try:
-            wacc_sheet = self.workbook_values.get('WACC') or self.workbook_values['DCF']
+            wacc_sheet = self.workbook_values['WACC' if 'WACC' in self.workbook_values.sheetnames else 'DCF']
             wacc = None
 
-            for row in wacc_sheet.iter_rows(max_row=100, max_col=20):
-                for cell in row:
+            for row_idx, row in enumerate(wacc_sheet.iter_rows(max_row=100, max_col=20), start=1):
+                for col_idx, cell in enumerate(row, start=1):
                     if cell.value and isinstance(cell.value, str):
                         if 'wacc' in cell.value.lower():
                             for offset in range(1, 5):
-                                adjacent = wacc_sheet.cell(cell.row, cell.column + offset).value
+                                adjacent = wacc_sheet.cell(row_idx, col_idx + offset).value
                                 if isinstance(adjacent, (int, float)) and 0 < adjacent < 1:
                                     wacc = adjacent
                                     break
@@ -193,19 +193,19 @@ class DCFModelValidator:
             terminal_value = None
             enterprise_value = None
 
-            for row in dcf_sheet.iter_rows(max_row=200, max_col=20):
-                for cell in row:
+            for row_idx, row in enumerate(dcf_sheet.iter_rows(max_row=200, max_col=20), start=1):
+                for col_idx, cell in enumerate(row, start=1):
                     if cell.value and isinstance(cell.value, str):
                         cell_str = cell.value.lower()
                         if 'terminal' in cell_str and 'value' in cell_str and 'pv' in cell_str:
                             for offset in range(1, 5):
-                                adjacent = dcf_sheet.cell(cell.row, cell.column + offset).value
+                                adjacent = dcf_sheet.cell(row_idx, col_idx + offset).value
                                 if isinstance(adjacent, (int, float)) and adjacent > 0:
                                     terminal_value = adjacent
                                     break
                         if 'enterprise' in cell_str and 'value' in cell_str:
                             for offset in range(1, 5):
-                                adjacent = dcf_sheet.cell(cell.row, cell.column + offset).value
+                                adjacent = dcf_sheet.cell(row_idx, col_idx + offset).value
                                 if isinstance(adjacent, (int, float)) and adjacent > 0:
                                     enterprise_value = adjacent
                                     break

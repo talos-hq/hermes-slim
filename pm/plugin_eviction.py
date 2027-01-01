@@ -29,6 +29,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Sequence
 
 from pm.environment import BuildFailure, ResolutionConflict  # noqa: TID251
 from pm.environments import install_state_dir, runtime_facts_path
@@ -206,7 +207,7 @@ class PluginEviction:
     Published like a plugin selection.
     """
 
-    def __init__(self, entries: list[Entry], reasons: dict[Path, str], rejoined: list[Entry] = (), *,
+    def __init__(self, entries: list[Entry], reasons: dict[Path, str], rejoined: Sequence[Entry] = (), *,
                  tried: dict[Path, str] | None = None, configs=None):
         from pm.publication import selection_snapshot
 

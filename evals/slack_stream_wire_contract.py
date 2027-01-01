@@ -91,8 +91,10 @@ async def run(repo: str, out: str):
     # --- Text stream rail (regression): start(markdown_text) + append(markdown_text) + stop(markdown_text)
     d1 = await adapter.send_draft("C2", 1, "Hello", metadata=metadata)
     d2 = await adapter.send_draft("C2", 1, "Hello world", metadata=metadata)
-    stream = adapter._active_streams.get("C2")
-    sealed = await adapter._seal_stream("C2", stream, final_text="Hello world!") if stream else None
+    sealed = None
+    for key, stream in list(adapter._active_streams.items()):
+        if "C2" in key:
+            sealed = await adapter._seal_stream(key, stream, delta="!")  # the unsent tail of "Hello world!"
     results["text_stream"] = {"first": {"success": d1.success, "error": d1.error},
                               "second": {"success": d2.success, "error": d2.error}, "sealed": sealed}
 

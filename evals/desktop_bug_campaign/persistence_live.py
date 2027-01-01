@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -97,7 +98,7 @@ def main():
                'serve', '--isolated', '--port', str(args.port)]
     proc = subprocess.Popen(cmd, cwd=args.repo, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
     transcript = []
-    result = {'home': str(home), 'command': cmd, 'sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=args.repo, text=True).strip()}
+    result: dict[str, Any] = {'home': str(home), 'command': cmd, 'sha': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=args.repo, text=True, timeout=10).strip()}
     try:
         for _ in range(180):
             if proc.poll() is not None:

@@ -6,7 +6,7 @@ import asyncio
 import logging
 from concurrent.futures import TimeoutError as FutureTimeout
 from itertools import count
-from typing import Callable
+from typing import Any, Callable
 
 from acp.schema import AllowedOutcome, PermissionOption
 
@@ -68,10 +68,12 @@ def _map_outcome_to_hermes(outcome: object, *, allowed_option_ids: set[str]) -> 
     """Map an ACP permission outcome into Hermes approval strings."""
     if not isinstance(outcome, AllowedOutcome):
         return "deny"
-    if outcome.option_id not in allowed_option_ids:
-        logger.warning("Permission request returned unknown option_id: %s", outcome.option_id)
+    # acp.schema is not in the checker environment, so the narrowed class is unknown here.
+    allowed: Any = outcome
+    if allowed.option_id not in allowed_option_ids:
+        logger.warning("Permission request returned unknown option_id: %s", allowed.option_id)
         return "deny"
-    return _OPTION_ID_TO_HERMES.get(outcome.option_id, "deny")
+    return _OPTION_ID_TO_HERMES.get(allowed.option_id, "deny")
 
 
 def await_permission(
@@ -148,6 +150,7 @@ def make_approval_callback(request_permission_fn: Callable, loop: asyncio.Abstra
             return "timeout"
         if response is None:
             return "deny"
-        return _map_outcome_to_hermes(response.outcome, allowed_option_ids={option.option_id for option in options})
+        reply: Any = response
+        return _map_outcome_to_hermes(reply.outcome, allowed_option_ids={option.option_id for option in options})
 
     return _callback

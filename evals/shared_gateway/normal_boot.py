@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from typing import Any
 import signal
 import socket
 import subprocess
@@ -50,7 +51,7 @@ def main():
         parser.error('--deadline must be positive')
     repo = args.repo.resolve()
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    receipt = {'head': subprocess.check_output(
+    receipt: dict[str, Any] = {'head': subprocess.check_output(
         ['git', 'rev-parse', 'HEAD'], cwd=repo, stdin=subprocess.DEVNULL, text=True, timeout=30).strip(),
         'surface': 'gateway.run control descriptor', 'passed': False, 'observations': []}
     with tempfile.TemporaryDirectory(prefix='ugw-boot-') as directory:

@@ -8,10 +8,14 @@ import runpy
 import shlex
 import sys
 import time
+from typing import TYPE_CHECKING, Any
 
 
 class StopPeer(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    if TYPE_CHECKING:
+        # The probe driver hangs its signals and recordings on the server instance at runtime.
+        server: Any
+    def log_message(self, format, *args):
         pass
 
     def do_GET(self):

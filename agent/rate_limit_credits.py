@@ -10,6 +10,10 @@ from typing import Any
 
 from agent.credits_tracker import is_nous_route
 from utils import is_truthy_value
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from agent.status_output import StatusOutputMixin
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -35,6 +39,12 @@ def _adopt_credits_state(agent, state) -> None:
 class RateLimitCreditsMixin:
     """Rate-limit + credits header capture and notices (see module docstring)."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _emit_notice = StatusOutputMixin._emit_notice
+        _emit_notice_clear = StatusOutputMixin._emit_notice_clear
+        provider: str | None
+        _or_cache_hits: int  # seeded to 0 by agent_init's attribute defaults
+
     def _capture_rate_limits(self, http_response: Any) -> None:
         """Parse x-ratelimit-* headers from an HTTP response and cache the state (never raises)."""
         headers = _response_headers(http_response)
@@ -42,7 +52,8 @@ class RateLimitCreditsMixin:
             return
         try:
             from agent.rate_limit_tracker import parse_rate_limit_headers
-            state = parse_rate_limit_headers(headers, provider=self.provider)
+            provider_name: Any = self.provider  # None-able on the host; the parser stores it unchanged
+            state = parse_rate_limit_headers(headers, provider=provider_name)
             if state is not None:
                 self._rate_limit_state = state
         except Exception:
@@ -103,7 +114,8 @@ class RateLimitCreditsMixin:
         # Parse: fail-open → miss; never overwrite good state with None.
         try:
             from agent.credits_tracker import parse_credits_headers
-            state = parse_credits_headers(headers, provider=self.provider)
+            provider_name: Any = self.provider  # None-able on the host; the parser stores it unchanged
+            state = parse_credits_headers(headers, provider=provider_name)
         except Exception:
             return
         if state is None:

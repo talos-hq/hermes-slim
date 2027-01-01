@@ -664,7 +664,7 @@ def resolve_codex_runtime_credentials(
         _auth_store_lock, _codex_access_token_is_expiring, _probe_codex_quota_restored,
         _read_codex_tokens)
     read_error: Optional[AuthError] = None
-    data = None
+    data: dict[str, Any] | None = None
     observed: Optional[str] = None
     try:
         if read_only:
@@ -730,7 +730,8 @@ def resolve_codex_runtime_credentials(
                     return pooled
             reset_at = pool_rate_limit.get("reset_at")
             in_future = isinstance(reset_at, (int, float)) and reset_at > time.time()
-            raise _codex_quota_exhausted_error(int(reset_at - time.time()) if in_future else None)
+            raise _codex_quota_exhausted_error(
+                int(reset_at - time.time()) if in_future and reset_at is not None else None)
         if read_error is not None:
             raise read_error
         raise _codex_err(_NO_CREDENTIALS_MSG.format(relogin=_codex_relogin_command()),
@@ -1199,19 +1200,20 @@ def _codex_request_device_code(issuer: str, client_id: str) -> dict[str, Any]:
     with capped backoff (honoring ``Retry-After``) before surfacing an actionable message.
     """
     max_attempts = 4
-    for attempt in range(1, max_attempts + 1):
+    attempt = 0
+    while True:
+        attempt += 1
         resp = _codex_login_post(
             f"{issuer}/api/accounts/deviceauth/usercode", json={"client_id": client_id},
             headers={"Content-Type": "application/json"},
             failure=("Failed to request device code", "device_code_request_failed"))
-        if resp.status_code != 429:
+        if resp.status_code != 429 or attempt >= max_attempts:
             break
-        if attempt < max_attempts:
-            # Exponential backoff (2s, 4s, 8s) capped, preferring the server's Retry-After.
-            retry_after = _parse_retry_after_seconds(getattr(resp, "headers", None))
-            delay = max(1, min(int(retry_after if retry_after is not None else 2 ** attempt), 60))
-            print(f"OpenAI is rate-limiting login requests (429); retrying in {delay}s...")
-            time.sleep(delay)
+        # Exponential backoff (2s, 4s, 8s) capped, preferring the server's Retry-After.
+        retry_after = _parse_retry_after_seconds(getattr(resp, "headers", None))
+        delay = max(1, min(int(retry_after if retry_after is not None else 2 ** attempt), 60))
+        print(f"OpenAI is rate-limiting login requests (429); retrying in {delay}s...")
+        time.sleep(delay)
     if resp.status_code == 429:
         raise _codex_login_rate_limited_error(resp)
     if resp.status_code != 200:

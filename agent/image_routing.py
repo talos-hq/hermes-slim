@@ -118,9 +118,10 @@ def _runtime_main(key: str) -> Any:
         return ""
 
 
-def _model_supports_vision_override(models_cfg: Any, model: str) -> Optional[bool]:
+def _model_supports_vision_override(models_cfg: Any, model: Optional[str]) -> Optional[bool]:
     """Per-model ``supports_vision`` (or ``vision`` alias) from a ``models`` mapping."""
-    per_model = _dict_or_empty(_dict_or_empty(models_cfg).get(model))
+    models: dict[Any, Any] = _dict_or_empty(models_cfg)
+    per_model = _dict_or_empty(models.get(model))
     return _coerce_capability_bool(per_model.get("supports_vision", per_model.get("vision")))
 
 
@@ -141,7 +142,7 @@ def _custom_provider_list(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 def _supports_vision_override(
     cfg: Optional[dict[str, Any]],
     provider: str,
-    model: str,
+    model: Optional[str],
     *,
     requested_provider: str = "",
 ) -> Optional[bool]:
@@ -400,7 +401,7 @@ def _canonical_provider(provider: str) -> str:
 
 def _lookup_supports_vision(
     provider: str,
-    model: str,
+    model: Optional[str],
     cfg: Optional[dict[str, Any]] = None,
     *,
     requested_provider: str = "",
@@ -607,7 +608,7 @@ def _file_to_data_url(path: Path) -> Optional[str]:
 
 
 def build_native_content_parts(
-    user_text: str,
+    user_text: str | None,
     image_paths: list[str],
     image_urls: Optional[list[str]] = None,
 ) -> tuple[list[dict[str, Any]], list[str]]:

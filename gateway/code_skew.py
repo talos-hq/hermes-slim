@@ -54,6 +54,6 @@ def current_code_sha() -> str | None:
 def detect_code_skew() -> tuple[str, str] | None:
     """``(boot_rev, disk_rev)`` short labels if the checkout drifted since boot, else ``None``."""
     current = _fingerprint() if _boot_fingerprint is not None else None
-    if current is None or current == _boot_fingerprint:
+    if current is None or _boot_fingerprint is None or current == _boot_fingerprint:
         return None
     return _short(_boot_fingerprint), _short(current)

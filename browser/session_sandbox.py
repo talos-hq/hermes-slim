@@ -13,7 +13,8 @@ import shlex
 import subprocess
 import threading
 import time
-from typing import Any, Optional
+from enum import Enum
+from typing import Any, Final, Optional
 
 from agent.deadline import poll_until
 
@@ -40,7 +41,12 @@ _CONFIRMED_TTL_S = 30.0
 # Exit code of the liveness script when the sandbox answers "not running": no DevTools port file, or nothing
 # listens on its port. Any other failure (docker/ssh transport error, timeout) says nothing about Chromium.
 _GONE_RC = 3
-GONE = "gone"
+class _SandboxState(Enum):
+    GONE = "gone"
+
+
+# Compared by identity only; an enum member lets the checker narrow ``found is GONE`` away.
+GONE: Final = _SandboxState.GONE
 
 
 def _sandbox():

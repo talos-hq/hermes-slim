@@ -525,7 +525,7 @@ def declared_login_command(profile: Any) -> str:
 
     Built from the profile's declaration and a PATH lookup only: hints are rendered on the gateway's
     event loop, and a plugin's ``setup_status()`` can run its CLI (``claude auth status``) for seconds."""
-    login_args = tuple(getattr(profile, "login_args", ()) or ())
+    login_args: tuple[Any, ...] = tuple(getattr(profile, "login_args", ()) or ())
     if profile is None or not login_args:
         return ""
     from hermes_cli.auth_external_process import external_process_command, resolve_external_process_command

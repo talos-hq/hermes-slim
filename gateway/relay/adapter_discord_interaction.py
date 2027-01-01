@@ -11,10 +11,15 @@ import asyncio
 import json
 import logging
 import re
+from typing import TYPE_CHECKING, Any, Optional
 
 from gateway.config import Platform
 from gateway.platforms.event import MessageEvent, MessageType
 from gateway.session import SessionSource
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import MessageHandler
+    from gateway.relay.transport import RelayTransport
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +31,23 @@ class RelayDiscordInteractionMixin:
     """Decode connector-forwarded Discord interactions into normalized inbound events."""
 
     _DISCORD_LABELS_MAX = 2048
+
+    if TYPE_CHECKING:  # host (RelayAdapter / BasePlatformAdapter) attributes and methods, for the checker only
+        _transport: RelayTransport | None
+        _message_handler: MessageHandler | None
+        _discord_chat_labels: dict[tuple, tuple]
+        _discord_labels_recorded: dict[tuple, tuple]
+
+        def _capture_scope(self, event, fill_only: bool = False) -> None: ...
+
+        @classmethod
+        def _evict_oldest(cls, d: dict[Any, Any], cap: Optional[int] = None) -> None: ...
+
+        async def _consume_prompt_response(self, event) -> bool: ...
+
+        async def handle_message(self, event: MessageEvent) -> None: ...
+
+        def _canonicalize(self, source: Optional[SessionSource]): ...
 
     def _capture_ingress_scope(self, event) -> None:
         """``_capture_scope`` for a connector-delivered event, on every Relay ingress path. A
@@ -181,7 +203,8 @@ class RelayDiscordInteractionMixin:
         # fields), so an interaction sent there must carry the same or it lands in a per-user "group"
         # session beside the thread's. The partial channel object marks a thread by type (10 announcement,
         # 11 public, 12 private: what discord.py's Thread covers) and names the parent.
-        channel = payload.get("channel") if isinstance(payload.get("channel"), dict) else {}
+        channel_value = payload.get("channel")
+        channel = channel_value if isinstance(channel_value, dict) else {}
         is_thread = bool(guild_id) and channel.get("type") in (10, 11, 12)
         source = SessionSource(
             # The LOGICAL platform, not RELAY: session keys must match the connector's

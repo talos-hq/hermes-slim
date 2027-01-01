@@ -50,7 +50,7 @@ def _changed_py(base: str, head: str) -> list[tuple[str, str]]:
     file moved by a chunk is paired with its base file through ``MOVES``). The old-path files the shim
     generator writes are left out: they are not the module any more."""
     changes = gitio.changed_files(gitio.repo_root(Path.cwd()), base, head, "-l0")
-    return [(c.old, c.new) for c in changes if c.status in "MR" and c.new.endswith(".py")]
+    return [(c.old, c.new) for c in changes if c.status in "MR" and c.old and c.new and c.new.endswith(".py")]
 
 
 def _show(rev: str, path: str) -> str | None:

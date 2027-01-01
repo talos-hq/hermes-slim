@@ -15,7 +15,7 @@ _NAMED = {"a": "\a", "b": "\b", "e": "\x1b", "E": "\x1b", "f": "\f", "n": "\n", 
           "v": "\v", "\\": "\\", "'": "'", '"': '"', "?": "?"}
 
 
-def _decode_escape(match: re.Match) -> str:
+def _decode_escape(match: re.Match[str]) -> str:
     hex_digits, octal, short_u, long_u, control, named = match.groups()
     if hex_digits or short_u or long_u:
         code = int(hex_digits or short_u or long_u, 16)

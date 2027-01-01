@@ -19,7 +19,7 @@ import time
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import Context
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, Optional, cast
 
 from agent.i18n import t
 from gateway.config import Platform
@@ -37,6 +37,9 @@ from gateway.run_shutdown_home_notice import (
 )
 from gateway.run_shutdown_session_end import GatewaySessionEndMixin
 from gateway.shutdown_watchdog import arm_shutdown_watchdog, disarm_after_teardown, resolve_shutdown_watchdog_delay
+
+if TYPE_CHECKING:
+    from gateway._mixin_hosts import GatewayShutdownMixinHost  # noqa: TC004 -- the base is `object` at runtime
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -187,7 +190,7 @@ def _active_async_delegation_count() -> int:
         return 0
 
 
-class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixin):
+class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixin, GatewayShutdownMixinHost if TYPE_CHECKING else object):
     """Stop/drain/restart, scale-to-zero and active-work accounting methods for GatewayRunner."""
 
     @dataclasses.dataclass
@@ -251,7 +254,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
 
         Only the primary API server owns the HTTP listener, so only it is a source of this work.
         """
-        helper = getattr(getattr(self, "adapters", {}).get(Platform.API_SERVER), name, None)
+        helper: Callable[..., int] | None = getattr(getattr(self, "adapters", {}).get(Platform.API_SERVER), name, None)
         return max(0, int(helper(*args))) if callable(helper) else 0
 
     def _active_api_run_count(self) -> int:
@@ -697,9 +700,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         if not getattr(self, "_draining", False) and self._running:
             self._scale_to_zero_status(self._serving_state(), "scale-to-zero: status restore failed")
         # An abort before the cooldown is set would otherwise retry every tick.
-        self._scale_to_zero_cooldown_until = max(
-            self._scale_to_zero_cooldown_until, time.time() + wait
-        )
+        self._scale_to_zero_cooldown_until = max(self._scale_to_zero_cooldown_until, time.time() + wait)
 
     def _scale_to_zero_hold_redial(self, held: bool) -> bool:
         """Hold or release the relay's reconnect supervisor. Returns whether the transport actually
@@ -1429,7 +1430,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
             [str(current_pid), str(restart_after_s), *hermes_cmd, "gateway", "restart"],
             code=_WINDOWS_RESTART_WATCHER)
         watcher_python = watcher_argv[0]
-        popen_kwargs = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=watcher_env)
+        popen_kwargs: dict[str, Any] = dict(stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=watcher_env)
         # Break away from the parent CLI's job object or be reaped when the CLI exits; a job without
         # BREAKAWAY_OK rejects CREATE_BREAKAWAY_FROM_JOB (OSError) — retry once without the bit.
         try:
@@ -1576,7 +1577,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
                 unit["elapsed_s"] = round(now - state.turn.started_ts, 1)
             if agent is not _AGENT_PENDING_SENTINEL:
                 unit["model"] = getattr(agent, "model", None)
-                summary_fn = getattr(agent, "get_activity_summary", None)
+                summary_fn: Optional[Callable[[], dict]] = getattr(agent, "get_activity_summary", None)
                 if callable(summary_fn):
                     with suppress(Exception):
                         summary = summary_fn()
@@ -1719,9 +1720,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         worker runs, the thread is left to finish on its own; the thread-based shutdown
         watchdog remains the hard backstop.
         """
-        return await asyncio.to_thread(
-            GatewayShutdownMixin._stop_kill_tool_subprocesses, phase
-        )
+        return await asyncio.to_thread(GatewayShutdownMixin._stop_kill_tool_subprocesses, phase)
 
     async def _stop_begin_teardown(self, ctx: GatewayShutdownMixin._StopContext) -> None:
         """Flag teardown, stop room worker/watchdog, notify sessions."""
@@ -1734,7 +1733,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         await drain_gateway_runtime(self)
         self._mark_api_runs_shutdown_requested()
         # getattr-guards: shutdown-path test doubles may lack the room worker / systemd watchdog.
-        stop_room_worker = getattr(self, "_stop_hosted_room_worker", None)
+        stop_room_worker: Optional[Callable[..., Awaitable[bool]]] = getattr(self, "_stop_hosted_room_worker", None)
         if callable(stop_room_worker):
             try:
                 if not await stop_room_worker(timeout=5.0):
@@ -1746,7 +1745,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
                     "Group Chat worker could not stop cleanly; the next gateway start will recover durable work",
                     exc_info=True,
                 )
-        stop_watchdog = getattr(self, "_stop_systemd_watchdog", None)
+        stop_watchdog: Optional[Callable[[], Awaitable[None]]] = getattr(self, "_stop_systemd_watchdog", None)
         if callable(stop_watchdog):
             await stop_watchdog()
         await self._cancel_secondary_profile_reconnect_tasks()
@@ -1762,7 +1761,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         from gateway.run import GatewayRunner
         # Pre-mark resume_pending BEFORE the drain so a mid-drain SIGKILL still leaves a durable marker.
         _pre_drain_keys = await GatewayRunner._mark_running_sessions_resume_pending(
-            self, "pre-drain mark_resume_pending"
+            cast(Any, self), "pre-drain mark_resume_pending"
         )
         _cron_at_start = self._active_cron_job_count()
         _api_at_start = self._active_api_run_count()
@@ -1818,10 +1817,10 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         )
         # Mark resume_pending BEFORE interrupting so the next message auto-resumes (stuck sessions
         # still escalate via .restart_failure_counts). CURRENT _running_agents, not the drain snapshot.
-        await GatewayRunner._mark_running_sessions_resume_pending(self, "mark_resume_pending")
-        reason = GatewayRunner._shutdown_interrupt_reason(self)
+        await GatewayRunner._mark_running_sessions_resume_pending(cast(Any, self), "mark_resume_pending")
+        reason = GatewayRunner._shutdown_interrupt_reason(cast(Any, self))
         self._interrupt_running_agents(reason)
-        interrupt_grace_timeout = GatewayRunner._post_interrupt_grace_timeout(self)
+        interrupt_grace_timeout = GatewayRunner._post_interrupt_grace_timeout(cast(Any, self))
         loop = asyncio.get_running_loop()
         interrupt_deadline = loop.time() + interrupt_grace_timeout
         logger.info("Shutdown phase: allowing %.1fs for interrupted agents to unwind", interrupt_grace_timeout)
@@ -1946,7 +1945,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         _exec_quiesce_budget = max(
             0.0, min(_EXECUTOR_QUIESCE_TIMEOUT, resolve_shutdown_watchdog_delay(timeout) - ctx.elapsed() - 1.0),
         )
-        _exec_live = GatewayRunner._shutdown_executor(self, drain_timeout=_exec_quiesce_budget)
+        _exec_live = GatewayRunner._shutdown_executor(cast(Any, self), drain_timeout=_exec_quiesce_budget)
         if _exec_live:
             # A live worker may be mid-write (the #101093 corruption sequence): skip the close and let
             # SQLite recover from its WAL on next open (at worst a transient "database is locked").
@@ -1990,7 +1989,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         if _sweep is not None:
             _step("SessionDB handle sweep error", _sweep)
         # Same sweep for the runner's own per-profile session_search handles.
-        _step("Runner SessionDB handle sweep error", lambda: GatewayRunner.close_all_session_db_handles(self))
+        _step("Runner SessionDB handle sweep error", lambda: GatewayRunner.close_all_session_db_handles(cast(Any, self)))
 
         def _close_shared() -> None:
             # Shared stores still held in the process-wide registry (tools, cron, mirror, the storage interface).
@@ -2095,10 +2094,10 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
         if not os.environ.get("PYTEST_CURRENT_TEST"):
             arm_shutdown_watchdog(
                 _effective_watchdog_leash(self), done_event=_watchdog_done,
-                snapshot_fn=lambda: GatewayRunner._shutdown_watchdog_snapshot(self, ctx), exit_code=1,
+                snapshot_fn=lambda: GatewayRunner._shutdown_watchdog_snapshot(cast(Any, self), ctx), exit_code=1,
             )
         with disarm_after_teardown(_watchdog_done, getattr(self, "_shutdown_event", None), owner=self):
-            await GatewayRunner._stop_begin_teardown(self, ctx)
+            await GatewayRunner._stop_begin_teardown(cast(Any, self), ctx)
             timeout = effective_stop_drain_timeout(self)
             if timeout < self._restart_drain_timeout:
                 logger.warning(
@@ -2106,15 +2105,15 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
                     "timeout of %.0fs — launchd SIGKILLs past it",
                     timeout, self._restart_drain_timeout, self._launchd_exit_timeout_s,
                 )
-            await GatewayRunner._stop_drain_active_work(self, timeout, ctx)
+            await GatewayRunner._stop_drain_active_work(cast(Any, self), timeout, ctx)
             if ctx.timed_out:
-                await GatewayRunner._stop_interrupt_remaining_work(self, ctx)
+                await GatewayRunner._stop_interrupt_remaining_work(cast(Any, self), ctx)
             from gateway.run_runtime import settle_gateway_runtime  # within what the leash has left
-            await settle_gateway_runtime(self, _effective_watchdog_leash(self) - ctx.elapsed(), GatewayRunner._shutdown_interrupt_reason(self))
-            await GatewayRunner._stop_finalize_agents_and_adapters(self, ctx)
-            await GatewayRunner._stop_release_runtime_state(self, ctx)
-            GatewayRunner._stop_quiesce_and_close_session_dbs(self, timeout, ctx)
-            await GatewayRunner._stop_persist_exit_state(self, ctx)
+            await settle_gateway_runtime(self, _effective_watchdog_leash(self) - ctx.elapsed(), GatewayRunner._shutdown_interrupt_reason(cast(Any, self)))
+            await GatewayRunner._stop_finalize_agents_and_adapters(cast(Any, self), ctx)
+            await GatewayRunner._stop_release_runtime_state(cast(Any, self), ctx)
+            GatewayRunner._stop_quiesce_and_close_session_dbs(cast(Any, self), timeout, ctx)
+            await GatewayRunner._stop_persist_exit_state(cast(Any, self), ctx)
 
     async def stop(
         self, *, restart: bool = False, detached_restart: bool = False, service_restart: bool = False
@@ -2135,7 +2134,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
             return
         from gateway.exit_history import note_stop_request
         note_stop_request(getattr(self, "_exit_reason", None))
-        self._stop_task = asyncio.create_task(GatewayRunner._stop_impl(self))
+        self._stop_task = asyncio.create_task(GatewayRunner._stop_impl(cast(Any, self)))
         await self._stop_task
 
     async def wait_for_shutdown(self) -> None:

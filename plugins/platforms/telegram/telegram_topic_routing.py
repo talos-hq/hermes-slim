@@ -16,12 +16,34 @@ processing guarantees nothing from this chat lands in between.
 import logging
 import time
 from typing import Any, Optional
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.config import PlatformConfig
+    from gateway.platforms.event import MessageEvent
+    from plugins.platforms.telegram.adapter import TelegramAdapter
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
 
 
 class TelegramTopicRoutingMixin:
     """Topic-creation bookkeeping and topic gates for ``TelegramAdapter`` (relies on its ``_chat_type_str``/``_chat_id_str``)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _SPLIT_THRESHOLD = TelegramAdapter._SPLIT_THRESHOLD
+        _chat_id_str = TelegramAdapter._chat_id_str
+        _chat_type_str = TelegramAdapter._chat_type_str
+        _dm_topic_chat_ids: set[str]
+        _dm_topics_config: list[dict[str, Any]]
+        _effective_message_thread_id = TelegramAdapter._effective_message_thread_id
+        _is_user_authorized_from_message = TelegramAdapter._is_user_authorized_from_message
+        _pending_text_batches: dict[str, MessageEvent]
+        _telegram_allowed_topics = TelegramAdapter._telegram_allowed_topics
+        _telegram_ignored_threads = TelegramAdapter._telegram_ignored_threads
+        _topic_id_or_general = TelegramAdapter._topic_id_or_general
+        config: PlatformConfig  # an instance attribute of BasePlatformAdapter, so there is no class value to alias
+        name = BasePlatformAdapter.name
 
     # A thread-less message from the creator adopts the new topic while it was SENT within this many
     # seconds of the creation or of the previous adopted message (the client sends the opener
@@ -43,7 +65,7 @@ class TelegramTopicRoutingMixin:
     def _sent_at(message) -> Optional[float]:
         """Telegram's send stamp (whole seconds); an edit keeps its message's original ``date``."""
         date = getattr(message, "date", None)
-        return date.timestamp() if hasattr(date, "timestamp") else None
+        return date.timestamp() if date is not None and hasattr(date, "timestamp") else None
 
     async def _handle_forum_topic_created(self, update: Any, context: Any) -> None:
         """Routing signal only, never an agent turn (#136567). The user-chosen name is NOT cached in
@@ -168,12 +190,14 @@ class TelegramTopicRoutingMixin:
     def _text_batch_key(self, event: Any) -> str:
         """Session-scoped batching key; topic recovery first so DM-topic batches coalesce on the recovered lane."""
         self._apply_topic_recovery(event)
-        return super()._text_batch_key(event)
+        parent: Any = super()
+        return parent._text_batch_key(event)
 
     def _apply_topic_recovery(self, event: Any) -> None:
         """Topic recovery plus the recovered topic's own prompt inputs (#131232)."""
         from plugins.platforms.telegram.telegram_topic_transfer import apply_topic_recovery_with_inputs
-        apply_topic_recovery_with_inputs(self, event, super()._apply_topic_recovery)
+        parent: Any = super()
+        apply_topic_recovery_with_inputs(self, event, parent._apply_topic_recovery)
 
     def configured_channels(self) -> list[dict[str, Any]]:
         """Channel-directory targets from ``extra.dm_topics`` / ``extra.group_topics`` that carry a thread_id,

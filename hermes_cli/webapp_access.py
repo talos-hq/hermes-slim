@@ -116,7 +116,7 @@ def _registered_callback(record: dict) -> Optional[tuple[Optional[str], Optional
     return None if parts.username is not None else (parts.hostname, recorded_port)
 
 
-def registered_lan_origin(home: Path, port: int) -> Optional[str]:
+def registered_lan_origin(home: Path, port: Optional[int]) -> Optional[str]:
     """``http://<LAN address>:<port>`` when Web Access last registered Nous sign-in for *home*'s
     Webapp on the LAN at that address and *port*, and the address is still this machine's; else None.
     Sign-in returns only to the callback the Portal has, so ``hermes webapp`` opens this address."""

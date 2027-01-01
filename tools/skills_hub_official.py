@@ -213,9 +213,10 @@ class OptionalSkillSource(SkillSource):
                         dirs[rel_dir] = True
             return dirs or None
 
-        self._remote_dirs = _memo_json("official_optional_dirs", compute,
-                                       valid=lambda c: isinstance(c, dict) and bool(c)) or {}
-        return self._remote_dirs
+        remote_dirs: dict[str, bool] = _memo_json("official_optional_dirs", compute,
+                                                  valid=lambda c: isinstance(c, dict) and bool(c)) or {}
+        self._remote_dirs = remote_dirs
+        return remote_dirs
 
     def _upstream_pointer_from_content(self, content: str | bytes) -> Optional[dict[str, str]]:
         """Parse ``metadata.hermes.upstream: {repo: owner/name, path: ...}`` out of SKILL.md content

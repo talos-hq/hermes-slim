@@ -228,7 +228,7 @@ class VaultItemMeta:
     allowed_origins: tuple = ()
 
     def to_dict(self) -> dict[str, Any]:
-        out = {
+        out: dict[str, Any] = {
             "id": self.id,
             "kind": self.kind,
             "label": self.label,
@@ -284,6 +284,7 @@ class VaultStore:
         with _LOCK:
             self._ensure_dir()
             lock_path = self._base / ".vault.lock"
+            win_msvcrt: Any = msvcrt
             if msvcrt and (not lock_path.exists() or lock_path.stat().st_size == 0):
                 lock_path.write_text(" ", encoding="utf-8")  # msvcrt needs a non-empty byte range to lock
             with open(lock_path, "r+" if msvcrt else "a+", encoding="utf-8") as fd:
@@ -291,7 +292,7 @@ class VaultStore:
                     fcntl.flock(fd, fcntl.LOCK_EX)
                 elif msvcrt:
                     fd.seek(0)
-                    msvcrt.locking(fd.fileno(), msvcrt.LK_LOCK, 1)
+                    win_msvcrt.locking(fd.fileno(), win_msvcrt.LK_LOCK, 1)
                 try:
                     yield
                 finally:
@@ -300,7 +301,7 @@ class VaultStore:
                             fcntl.flock(fd, fcntl.LOCK_UN)
                         elif msvcrt:
                             fd.seek(0)
-                            msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
+                            win_msvcrt.locking(fd.fileno(), win_msvcrt.LK_UNLCK, 1)
 
     def _fernet(self):
         from cryptography.fernet import Fernet
@@ -391,7 +392,7 @@ class VaultStore:
             return None  # key file layout (a vault.key always wins on read): nothing is shared
         try:
             key = kc.load_key(ref)
-            if not self._decrypts(key):
+            if key is None or not self._decrypts(key):  # _decrypts(None) is False; narrows for store_key
                 return None  # the source's own entry is already gone: the copy is no worse off than it
             mine = kc.new_ref(published_base)
             kc.store_key(mine, key)
@@ -416,7 +417,7 @@ class VaultStore:
         if kc.owns(ref, self._base):
             return ref
         key = kc.load_key(ref)
-        if not self._decrypts(key):
+        if key is None or not self._decrypts(key):  # _decrypts(None) is False; narrows for store_key
             return ref
         mine = kc.new_ref(self._base)
         try:

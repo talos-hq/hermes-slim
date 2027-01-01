@@ -26,7 +26,6 @@ from pathlib import Path
 from typing import Iterator, Optional, Sequence
 
 from hermes_cli._subprocess_compat import (
-    IS_WINDOWS,
     NO_LAZY_FETCH_ENV,
     bounded_probe_run,
     kill_process_tree,
@@ -72,7 +71,7 @@ def _locked_slot(lock: Path, *, wait: bool) -> Iterator[Optional[int]]:
     fd = os.open(lock, os.O_RDWR | os.O_CREAT, 0o644)
     try:
         try:
-            if IS_WINDOWS:
+            if sys.platform == "win32":
                 import msvcrt
 
                 msvcrt.locking(fd, msvcrt.LK_LOCK if wait else msvcrt.LK_NBLCK, 1)
@@ -86,7 +85,9 @@ def _locked_slot(lock: Path, *, wait: bool) -> Iterator[Optional[int]]:
         try:
             yield fd
         finally:
-            if IS_WINDOWS:
+            if sys.platform == "win32":
+                import msvcrt
+
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
     finally:

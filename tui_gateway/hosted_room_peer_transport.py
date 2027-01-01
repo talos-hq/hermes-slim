@@ -91,6 +91,7 @@ class FailoverHostedRoomPeerClient:
             return result
         raise last_error if last_error is not None else RuntimeError("no RoomLink candidate was attempted")
 
+    @staticmethod
     def _delegate(method: str):
         def call(self, **kwargs):
             return self._call(method, **kwargs)

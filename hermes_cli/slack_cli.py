@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from typing import Any
 from pathlib import Path
 
 SLACK_LONG_DESCRIPTION_MIN_CHARACTERS = 175
@@ -122,7 +123,7 @@ def slack_manifest_command(args) -> int:
             long_description=long_description)
     payload = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
 
-    write_target = getattr(args, "write", None)
+    write_target: Any = getattr(args, "write", None)
     if write_target is None:
         sys.stdout.write(payload)
         return 0
@@ -130,7 +131,8 @@ def slack_manifest_command(args) -> int:
         from hermes_constants import get_hermes_home
         target = Path(get_hermes_home()) / "slack-manifest.json"
     else:
-        target = Path(write_target).expanduser()
+        path_text: Any = write_target  # argparse gives a path string here; the bare flag took the branch above
+        target = Path(path_text).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(payload, encoding="utf-8")
     print(f"Slack manifest written to: {target}", file=sys.stderr)

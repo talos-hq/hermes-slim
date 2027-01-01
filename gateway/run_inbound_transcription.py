@@ -8,9 +8,16 @@ import logging
 import os
 import threading
 from collections import OrderedDict
-from typing import Optional
+from typing import Any, Optional
 
 from gateway.run_common import _UNSET
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_inbound import GatewayInboundMixin
+    from gateway.run_voice import GatewayVoiceMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -135,7 +142,8 @@ def take_handed_off_clips(event, paths: list[str]) -> dict[str, tuple[str, bool]
             if key is not None and key in _HANDED_OFF:
                 found[path] = _HANDED_OFF[key]
         for path in found:
-            _HANDED_OFF.pop(keys[path], None)
+            handed_key: Any = keys[path]  # found paths always have a key (checked above)
+            _HANDED_OFF.pop(handed_key, None)
     return found
 
 
@@ -150,6 +158,13 @@ def transcript_note(transcript: str, path: str) -> str:
 
 class GatewayInboundTranscriptionMixin:
     """STT enrichment and the once-only echo of pending voice transcripts."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _echo_stt_transcripts = GatewayInboundMixin._echo_stt_transcripts
+        _reply_anchor_for_event = staticmethod(GatewayRunner._reply_anchor_for_event)
+        _should_echo_stt_transcripts = GatewayVoiceMixin._should_echo_stt_transcripts
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
 
     async def _enrich_message_with_transcription(
         self, user_text: str, audio_paths: list[str], clip_memo: Optional[dict] = None
@@ -292,7 +307,8 @@ class GatewayInboundTranscriptionMixin:
         # A refused echo (flood control, dead transport) was never shown: record each accepted one, so
         # the turn native admission restores echoes exactly the clips still owed. Every clip is tried:
         # a steered message has no later turn to make up a skipped echo.
-        shown = event._gateway_pending_stt_shown = set(getattr(event, "_gateway_pending_stt_shown", None) or ())
+        shown: set[int] = set(getattr(event, "_gateway_pending_stt_shown", None) or ())
+        event._gateway_pending_stt_shown = shown
         for index, transcript in enumerate(tail, start=already_echoed):
             if await self._echo_stt_transcripts(
                 adapter, source, [transcript], metadata=metadata, log_context=log_context,
@@ -350,9 +366,11 @@ async def transcribe_one_clip(path: str, transcribe_audio=None, transcribe_audio
     adapters' group mention gate (``gateway.platforms.helpers.spoken_mention_clips``)."""
     if transcribe_audio is None:
         from speech.transcription.transcriber import transcribe_audio, transcribe_audio_local_fallback
-    result = await asyncio.to_thread(transcribe_audio, path, None, "gateway")
+    transcribe: Any = transcribe_audio  # bound by the import above when the parameter was None
+    result = await asyncio.to_thread(transcribe, path, None, "gateway")
     if not result.get("success"):
-        fallback = await asyncio.to_thread(transcribe_audio_local_fallback, path)
+        fallback_fn: Any = transcribe_audio_local_fallback  # bound by the import above, as for transcribe
+        fallback = await asyncio.to_thread(fallback_fn, path)
         if fallback.get("success"):
             logger.info("Configured STT failed for %s; recovered with local STT", path)
             result = fallback

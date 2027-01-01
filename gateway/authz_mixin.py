@@ -12,7 +12,7 @@ import logging
 import os
 import threading
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from gateway.bot_loop_guard import BotLoopGuard
 from gateway.config import Platform
@@ -40,6 +40,11 @@ _GROUP_USER_ENV = {Platform.TELEGRAM: "TELEGRAM_GROUP_ALLOWED_USERS"}
 from gateway.platforms._shared import decode_json_list_literal as _decode_json_list_literal
 from gateway.platforms._shared import extra_or_secret as _extra_or_secret
 from gateway.platforms._shared import platform_gate_env as _auth_env
+
+if TYPE_CHECKING:
+    from gateway.config import GatewayConfig
+    from gateway.platforms.base import BasePlatformAdapter
+    from gateway.run import GatewayRunner
 
 
 def _space_has_thread_of_another_profile(routes, space: str, profile: str) -> bool:
@@ -206,6 +211,11 @@ def _principal_matches_allowlist(source, user_id: str, allowed_ids: set) -> bool
 class GatewayAuthorizationMixin:
     """User/chat authorization methods for ``GatewayRunner``."""
 
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _active_profile_name = GatewayRunner._active_profile_name
+        _under_authorization_profile = GatewayRunner._under_authorization_profile
+        config: GatewayConfig
+
     # ``getattr(self, ...)`` throughout: test helpers build bare runners via ``object.__new__``
     # without ``adapters`` / ``config``.
 
@@ -326,6 +336,7 @@ class GatewayAuthorizationMixin:
             return None
         if platform in (self._profile_adapters_map().get(profile) or {}):
             return None
+        assert source is not None  # platform is None for a None source, and that returned above
         if not self._default_bot_routes_to(source, profile):
             return None
         transport = resolve_delivery_transport(platform, self.config, self._primary_adapters())
@@ -423,12 +434,13 @@ class GatewayAuthorizationMixin:
         # saved by an older release and restored after a restart. Neither has live provenance, so
         # intake is None and delivery resolves the runtime profile's owner. Covers LOCAL (#139060).
         if self._names_receiving_bot(source, identity):
+            assert identity is not None
             return self._adapters_for_profile(identity.transport_profile).get(platform) if platform else None
         if not getattr(getattr(self, "config", None), "multiplex_profiles", False):
             return self._primary_adapters().get(platform) if platform else None
         return None
 
-    def _delivery_adapter_for(self, source: Optional[SessionSource]):
+    def _delivery_adapter_for(self, source: Optional[SessionSource]) -> Optional[BasePlatformAdapter]:
         """The adapter that ANSWERS *source*: sends, edits, typing, progress, pickers, pending slots.
 
         The receiving bot whenever it is known (:meth:`_intake_adapter_for` — a routed event replies
@@ -464,6 +476,7 @@ class GatewayAuthorizationMixin:
         from gateway.session_identity import identity_of
         identity = identity_of(source)
         if self._names_receiving_bot(source, identity):
+            assert identity is not None
             return self._fronting_relay(platform, identity.transport_profile)
         # Preserve the routed-primary native fallback before considering Relay.
         adapter = self._authorization_adapter(platform, profile) or self._routed_primary_adapter(source)
@@ -502,7 +515,7 @@ class GatewayAuthorizationMixin:
         stay on that transport. Restored/hand-built sources fall back (fail-closed) to profile lookup.
         """
         adapter_ref = getattr(source, "_transport_adapter_ref", None)
-        adapter = adapter_ref() if callable(adapter_ref) else None
+        adapter: Any = adapter_ref() if callable(adapter_ref) else None
         platform = getattr(source, "platform", None)
         if adapter is None or platform is None:
             return None
@@ -708,7 +721,8 @@ class GatewayAuthorizationMixin:
             if callable(normalize):
                 # Ids and entries may spell the same principal differently (Buzz hex vs npub).
                 allowed = {normalize(entry) or entry for entry in allowed}
-            return _allows(allowed, user_id)
+            allowed_ids: Any = allowed  # normalize() returns object to the checker; the set is the same object
+            return _allows(allowed_ids, user_id)
 
         # A blank chat_type could be either scope: admit only when BOTH scope readings
         # do, so the DM list cannot admit an ambiguous group message (and vice versa) —

@@ -17,6 +17,7 @@ import os
 import shlex
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -1102,9 +1103,10 @@ def _new_console_environment() -> dict[str, str] | None:
     import ctypes
     from ctypes import wintypes
 
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
-    userenv = ctypes.WinDLL("userenv", use_last_error=True)
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = win_ctypes.WinDLL("advapi32", use_last_error=True)
+    userenv = win_ctypes.WinDLL("userenv", use_last_error=True)
     kernel32.GetCurrentProcess.restype = wintypes.HANDLE
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
     advapi32.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
@@ -1119,7 +1121,8 @@ def _new_console_environment() -> dict[str, str] | None:
     try:
         if not userenv.CreateEnvironmentBlock(ctypes.byref(block), token, False):
             return None
-        return _read_environment_block(block.value)
+        block_address: Any = block.value
+        return _read_environment_block(block_address)
     finally:
         if block.value:
             userenv.DestroyEnvironmentBlock(block)
@@ -1196,7 +1199,10 @@ def _register_windows_user_path(entry: Path) -> str:
     (``%LOCALAPPDATA%\\...``), and rewriting the value as a plain string would
     freeze those.
     """
-    import winreg  # type: ignore
+    if TYPE_CHECKING:
+        winreg: Any = None
+    else:
+        import winreg
 
     with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0,
                         winreg.KEY_QUERY_VALUE | winreg.KEY_SET_VALUE) as key:

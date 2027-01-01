@@ -86,7 +86,7 @@ def install_keypress_data_normalization() -> int:
             insert_text = key
         return _orig_call_handler(self, key, insert_text)
 
-    _patched_call_handler._hermes_char_data_normalized = True
+    vars(_patched_call_handler)["_hermes_char_data_normalized"] = True  # a function's attributes live in its __dict__
     _vt100_mod.Vt100Parser._call_handler = _patched_call_handler
     return 1
 
@@ -345,7 +345,7 @@ def _install_probe_reply_filter() -> int:
             return True
         return is_prefix(self, prefix)
 
-    _get_match._hermes_probe_replies = True
+    vars(_get_match)["_hermes_probe_replies"] = True  # a function's attributes live in its __dict__
     vt100.Vt100Parser._get_match = _get_match
     vt100._IsPrefixOfLongerMatchCache.__missing__ = _missing
     _clear_vt100_prefix_cache()

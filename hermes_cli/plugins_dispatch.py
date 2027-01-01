@@ -21,6 +21,11 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Union
 
 from hermes_cli.middleware import OBSERVER_SCHEMA_VERSION
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from hermes_cli.plugins import PluginManager
+    from hermes_cli.plugins_ledger import PluginRegistration
 
 logger = logging.getLogger("hermes_cli.plugins")
 
@@ -245,17 +250,18 @@ def resolve_plugin_command_result(result: Any) -> Any:
     terminal)."""
     if not inspect.isawaitable(result):
         return result
+    pending: Any = result
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return asyncio.run(result)
+        return asyncio.run(pending)
     outcome: dict[str, Any] = {}
     failure: dict[str, BaseException] = {}
     done = threading.Event()
 
     def _runner() -> None:
         try:
-            outcome["value"] = asyncio.run(result)
+            outcome["value"] = asyncio.run(pending)
         except BaseException as exc:  # pragma: no cover - re-raised below
             failure["exc"] = exc
         finally:
@@ -274,6 +280,26 @@ def resolve_plugin_command_result(result: Any) -> Any:
 
 
 class PluginDispatchMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _discovery_lock: threading.RLock
+        _emit_depth: threading.local
+        _event_generation: int
+        _event_idle: threading.Condition
+        _event_lock: threading.RLock
+        _event_pending_by_generation: dict[int, int]
+        _event_queue: queue.Queue[Any]
+        _hook_abandoned: dict[tuple, set]
+        _hook_failures_reported: set
+        _hook_running_callbacks: dict[tuple, object]
+        _hook_timeout_lock: threading.Lock
+        _hook_timeout_suppressed_until: dict[tuple, float]
+        _hook_timeout_suppression_seconds: float
+        _hooks: dict[str, list[Callable]]
+        _middleware: dict[str, list[Callable]]
+        _ownership_ledger: dict[str, list[PluginRegistration]]
+        _subscriptions: dict[str, list[_EventSubscription]]
+        _system_prompt_sections: dict[str, PluginSystemPromptSection]
+
     _hook_owners: dict[tuple[str, int], str]
 
     @staticmethod

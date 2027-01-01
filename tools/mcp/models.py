@@ -156,7 +156,7 @@ _FALSE_WORDS = frozenset({"false", "0", "no", "off"})
 ServerKey = str | tuple[str, str]
 
 
-def mcp_field(obj, snake: str, camel: str, default=None):
+def mcp_field(obj, snake: str, camel: str, default: Any = None) -> Any:
     value = getattr(obj, snake, _MISSING)
     if value is _MISSING:
         value = getattr(obj, camel, _MISSING)
@@ -218,7 +218,7 @@ def _prepend_path(env: dict, directory: str) -> dict:
     return updated
 
 
-def _safe_numeric(value, default, coerce=int, minimum=1):
+def _safe_numeric(value, default, coerce: Callable[[Any], Any] = int, minimum=1):
     try:
         result = coerce(value)
         if isinstance(result, float) and not math.isfinite(result):

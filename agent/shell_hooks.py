@@ -19,15 +19,18 @@ from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone, UTC
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, Iterator, List, Optional, Set, Tuple
 
 # split_command_line, not shlex: shlex eats Windows path backslashes.
 from hermes_cli._subprocess_compat import IS_WINDOWS, kill_process_tree, split_command_line, windows_hide_flags
 
-try:
-    import fcntl  # POSIX only; Windows falls back to best-effort without flock.
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
+if TYPE_CHECKING:
+    import fcntl  # POSIX only; the checker sees the module, runtime keeps the guarded import below.
+else:
+    try:
+        import fcntl  # POSIX only; Windows falls back to best-effort without flock.
+    except ImportError:  # pragma: no cover
+        fcntl = None
 
 from hermes_constants import get_hermes_home
 from utils import atomic_json_write
@@ -162,7 +165,7 @@ def register_from_config(cfg: Optional[dict[str, Any]], *, accept_hooks: bool = 
     cannot tell a hidden console or ``NUL`` from a person, and a prompt there blocks the event loop
     until the liveness watchdog kills the gateway (#120356, #127822)."""
     specs, _complete = _hook_specs(cfg)
-    if not specs:
+    if not specs or cfg is None:  # _hook_specs(None) is already None: this only narrows cfg for the checker
         return []
     from hermes_cli.plugins import get_plugin_manager  # lazy: avoids import cycle
     manager, home_key = get_plugin_manager(), _home_key()
@@ -244,7 +247,7 @@ def record_consent_from_config(cfg: Optional[dict[str, Any]], *, accept_hooks: b
     has no TTY: the prompt (or an opt-in) for each configured hook not yet allowlisted. The gateway
     registers from the same allowlist when the client opens its session. Returns the consented specs."""
     specs, _complete = _hook_specs(cfg)
-    if not specs:
+    if not specs or cfg is None:  # _hook_specs(None) is already None: this only narrows cfg for the checker
         return []
     accept, allowed = _resolve_effective_accept(cfg, accept_hooks), allowlisted_pairs()
     return [spec for spec in specs if _consented(spec, accept, allowed, prompt=True)]

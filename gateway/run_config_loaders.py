@@ -34,6 +34,7 @@ from utils import is_truthy_value
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.run_turn import GatewayTurnMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -134,6 +135,14 @@ _DM_CHAT_TYPES = frozenset({"dm", "private", "direct", ""})
 
 class GatewayConfigLoadersMixin:
     """Config/env loaders (busy modes, reasoning, service tier, timeouts, fallback) for GatewayRunner."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _media_delivery_scope_for_source = GatewayTurnMixin._media_delivery_scope_for_source
+        _peek_session_state = GatewayRunner._peek_session_state
+        _profile_name_for_source = GatewayRunner._profile_name_for_source
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _resolve_session_key_or_none = GatewayRunner._resolve_session_key_or_none
+        _session_state = GatewayRunner._session_state
 
     @staticmethod
     def _cfg_str(section: str, key: str) -> str:
@@ -575,7 +584,8 @@ class GatewayConfigLoadersMixin:
     def _warn_unparsable_timeout(cfg_key: str, raw: object, default: float) -> None:
         """Warn when a supplied timeout value is not a number (the parser already fell back to ``default``)."""
         try:
-            float(raw)
+            raw_value: Any = raw
+            float(raw_value)
         except (TypeError, ValueError):
             logger.warning("Invalid %s '%s', using default %.0fs", cfg_key, raw, default)
 

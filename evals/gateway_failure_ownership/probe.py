@@ -2,6 +2,7 @@ import os, sys, json, asyncio, threading, tempfile, sqlite3, socket, subprocess,
 from pathlib import Path
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from types import SimpleNamespace
+from typing import Any
 
 ROOT = Path(sys.argv[1]).resolve()
 RECEIPT = Path(sys.argv[2]).resolve()
@@ -55,7 +56,7 @@ requests = []
 
 
 class Peer(BaseHTTPRequestHandler):
-    def log_message(self, *args):
+    def log_message(self, format, *args):
         pass
 
     def do_POST(self):
@@ -142,6 +143,8 @@ from persistence_assembly import open_persistence, open_persistence_reader, prof
 
 
 import gateway.run as gateway_run
+# Annotated Any aliases: the probe replaces module functions and classes for this run.
+gateway_hooks: Any = gateway_run
 
 fault = None
 faults = []
@@ -151,8 +154,9 @@ runtime = dict(
     provider="openai-compat",
     api_mode="chat_completions",
 )
-gateway_run._resolve_runtime_agent_kwargs = lambda: runtime
+gateway_hooks._resolve_runtime_agent_kwargs = lambda: runtime
 import run_agent
+run_agent_hooks: Any = run_agent
 
 
 class ControlledAgent(AIAgent):
@@ -174,14 +178,14 @@ class ControlledAgent(AIAgent):
         super().__init__(*args, **kwargs)
 
 
-run_agent.AIAgent = ControlledAgent
+run_agent_hooks.AIAgent = ControlledAgent
 source = SessionSource(
     platform=Platform.TELEGRAM,
     chat_id="-100104653",
     chat_type="group",
     user_id="104653",
 )
-runner = GatewayRunner(GatewayConfig())
+runner: Any = GatewayRunner(GatewayConfig())  # annotated Any: the probe stubs methods on this instance
 runner._recover_telegram_topic_thread_id = lambda source: None
 runner._is_user_authorized = lambda *a: True
 
@@ -296,6 +300,7 @@ async def main():
         before_raw = len(raw_reads)
         before_requests = len(requests)
         before_faults = len(faults)
+        assert entry is not None  # the chat-B branch asserts its switch result; the global is set
         runner._evict_cached_agent(entry.session_key)
         response = await runner._handle_message(event)
         peak = None

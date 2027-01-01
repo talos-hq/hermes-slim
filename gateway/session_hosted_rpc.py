@@ -24,6 +24,7 @@ _RESULTS_BUDGET_BYTES = 384 * 1024
 
 class HostedRoomAuthorityRPC:
     accepts_attachments = True  # submit resolves event-bound bytes per member
+    hosted_attachment_data: list[tuple[object, bytes]] | None  # set per submit by the transport, read via getattr
 
     def __init__(self, authority, loop, *, room_id, member_id, profile, principal,
                  authorize, hosted_guard=None, timeout=30):
@@ -122,6 +123,8 @@ class HostedRoomAuthorityRPC:
             session_id=self.ref.session_id, pending_only=False)]
         result = []
         for row in rows:
+            # Admission rows are never None; a None one already raised on row['principal_id'] below.
+            assert row is not None
             if not same_owner(row['principal_id'], self.principal.subject) or not row['request_id'].startswith('hosted:'):
                 continue
             try:

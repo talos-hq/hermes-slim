@@ -7,6 +7,7 @@ Pass --base-poller <path>/run_goals_base.py to compare the old poller. No networ
 
 import argparse
 import asyncio
+from typing import Any
 import json
 import os
 import sys
@@ -25,6 +26,8 @@ from hermes_cli import heartbeat
 
 
 class WireAdapter(BasePlatformAdapter):
+    wire: list[str]  # assigned by main() before use; bare annotation, no runtime default
+
     async def connect(self, *, is_reconnect=False):
         return True
 
@@ -39,19 +42,26 @@ class WireAdapter(BasePlatformAdapter):
         return SendResult(success=True, message_id=str(len(self.wire)))
 
 
+def _heartbeat_state(session_id):
+    # HeartbeatManager.state is None until a heartbeat exists; every call site here has just set one.
+    state = heartbeat.HeartbeatManager(session_id).state
+    assert state is not None, f"no heartbeat state for {session_id}"
+    return state
+
+
 async def main(base_poller):
     assert os.environ.get("HERMES_HOME"), "Use a temporary HERMES_HOME"
-    runner = object.__new__(GatewayRunner)
+    runner: Any = object.__new__(GatewayRunner)  # annotated Any: the probe stubs runner methods
     runner._running_agents = {}
     runner._run_in_executor_with_context = asyncio.to_thread
-    adapter = WireAdapter(PlatformConfig(enabled=True, typing_indicator=False), Platform.TELEGRAM)
+    adapter: Any = WireAdapter(PlatformConfig(enabled=True, typing_indicator=False), Platform.TELEGRAM)
     adapter.wire = []
     runner._delivery_adapter_for = lambda source: adapter
     source = SessionSource(platform=Platform.TELEGRAM, chat_id="42", user_id="42", chat_type="dm")
     key = build_session_key(source)
     watch = {key: (source, "wire-session")}
     if base_poller:
-        scope = {"__name__": "heartbeat_base"}
+        scope: dict[str, Any] = {"__name__": "heartbeat_base"}
         exec(compile(Path(base_poller).read_text(encoding="utf-8"), base_poller, "exec"), scope)
         runner._heartbeat_poll_once = scope["GatewayGoalsMixin"]._heartbeat_poll_once.__get__(runner)
     await runner._warm_goals_session_db("wire-contract")
@@ -75,7 +85,7 @@ async def main(base_poller):
 
     def snapshot():
         return {"turns": len(received), "queue_depth": runner._queue_depth(key, adapter=adapter),
-                "fire_count": heartbeat.HeartbeatManager("wire-session").state.fire_count}
+                "fire_count": _heartbeat_state("wire-session").fire_count}
 
     adapter.set_message_handler(handler)
     await adapter.connect()
@@ -101,7 +111,7 @@ async def main(base_poller):
                 await runner._heartbeat_poll_once(watch)
                 await drain()
             assert len(received) - before == 1
-            assert heartbeat.HeartbeatManager("wire-session").state.fire_count == 1
+            assert _heartbeat_state("wire-session").fire_count == 1
             print(json.dumps({"phase": "idle 15-minute gap + 5 same-time polls", "new_turns": 1,
                               "queue_depth": snapshot()["queue_depth"], "fire_count": 1}))
             # A pinned route must not enter the pre-claim executor recovery gap.
@@ -115,13 +125,13 @@ async def main(base_poller):
             print(json.dumps({"phase": "pinned route", "recovery_calls": len(recovery)}))
             # Admission can be cancelled before the fake agent boundary is reached.
             clock.now += 60
-            before = heartbeat.HeartbeatManager("wire-session").state.to_json()
+            before = _heartbeat_state("wire-session").to_json()
             turns_before = len(received)
             await runner._heartbeat_poll_once(watch)
             await adapter.cancel_session_processing(key)
             await drain()
             assert len(received) == turns_before
-            assert heartbeat.HeartbeatManager("wire-session").state.to_json() == before
+            assert _heartbeat_state("wire-session").to_json() == before
             print(json.dumps({"phase": "cancelled admission", "claim_refunded": True}))
             runner.config = GatewayConfig()
             runner.session_store = SessionStore(
@@ -140,10 +150,10 @@ async def main(base_poller):
             route_sid = resolved[1].session_id
             heartbeat.HeartbeatManager(route_sid).set("check status", 60)
             clock.now += 60
-            before = heartbeat.HeartbeatManager(route_sid).state.to_json()
+            before = _heartbeat_state(route_sid).to_json()
             await runner._heartbeat_poll_once(watch)
             assert watch[key][1] == route_sid
-            assert heartbeat.HeartbeatManager(route_sid).state.to_json() == before
+            assert _heartbeat_state(route_sid).to_json() == before
             assert snapshot()["queue_depth"] == 0
             print(json.dumps({"phase": "rejected route", "claim_refunded": True}))
     await adapter.disconnect()

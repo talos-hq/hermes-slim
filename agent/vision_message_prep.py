@@ -17,6 +17,10 @@ from typing import Any, List, Optional
 from agent.lazy_forward import forward_static as _forward_static
 from session_rules.turns import _is_multimodal_tool_result, _multimodal_text_summary
 from utils import base_url_host_matches, base_url_hostname
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from run_agent import AIAgent
 
 # Same logger name as the origin module so log records / caplog filters are unchanged.
 logger = logging.getLogger("run_agent")
@@ -59,6 +63,13 @@ def _provider_model_key(agent: Any) -> tuple[str, str]:
 
 class VisionMessagePrepMixin:
     """Vision probes + image-part fallbacks for outgoing messages (see module docstring)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _base_url_lower: str
+        _anthropic_image_fallback_cache: dict[str, str]
+        api_mode: str
+        model: str
+        provider: str | None
 
     @staticmethod
     def _content_has_image_parts(content: Any) -> bool:
@@ -282,7 +293,7 @@ class VisionMessagePrepMixin:
                 continue
             content = msg.get("content")
             # List content without image parts is left alone; stripping wouldn't reduce ambiguity.
-            if not self._content_has_image_parts(content):
+            if not isinstance(content, list) or not self._content_has_image_parts(content):
                 continue
 
             # Salvage any text parts so the model still sees some signal.

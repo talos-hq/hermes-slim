@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "dashboard" / "plugin_api.py"
 spec = importlib.util.spec_from_file_location("plugin_api", MODULE_PATH)
+assert spec is not None and spec.loader is not None  # MODULE_PATH is a .py file
 plugin_api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plugin_api)
 
@@ -201,12 +202,13 @@ class CompactionScanTests(unittest.TestCase):
         keep counting them, and a schema-1 (active-only) checkpoint must not be reused."""
         from persistence.conversation.messages import NewMessage
         from persistence.conversation.sessions import NewSession
+        from persistence.core.identity import SessionId
         from persistence_assembly import open_persistence, profile_scope
 
         with TemporaryDirectory() as tmp, patch.object(plugin_api, "_data_dir", return_value=Path(tmp) / "data"), patch.object(plugin_api, "get_hermes_home", return_value=Path(tmp)), patch.dict(os.environ, {"HERMES_HOME": tmp}):
             (Path(tmp) / "data").mkdir()  # the real _data_dir() creates it; _write_json no longer does
             with open_persistence(profile_scope(home=Path(tmp))) as store:
-                store.sessions.create(NewSession(session_id="s1", source="cli", model="m"))
+                store.sessions.create(NewSession(session_id=SessionId("s1"), source="cli", model="m"))
                 for i in range(20):
                     store.messages.append("s1", NewMessage(role="assistant", content=None, tool_calls=({"function": {"name": f"tool_{i}", "arguments": "{}"}},)))
                     store.messages.append("s1", NewMessage(role="tool", content="ok", tool_name=f"tool_{i}"))

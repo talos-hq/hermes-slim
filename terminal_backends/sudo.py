@@ -16,6 +16,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from contextvars import ContextVar
+from typing import Any
 
 from agent.redact_secret_sources import MIN_KNOWN_SECRET_CHARS, publish_secret_source_values
 from hermes_constants import get_hermes_home
@@ -197,7 +198,8 @@ def _read_hidden_password(result: dict) -> None:
         chars = []
         if platform.system() == "Windows":
             import msvcrt
-            while (c := msvcrt.getwch()) not in {"\r", "\n"}:
+            win_msvcrt: Any = msvcrt  # Windows-only module: the checker on other hosts cannot see its members
+            while (c := win_msvcrt.getwch()) not in {"\r", "\n"}:
                 if c == "\x03":
                     raise KeyboardInterrupt
                 chars.append(c)
@@ -244,7 +246,7 @@ def _prompt_for_sudo_password(timeout_seconds: int = 45, *, command: str = "") -
             finally:
                 _sudo_prompt_command.reset(token)
 
-        result = {"password": None, "done": False}
+        result: dict[str, Any] = {"password": None, "done": False}
         try:
             os.environ["HERMES_SPINNER_PAUSE"] = "1"
             time.sleep(0.2)

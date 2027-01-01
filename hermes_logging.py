@@ -18,7 +18,7 @@ import threading
 from logging.handlers import QueueHandler, QueueListener
 from pathlib import Path
 from time import monotonic as _monotonic
-from typing import Optional, Sequence
+from typing import TYPE_CHECKING, Any, Optional, Sequence
 
 from hermes_constants import (
     get_config_path, get_hermes_home, mkdir_under_hermes_home, named_profile_is_deleted,
@@ -81,7 +81,9 @@ def _portalocker_probe() -> bool:
 # POSIX keeps stdlib: renames of open files work, and managed mode (NixOS)
 # relies on stdlib's exact ``_open()``/``doRollover()`` lifecycle for the
 # 0660 chmod and eager file creation; CLH opens lazily and rotates differently.
-if sys.platform == "win32":
+if TYPE_CHECKING:  # the checker sees one stdlib class; the runtime chain below is unchanged
+    from logging.handlers import RotatingFileHandler
+elif sys.platform == "win32":
     if _portalocker_probe():
         from concurrent_log_handler import (
             ConcurrentRotatingFileHandler as RotatingFileHandler,
@@ -751,12 +753,13 @@ class _ProfileRoutingFileHandler(logging.Handler):
             _quietly(built.close)
         return handler
 
-    def handle(self, record: logging.LogRecord):
+    def handle(self, record: logging.LogRecord) -> Any:  # a 3.12+ filter's LogRecord result is passed through
         """``Handler.handle`` without this router's own I/O lock: each per-home handler takes its
         own lock to write, and routing state has ``_profile_handlers_lock``. Holding ``self.lock``
         across ``emit`` (which can open a handler, taking ``logging._lock``) inverted the order
         ``logging.shutdown`` uses (module lock, then handler lock) (T23)."""
-        rv = self.filter(record)
+        # Python 3.12+ filters may return a LogRecord; Handler.handle's caller ignores the value.
+        rv: Any = self.filter(record)
         if isinstance(rv, logging.LogRecord):
             record = rv
         if rv:
@@ -861,7 +864,9 @@ def _start_queue_listener_locked() -> None:
     global _queue_listener
     if _queue_listener is not None:
         _queue_listener.stop()
-    _queue_listener = QueueListener(_log_queue, *_queued_file_handlers, respect_handler_level=True)
+    # A listener only exists once _log_queue has been created, and both are reset together.
+    log_queue: Any = _log_queue
+    _queue_listener = QueueListener(log_queue, *_queued_file_handlers, respect_handler_level=True)
     _queue_listener.start()
 
 
@@ -946,7 +951,7 @@ def release_profile_log_handlers(profile_home: str | Path) -> int:
     return released
 
 
-def enable_profile_log_routing(profile_homes: Sequence[str | Path]) -> bool:
+def enable_profile_log_routing(profile_homes: Sequence[str | Path | tuple[str, Path]]) -> bool:
     """Make the queued file logs follow a desktop profile context.
 
     ``setup_logging`` binds handlers to one process home; the desktop dashboard's

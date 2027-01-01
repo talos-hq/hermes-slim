@@ -9,11 +9,21 @@ from __future__ import annotations
 import logging
 
 from agent.i18n import t
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
 
 logger = logging.getLogger("gateway.run")
 
 
 class GatewayInboundMoaMixin:
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _claim_one_turn_restore = GatewayAgentCacheMixin._claim_one_turn_restore
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _session_state = GatewayRunner._session_state
+
     async def _hm_cmd_moa(self, event, source, _quick_key):
         # /moa is one-shot sugar only: run a single prompt through the default MoA preset, then
         # restore the prior model. To *switch* to a MoA preset for the session, pick it from the

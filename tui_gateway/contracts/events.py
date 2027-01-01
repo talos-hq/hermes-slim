@@ -184,7 +184,7 @@ class MessageDeltaPayload(StreamDeltaPayload):
     A prompt turn stamps ``turn_id`` + ``segment`` (interim seals before it) + ``offset`` (UTF-16 code
     units of that segment already sent): a client drops a re-sent chunk it already applied."""
 
-    text: str | None
+    text: str | None  # pyright: ignore[reportIncompatibleVariableOverride]  # null marks a segment boundary
     turn_id: str | None = None
     segment: int | None = None
     offset: int | None = None

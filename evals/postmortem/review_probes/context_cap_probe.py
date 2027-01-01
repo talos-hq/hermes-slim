@@ -7,6 +7,7 @@ from the command line / environment, never hard-coded. Usage: see the argument p
 import os, sys, tempfile, json, socket, copy
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 root, tag = sys.argv[1:3]
 sys.path.insert(0, root)
 os.chdir(root)
@@ -24,7 +25,8 @@ Path(home,'config.yaml').write_text(yaml.safe_dump(cfg), encoding='utf-8')
 def blocked(*a, **kw):
     raise RuntimeError('Network disabled in unpaid cap probe')
 socket.socket.connect = blocked
-socket.create_connection = blocked
+sock_patch: Any = socket
+sock_patch.create_connection = blocked
 from run_agent import AIAgent
 import agent.subagents.spawn as dt
 import agent.context_compressor as mod
@@ -35,7 +37,7 @@ print('IDENTITY',json.dumps({'tag':tag,'tree':root,'delegate':dt.__file__,'compr
 db=open_persistence(profile_scope(home=Path(home)),eager=True)
 parent=AIAgent(api_key='test-key',base_url='http://127.0.0.1:1/v1',provider='openai-compat',model='anthropic/claude-fable-5.1',enabled_toolsets=[],quiet_mode=True,skip_context_files=True,skip_memory=True,save_trajectories=False,persistence=db)
 child=dt._build_child_agent(task_index=0,goal='Review compression cap; continue the task.',context=None,toolsets=[],model=None,max_iterations=10,task_count=1,parent_agent=parent)
-cc=child.context_compressor
+cc: Any = child.context_compressor  # the probe reads attributes the compressor does not declare
 print('SPAWN',json.dumps({'parent':parent.context_compressor.threshold_tokens,'child':cc.threshold_tokens,'cap':cc.threshold_tokens_cap,'tail':cc.tail_token_budget,'enabled':child.compression_enabled}),flush=True)
 if len(sys.argv)>3:
     child.close(); parent.close(); db.close(); sys.exit(0)

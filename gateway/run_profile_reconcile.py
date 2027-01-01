@@ -30,6 +30,15 @@ from gateway.run_platform_reconcile import GatewayPlatformReconcileMixin
 from gateway.run_shutdown import _log_suppressed
 from hermes_cli.config_backend import ConfigBackendUnavailable
 from utils import file_cache_version
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_adapters_recovery import GatewaySecondaryReconnectMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_shutdown import GatewayShutdownMixin
+    from gateway.session_authorities import SessionAuthorities
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +127,25 @@ def _added_profile_blocker(launch: Path) -> Optional[str]:
 class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
     """Runtime reconciliation of the multiplexed served-profile set (hot add / unroute / credential-add);
     each profile's own platform adapters follow its config through the platform reconcile base."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        session_authorities: SessionAuthorities
+        _adapter_claims = GatewaySecondaryReconnectMixin._adapter_claims
+        _adapter_disconnect_timeout_secs = GatewayAdapterLifecycleMixin._adapter_disconnect_timeout_secs
+        _bounded_adapter_teardown = GatewayAdapterLifecycleMixin._bounded_adapter_teardown
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _hold_secondary_claims = GatewaySecondaryReconnectMixin._hold_secondary_claims
+        _multiplex_on = GatewayAdapterLifecycleMixin._multiplex_on
+        _primary_busy_session_handler = GatewayAdapterLifecycleMixin._primary_busy_session_handler
+        _primary_message_handler = GatewayAdapterLifecycleMixin._primary_message_handler
+        _primary_platform_event_handler = GatewayAdapterLifecycleMixin._primary_platform_event_handler
+        _primary_resource_claims = GatewayAdapterLifecycleMixin._primary_resource_claims
+        _record_served_profiles = GatewayAdapterLifecycleMixin._record_served_profiles
+        _release_secondary_claims = GatewaySecondaryReconnectMixin._release_secondary_claims
+        _run_housekeeping_in_executor = GatewayRunner._run_housekeeping_in_executor
+        _running: bool
+        _start_one_profile_adapters = GatewayAdapterLifecycleMixin._start_one_profile_adapters
+        config = GatewayRunner.config
 
     _served_profile_homes: Optional[dict[str, Path]] = None
     _served_profile_signatures: Optional[dict[str, tuple]] = None
@@ -388,7 +416,8 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
             configs = getattr(self, "_profile_configs", None)
             if isinstance(configs, dict):
                 configs.pop(name, None)
-        receipts = self._close_profile_receipts(before, result.get("unreadable") or {})
+        unreadable: Any = result.get("unreadable") or {}
+        receipts = self._close_profile_receipts(before, unreadable)
         if added:
             from gateway.run_runtime import recover_served_native_rows
             await recover_served_native_rows(self)
@@ -463,7 +492,8 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
             activate_multi_profile_hosting()
             rekey_unscoped_connections(hermes_home_key(launch))
             self.config.multiplex_profiles = True
-            self.config._runtime_profile_homes = (("default", launch),)
+            config_attrs: Any = self.config  # attached at runtime; GatewayConfig does not declare it
+            config_attrs._runtime_profile_homes = (("default", launch),)
             registry = getattr(self, "session_authorities", None)
             if registry is not None:
                 registry.multiplexed = True

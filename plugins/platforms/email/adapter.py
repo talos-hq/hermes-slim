@@ -14,6 +14,7 @@ import ssl
 import string
 import uuid
 from email.header import decode_header
+from email.message import Message
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.base import MIMEBase
@@ -265,22 +266,24 @@ def _decode_header_value(raw: str) -> str:
     return " ".join(_safe_decode(part, charset) if isinstance(part, bytes) else part for part, charset in parts)
 
 
-def _first_body_part(msg: email_lib.message.Message, content_type: str) -> str:
+def _first_body_part(msg: Message, content_type: str) -> str:
     """Decoded text of the first non-attachment part of *content_type*, or ''."""
     for part in msg.walk():
         if "attachment" in str(part.get("Content-Disposition", "")) or part.get_content_type() != content_type:
             continue
-        if payload := part.get_payload(decode=True):
+        payload: Any = part.get_payload(decode=True)
+        if payload:
             return _safe_decode(payload, part.get_content_charset())
     return ""
 
 
-def _extract_text_body(msg: email_lib.message.Message) -> str:
+def _extract_text_body(msg: Message) -> str:
     """Extract the plain-text body from a potentially multipart email."""
     if msg.is_multipart():
         html = _first_body_part(msg, "text/html")
         return _first_body_part(msg, "text/plain") or (_strip_html(html) if html else "")
-    text = _safe_decode(payload, msg.get_content_charset()) if (payload := msg.get_payload(decode=True)) else ""
+    payload: Any = msg.get_payload(decode=True)
+    text = _safe_decode(payload, msg.get_content_charset()) if payload else ""
     return _strip_html(text) if msg.get_content_type() == "text/html" else text
 
 
@@ -376,7 +379,7 @@ def _domains_aligned(a: str, b: str) -> bool:
     return bool(a and b) and (a == b or a.endswith("." + b) or b.endswith("." + a))
 
 
-def _verify_sender_authentication(msg: email_lib.message.Message, from_addr: str, *, authserv_id: str) -> tuple[bool, str]:
+def _verify_sender_authentication(msg: Message, from_addr: str, *, authserv_id: str) -> tuple[bool, str]:
     """Verify the ``From:`` domain is authenticated; returns ``(authenticated, reason)``.
     ``From:`` is attacker-controlled (GHSA-rxqh-5572-8m77); the only trustworthy signal is the
     ``Authentication-Results`` header stamped by the *receiving* server. It prepends, so only the
@@ -425,7 +428,7 @@ def _verify_sender_authentication(msg: email_lib.message.Message, from_addr: str
     return False, f"authentication failed ({trusted[:120]})"
 
 
-def _extract_attachments(msg: email_lib.message.Message, skip_attachments: bool = False) -> list[dict[str, Any]]:
+def _extract_attachments(msg: Message, skip_attachments: bool = False) -> list[dict[str, Any]]:
     """Extract attachment metadata and cache files locally (nothing when *skip_attachments*)."""
     attachments = []
     if not msg.is_multipart():
@@ -436,7 +439,8 @@ def _extract_attachments(msg: email_lib.message.Message, skip_attachments: bool 
                 "inline" not in disposition or content_type in {"text/plain", "text/html"})):
             continue  # not an attachment, or an inline text/html body part
         filename = _decode_header_value(fn) if (fn := part.get_filename()) else f"attachment.{part.get_content_subtype() or 'bin'}"
-        if not (payload := part.get_payload(decode=True)):
+        payload: Any = part.get_payload(decode=True)
+        if not payload:
             continue
         if (ext := Path(filename).suffix.lower()) in _IMAGE_EXTS:
             try:
@@ -582,7 +586,8 @@ class EmailAdapter(BasePlatformAdapter):
                     self._seen_uids = set(snapshot)
                     passed = "[Email] IMAP reconnect test passed. Restored %d seen UIDs; messages received during the outage will be processed."
                 else:  # first connect (or no snapshot): mark all existing messages seen
-                    status, data = imap.uid("search", None, "ALL")
+                    imap_any: Any = imap  # imaplib takes None for an omitted charset; typeshed says str
+                    status, data = imap_any.uid("search", None, "ALL")
                     self._seen_uids.update(data[0].split() if status == "OK" and data and data[0] else ())
                     passed = "[Email] IMAP connection test passed. %d existing messages skipped."
                 self._trim_seen_uids()
@@ -693,7 +698,8 @@ class EmailAdapter(BasePlatformAdapter):
         results = []
         try:
             with self._inbox() as imap:
-                status, data = imap.uid("search", None, "UNSEEN")
+                imap_any: Any = imap  # imaplib takes None for an omitted charset; typeshed says str
+                status, data = imap_any.uid("search", None, "UNSEEN")
                 for uid in (data[0].split() if status == "OK" and data and data[0] else []):
                     if uid in self._seen_uids:
                         continue
@@ -742,7 +748,7 @@ class EmailAdapter(BasePlatformAdapter):
         self._seen_uids_snapshot[self._address] = set(self._seen_uids)
         return results
 
-    def _message_metadata(self, uid: bytes, msg: email_lib.message.Message) -> Optional[dict[str, Any]]:
+    def _message_metadata(self, uid: bytes, msg: Message) -> Optional[dict[str, Any]]:
         """Parse sender-facing headers and authentication without touching the MIME body."""
         if not (sender_addr := _extract_email_address(msg.get("From", ""))):  # never dispatch an empty identity
             logger.debug("[Email] Dropping message with no parseable From address: %r", msg.get("From", ""))
@@ -963,7 +969,8 @@ class EmailAdapter(BasePlatformAdapter):
         return msg_id
 
     async def send_document(self, chat_id: str, file_path: str, caption: Optional[str] = None,
-                            file_name: Optional[str] = None, reply_to: Optional[str] = None, **kwargs) -> SendResult:
+                            file_name: Optional[str] = None, reply_to: Optional[str] = None,
+                            metadata: Optional[dict[str, Any]] = None, **kwargs: Any) -> SendResult:
         """Send a file as an email attachment."""
         return await self._run_send(self._send_email_with_attachment, (chat_id, caption or "", file_path, file_name, reply_to),
                                     "[Email] Send document failed: %s")

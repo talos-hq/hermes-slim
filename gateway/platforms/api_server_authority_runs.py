@@ -152,7 +152,9 @@ async def stop_run(adapter, run_id):
             # executing now, so Stop that exact claim below instead of refusing a live run.
             if exc.reason != 'stale_generation':
                 raise
-            authority, row = run_admission(adapter, run_id)
+            owned = run_admission(adapter, run_id)
+            assert owned is not None  # the unpack below crashes on None anyway
+            authority, row = owned
         else:
             adapter._stopping_run_ids.add(run_id)
             waiter = authority.waiters.pop(row['admission_id'], None)

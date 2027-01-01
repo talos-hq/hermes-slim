@@ -16,6 +16,10 @@ from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from gateway.platforms.base import SendResult
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from plugins.platforms.telegram.adapter import TelegramAdapter
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +67,12 @@ _RETIRED_MAX = 512  # cards whose late replies are still swallowed (bounded; old
 
 class TelegramVaultCodeMixin:
     """``send_vault_code_prompt`` (the capability the gateway detects) and the inbound interception."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _accept_update = TelegramAdapter._accept_update
+        _metadata_thread_id = TelegramAdapter._metadata_thread_id
+        _send_prompt = TelegramAdapter._send_prompt
+        delete_message_confirmed = TelegramAdapter.delete_message_confirmed
 
     _bot: Any
 

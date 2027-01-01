@@ -24,6 +24,16 @@ from gateway.session_stall import (
     should_clear_session_stall_notification,
     should_emit_session_stall_notification,
 )
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run import GatewayRunner
+    from gateway.run_adapters import GatewayAdapterLifecycleMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_turn import GatewayTurnMixin
+    from gateway.session import SessionStore
+    from gateway.slash_commands_session import GatewaySessionCommandsMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -52,6 +62,24 @@ def drain_pending_cache_releases(runner) -> None:
 class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
     """Session housekeeping / stall / catalog-refresh watcher loops for GatewayRunner (and, through
     ``GatewayAutoResumeMixin``, the ``delegation.auto_resume`` scheduler)."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _commit_then_release_soft = GatewayAgentCacheMixin._commit_then_release_soft
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _is_session_running = GatewayRunner._is_session_running
+        _peek_session_state = GatewayRunner._peek_session_state
+        _profile_scope_for_source = GatewayTurnMixin._profile_scope_for_source
+        _resolve_profile_home_for_source = GatewayRunner._resolve_profile_home_for_source
+        _retain_background_task = GatewayAdapterLifecycleMixin._retain_background_task
+        _run_manual_compression = GatewaySessionCommandsMixin._run_manual_compression
+        _running: bool
+        _spawn_release_thread = GatewayAgentCacheMixin._spawn_release_thread
+        _sweep_agent_cache_under_pressure = GatewayAgentCacheMixin._sweep_agent_cache_under_pressure
+        _sweep_idle_cached_agents = GatewayAgentCacheMixin._sweep_idle_cached_agents
+        _thread_metadata_for_source = GatewayRunner._thread_metadata_for_source
+        async_session_store = GatewayRunner.async_session_store
+        config = GatewayRunner.config
+        session_store: SessionStore
 
     async def _session_housekeeping_watcher(self, interval: int = 300):
         """Reclaim resources without ending durable conversations."""
@@ -263,7 +291,7 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
             release()
         return True
 
-    def _release_once(self, key: str, agent) -> Callable[[], None]:
+    def _release_once(self, key: str, agent) -> Callable[..., None]:
         """The evicted agent's release, idempotent: the job's done-callback, the loop-closed fallback
         and shutdown (:func:`drain_pending_cache_releases`, for a callback or done-callback the stopped
         loop never ran) may all reach it."""
@@ -285,7 +313,7 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
         return _release
 
 
-    def _decide_compact_then_release(self, key: str, agent, release: Callable[[], None]) -> None:
+    def _decide_compact_then_release(self, key: str, agent, release: Callable[..., None]) -> None:
         jobs = self.__dict__.setdefault("_cache_expiry_jobs", {})
         if key in jobs:
             release()
@@ -401,7 +429,7 @@ class GatewaySessionWatchersMixin(GatewayAutoResumeMixin):
             activity.get("provenance") or activity.get("last_activity_provenance") or "unknown",
         )
         source = getattr(pending_event, "source", None)
-        if not getattr(source, "chat_id", None):
+        if source is None or not getattr(source, "chat_id", None):
             logger.warning("Session stall notify skipped (no chat_id): session=%s", session_key)
             notified_map[session_key] = True  # cannot deliver; latch to avoid log spam every tick
             return False

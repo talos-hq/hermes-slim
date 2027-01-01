@@ -168,7 +168,8 @@ def _handle_video_generate(args: dict[str, Any], **_kw: Any) -> str:
         return confine_error
     # No video API reads our disk, so local paths become data: URLs (guarded read) for every
     # backend; only a provider declaring an inline body budget gets its sources downscaled.
-    sources = ([image_url] if image_url else []) + (reference_image_urls or [])
+    references: Any = reference_image_urls or []
+    sources = ([image_url] if image_url else []) + references
     provider = _resolve_active_provider()
     if sources:
         from tools.image_generation_tool import _fit_inline_budget, _inline_local_sources

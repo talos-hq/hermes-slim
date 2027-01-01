@@ -221,6 +221,9 @@ def _run_status(full: Mapping[str, Any]) -> dict[str, Any]:
 class PeerRunsHTTPClient:
     """Drive a peer's dedicated group session via scoped async Runs APIs."""
 
+    # Set in __init__ by a tuple assignment, which the checker widens to str.
+    receipt_placement: HostedPlacement
+
     def __init__(
         self, *, base_url: str, api_key: str, timeout_seconds: float = 30,
         total_deadline: bool = False,
@@ -263,7 +266,7 @@ class PeerRunsHTTPClient:
             raise PeerRunsHTTPError("peer room receipt scope is incomplete")
         if epoch < 1:
             raise PeerRunsHTTPError("peer room receipt authority epoch is invalid")
-        scope = dict(zip(_RECEIPT_SCOPE_FIELDS, names[:3] + [epoch] + names[3:]))
+        scope: dict[str, Any] = dict(zip(_RECEIPT_SCOPE_FIELDS, names[:3] + [epoch] + names[3:]))
         if self._room_scope == scope:
             return
         self._room_scope, self._observation_key = scope, None
@@ -369,7 +372,7 @@ class PeerRunsHTTPClient:
         drift = exc.code == 403 and error_code in {
             _EXECUTION_POLICY_CHANGED[0], _CAPABILITY_CHANGED[0]}
         raise PeerRunsHTTPError(
-            _REAUTHORIZATION_MESSAGES[error_code] if renewal or drift
+            _REAUTHORIZATION_MESSAGES[str(error_code)] if renewal or drift
             else f"peer rejected {method} {path} with HTTP {exc.code}",
             retryable=exc.code in {408, 425, 429} or exc.code >= 500,
             error_code=error_code, **flags(conflict),
@@ -555,7 +558,7 @@ class PeerRunsHTTPClient:
                     raise error
                 return status
         delay = self._next_poll_delay(cached)
-        entry = {"delay": delay, "next_poll_at": now + delay,
+        entry: dict[str, Any] = {"delay": delay, "next_poll_at": now + delay,
                  "approvals": cached.get("approvals", {}) if cached is not None else {}}
         try:
             full = self._request(_run_path(record), room_grant=self._require_room_grant(grant))
@@ -747,8 +750,9 @@ class PeerRunsHTTPClient:
             raise PeerRunsHTTPError("peer returned no refreshed room grant")
         # Persist only after the target proves the replacement authorizes the scoped endpoint.
         probe = self.probe(grant=replacement)
+        catalog: Any = probe.get("catalog")
         error = digest_reauthorization_error(
-            GatewayRoomCatalog.from_mapping(probe.get("catalog")),
+            GatewayRoomCatalog.from_mapping(catalog),
             capability_digest=capability_digest, execution_policy_digest=execution_policy_digest)
         if error is not None:
             raise error

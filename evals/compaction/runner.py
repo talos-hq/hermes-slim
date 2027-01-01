@@ -23,6 +23,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
@@ -252,6 +253,8 @@ def openrouter_price_usd(model: str, input_tokens: int, output_tokens: int):
 class _AuxMeter:
     """Wraps the compressor's module-level ``call_llm`` binding to total summary usage."""
 
+    _cc: Any  # the context_compressor module, annotated Any: __enter__ patches its call_llm
+
     def __init__(self):
         self.calls = 0
         self.input_tokens = 0
@@ -276,7 +279,7 @@ class _AuxMeter:
                 self.models.append(model)
             return resp
 
-        cc.call_llm = metered
+        self._cc.call_llm = metered
         return self
 
     def __exit__(self, *exc):

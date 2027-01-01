@@ -12,7 +12,7 @@ import threading
 import time
 from contextlib import contextmanager, suppress
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional, Tuple
 
 from agent.compaction_display import project_compaction_message_for_display
 from agent.i18n import t
@@ -25,8 +25,13 @@ from persistence import TopicAlreadyLinked
 from utils import is_truthy_value
 
 if TYPE_CHECKING:  # string annotations only; never imported at runtime (cycle)
+    from gateway.session import SessionStore
     from gateway.run import GatewayRunner
     from gateway.run_turn_runner import TurnRunner
+    from gateway.authz_mixin import GatewayAuthorizationMixin
+    from gateway.run_agent_cache import GatewayAgentCacheMixin
+    from gateway.run_runtime_init import GatewayRuntimeInitMixin
+    from gateway.run_startup import GatewayStartupMixin
 
 # Log-record parity with the origin module.
 logger = logging.getLogger("gateway.run")
@@ -49,6 +54,19 @@ def _collapse_title(title: str) -> str:
 
 class GatewayTopicThreadsMixin:
     """Telegram forum-topic and Discord auto-thread binding/rename methods for GatewayRunner."""
+
+    if TYPE_CHECKING:  # members of the classes this is mixed into
+        _TELEGRAM_CAPABILITY_HINT_COOLDOWN_S = GatewayRunner._TELEGRAM_CAPABILITY_HINT_COOLDOWN_S
+        _TELEGRAM_GENERAL_TOPIC_IDS = GatewayRunner._TELEGRAM_GENERAL_TOPIC_IDS
+        _TELEGRAM_LOBBY_REMINDER_COOLDOWN_S = GatewayRunner._TELEGRAM_LOBBY_REMINDER_COOLDOWN_S
+        _clear_conversation_scope = GatewayAgentCacheMixin._clear_conversation_scope
+        _delivery_adapter_for = GatewayAuthorizationMixin._delivery_adapter_for
+        _evict_cached_agent = GatewayAgentCacheMixin._evict_cached_agent
+        _handoff_repoint = GatewayStartupMixin._handoff_repoint
+        _session_key_for_source = GatewayRunner._session_key_for_source
+        async_session_store = GatewayRunner.async_session_store
+        persistence = GatewayRuntimeInitMixin.persistence
+        session_store: SessionStore
 
     # ── Telegram topic mode: predicates and keys ────────────────────────────────────────────
 
@@ -384,7 +402,8 @@ class GatewayTopicThreadsMixin:
                 or not await asyncio.to_thread(self._is_telegram_topic_root_lobby, source)):
             return None
         adapter = self._delivery_adapter_for(source)
-        create_topic = getattr(adapter, "_create_dm_topic", None) if adapter is not None else None
+        create_topic: Optional[Callable[..., Awaitable[Any]]] = (
+            getattr(adapter, "_create_dm_topic", None) if adapter is not None else None)
         thread_id = None
         if callable(create_topic):
             try:
@@ -493,6 +512,7 @@ class GatewayTopicThreadsMixin:
                     origin = SessionSource.from_dict(json.loads(raw))
             if not opens_this_thread(origin):
                 return source
+        assert origin is not None  # opens_this_thread is a plain predicate; an unopened origin returned above
         return replace_source(
             source, auto_thread_created=True, auto_thread_initial_name=origin.auto_thread_initial_name,
         )
@@ -544,7 +564,8 @@ class GatewayTopicThreadsMixin:
         known = self._relay_auto_thread_info(source)
         if known is not None:
             return known
-        wait_fn = getattr(self._delivery_adapter_for(source), "wait_for_auto_thread_info", None)
+        wait_fn: Optional[Callable[..., Awaitable[Any]]] = getattr(
+            self._delivery_adapter_for(source), "wait_for_auto_thread_info", None)
         if not callable(wait_fn) or not source.chat_id:
             return None
         # 0 means the operator disabled the turn limit; the backstop still needs one.
@@ -783,6 +804,7 @@ class GatewayTopicThreadsMixin:
     async def _restore_telegram_topic_session(self, event: MessageEvent, raw_session_id: str) -> str:
         """Restore an existing Telegram-owned Hermes session into this topic."""
         source = event.source
+        assert self.persistence is not None
         db = self.persistence.aio
         session_id = await db.sessions.resolve_id(raw_session_id.strip())
         session = await db.sessions.get(session_id) if session_id else None

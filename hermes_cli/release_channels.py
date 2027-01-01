@@ -102,9 +102,9 @@ def artifact_key(value: object) -> str:
     return key
 
 
-def package_versions(sequence: int) -> tuple[str, str]:
-    _integer(sequence, "sequence", 1, MAX_SEQUENCE)
-    return f"0.0.{sequence}", f"0.{sequence // 65536}.{sequence % 65536}.0"
+def package_versions(sequence: object) -> tuple[str, str]:
+    checked = _integer(sequence, "sequence", 1, MAX_SEQUENCE)
+    return f"0.0.{checked}", f"0.{checked // 65536}.{checked % 65536}.0"
 
 
 def _integer(value: object, label: str, minimum: int = 1, maximum: int = MAX_SEQUENCE + 1) -> int:

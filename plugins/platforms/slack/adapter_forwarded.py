@@ -10,7 +10,7 @@ discriminator here and the unfurl skip stays as it was.
 """
 
 import re
-from typing import Any, Callable, Collection
+from typing import Any, Callable, Collection, Optional
 
 from agent.compression_marker import ELISION_MARKER_MAX_LEN, elide
 
@@ -50,7 +50,7 @@ def own_bot_ids(primary: str | None, per_team: dict[str, str]) -> frozenset[str]
     return frozenset(uid for uid in (primary, *per_team.values()) if uid)
 
 
-def is_linked_message(att: Any, own_ids: Collection[str] = ()) -> bool:
+def is_linked_message(att: Any, own_ids: Collection[Optional[str]] = ()) -> bool:
     """A pasted permalink's unfurl of someone else's message. Slack ships the linked message's
     content even when the bot cannot read the source conversation, so it is the only copy the
     agent gets. An unfurl of this bot's own message, or one Slack does not attribute, is treated
@@ -61,7 +61,7 @@ def is_linked_message(att: Any, own_ids: Collection[str] = ()) -> bool:
     return bool(author) and author not in own_ids
 
 
-def is_shared_message(att: Any, own_ids: Collection[str] = ()) -> bool:
+def is_shared_message(att: Any, own_ids: Collection[Optional[str]] = ()) -> bool:
     """A forward or a linked message: content the user is pointing the agent at."""
     return is_forward(att) or is_linked_message(att, own_ids)
 
@@ -148,7 +148,7 @@ def _message_refs(att: dict) -> set[str]:
     return refs - {""}
 
 
-def shared_message_sections(attachments: Any, render_blocks: RenderBlocks, own_ids: Collection[str] = (),
+def shared_message_sections(attachments: Any, render_blocks: RenderBlocks, own_ids: Collection[Optional[str]] = (),
                              seen_text: str = "") -> list[str]:
     """Every forward and linked message in ``attachments``, rendered under ONE body budget. A
     linked message that is also forwarded in the same post renders once, as the forward (which
@@ -172,7 +172,7 @@ def shared_message_sections(attachments: Any, render_blocks: RenderBlocks, own_i
     return sections
 
 
-def append_forwards(text: str, attachments: Any, render_blocks: RenderBlocks, own_ids: Collection[str] = ()) -> str:
+def append_forwards(text: str, attachments: Any, render_blocks: RenderBlocks, own_ids: Collection[Optional[str]] = ()) -> str:
     """Append every forward and linked message in ``attachments`` to ``text`` (the user's own
     words stay first)."""
     sections = shared_message_sections(attachments, render_blocks, own_ids, text)

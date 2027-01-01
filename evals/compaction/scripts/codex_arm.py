@@ -132,6 +132,8 @@ def judge(question: str, gold: str, answer: str) -> dict:
     text = resp.choices[0].message.content if hasattr(resp, "choices") else str(resp)
     m = re.search(r"\{.*\}", text, re.DOTALL)
     try:
+        if m is None:
+            raise ValueError("no JSON object in judge reply")
         return json.loads(m.group(0))
     except Exception:
         return {"score": 0, "why": f"judge parse failure: {text[:80]}"}

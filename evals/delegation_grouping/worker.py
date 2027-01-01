@@ -195,7 +195,8 @@ for m in messages:
             fargs = {}
         fargs = fargs if isinstance(fargs, dict) else {}
         if fn.get("name") == "delegate_task" and fargs.get("action") in (None, "spawn"):
-            tasks = fargs.get("tasks") if isinstance(fargs.get("tasks"), list) else []
+            raw_tasks = fargs.get("tasks")
+            tasks = raw_tasks if isinstance(raw_tasks, list) else []
             spawns.append([t.get("group") if isinstance(t, dict) else None for t in tasks])
         else:
             other_calls.append(fn.get("name") + (f":{fargs.get('action')}" if fn.get("name") == "delegate_task" else ""))

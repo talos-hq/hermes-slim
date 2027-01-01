@@ -18,6 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 from urllib.request import Request, urlopen
 
@@ -28,6 +29,8 @@ def probe(surface, scenario, directory):
     from terminal_backends import process_registry as pr
     from agent.completion_notices.rendering import format_process_notification
     from tui_gateway import server
+    # Split-module helpers are bound onto the server module at runtime (method_ctx.bind_module).
+    server_attrs: Any = server
 
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -41,14 +44,15 @@ def probe(surface, scenario, directory):
             self.end_headers()
             self.wfile.write(b'{"accepted":true}')
 
-        def log_message(self, *_args):
+        def log_message(self, format, *_args):
             return
 
     wire = ThreadingHTTPServer(('127.0.0.1', 0), Sink)
     thread = threading.Thread(target=wire.serve_forever, daemon=True)
     thread.start()
-    session = {'session_key': 'backlog-owner', 'history_lock': threading.RLock()}
-    cli = HermesCLI.__new__(HermesCLI)
+    session: dict[str, Any] = {'session_key': 'backlog-owner', 'history_lock': threading.RLock()}
+    # Annotated Any: the probe stubs HermesCLI methods and attributes on this instance.
+    cli: Any = HermesCLI.__new__(HermesCLI)
     cli.session_id = session['session_key']
     cli._session_db = None
     cli._pending_input = queue.Queue()
@@ -101,6 +105,7 @@ def probe(surface, scenario, directory):
             assert registry.completion_queue.qsize() == count
             raw = list(registry.completion_queue.queue)
             delegation = None
+            ad: Any = None  # bound by the mixed-scenario import below; only read when delegation is set
             if scenario == 'mixed':
                 from agent.subagents import background as ad
                 delegation = {'type': 'async_delegation', 'delegation_id': f'deleg-{surface}',
@@ -131,7 +136,7 @@ def probe(surface, scenario, directory):
                 if scenario == 'consumed':
                     for process in processes:
                         assert registry.wait(process.id, timeout=1)["status"] == "exited"
-                server._run_post_turn_followups('probe', 'ui-owner', session, {}, None)
+                server_attrs._run_post_turn_followups('probe', 'ui-owner', session, {}, None)
             else:
                 if scenario == 'consumed':
                     for process in processes:
@@ -141,7 +146,7 @@ def probe(surface, scenario, directory):
                 stack.enter_context(patch.object(server, '_maybe_fire_tui_loop_tick', lambda *_a: None))
                 stack.enter_context(patch.object(server, '_maybe_fire_tui_heartbeat_tick', lambda *_a: None))
                 stack.enter_context(patch.object(server, '_notif_poll_kanban', lambda *_a: None))
-                poller = threading.Thread(target=server._notification_poller_loop,
+                poller = threading.Thread(target=server_attrs._notification_poller_loop,
                                           args=(stop, 'ui-owner', session))
                 poller.start()
                 deadline = time.monotonic() + (1 if scenario == 'foreign' else 10)

@@ -48,7 +48,7 @@ def _edit_carries_whole(adapter: Any, chat_id: str, content: str) -> bool:
     limit, len_fn = getattr(adapter, "MAX_MESSAGE_LENGTH", 4096), len
     if isinstance(adapter, BasePlatformAdapter):
         limit, len_fn = adapter.max_message_length_for_chat(chat_id), adapter.message_len_fn_for_chat(chat_id)
-    fmt = getattr(adapter, "format_message", None)
+    fmt: Optional[Callable[..., str]] = getattr(adapter, "format_message", None)
     sent = (content, fmt(content)) if callable(fmt) else (content,)
     return isinstance(limit, int) and all(len_fn(text) <= limit for text in sent)
 
@@ -70,7 +70,7 @@ def owns_reconcilable_preview(consumer: Any, chat_id: str = "", content: Optiona
         return False
     if content is None:
         return True
-    clean = getattr(consumer, "_clean_for_display", None)
+    clean: Optional[Callable[..., str]] = getattr(consumer, "_clean_for_display", None)
     return _edit_carries_whole(consumer.adapter, chat_id, clean(content) if callable(clean) else content)
 
 

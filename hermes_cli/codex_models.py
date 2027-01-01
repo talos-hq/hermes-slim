@@ -6,7 +6,7 @@ import json
 import logging
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, List, Optional
 
 from hermes_cli.route_identity import normalize_route_base_url
 
@@ -79,7 +79,7 @@ def _finalize_codex_models(model_ids: list[str], windows: Optional[dict] = None)
     return _add_context_variants(_add_forward_compat_models(model_ids), windows)
 
 
-def _catalog_windows(entries: object) -> dict[str, tuple[object, object]]:
+def _catalog_windows(entries: list[Any]) -> dict[str, tuple[object, object]]:
     """``{slug: (context_window, max_context_window)}`` for the visible rows :func:`_ranked_slugs` lists."""
     visible = set(_ranked_slugs(entries))
     return {
@@ -115,6 +115,7 @@ def codex_catalog_credential_identity() -> str:
         route = normalize_route_base_url(base_url.strip())
     except Exception:  # pytest seat belt: no live catalog either way
         token = ""
+        route = ""  # unused: the empty token returns "missing" below
     if not token:
         return "missing"
     if _codex_access_token_is_expiring(token, 0):
@@ -125,7 +126,7 @@ def codex_catalog_credential_identity() -> str:
     return ("/".join(principal) if principal else token) + "\n" + route
 
 
-def _ranked_slugs(entries: object) -> list[str]:
+def _ranked_slugs(entries: list[Any]) -> list[str]:
     """Visible slugs from a Codex catalog ``models`` list, sorted by (priority, slug), deduped.
 
     Does not filter on ``supported_in_api``: that flag describes the public OpenAI API, while the
@@ -181,7 +182,6 @@ def _read_default_model(codex_home: Path) -> Optional[str]:
     if not config_path.exists():
         return None
     try:
-        import tomllib
         import tomllib
         payload = tomllib.loads(config_path.read_text(encoding="utf-8-sig"))
     except Exception:

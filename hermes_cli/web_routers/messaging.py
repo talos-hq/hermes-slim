@@ -951,7 +951,7 @@ async def apply_telegram_onboarding(pairing_id: str, body: TelegramOnboardingApp
     normalized_ids = [_normalize_telegram_user_id(raw_id) for raw_id in body.allowed_user_ids]
     if not all(normalized_ids):
         raise HTTPException(status_code=400, detail="Allowed Telegram user IDs must be numeric.")
-    allowed_user_ids = list(dict.fromkeys(normalized_ids))
+    allowed_user_ids = list(dict.fromkeys(uid for uid in normalized_ids if uid))  # the guard above: none are None
     if not allowed_user_ids:
         raise HTTPException(status_code=400, detail="Add at least one allowed Telegram user ID.")
 

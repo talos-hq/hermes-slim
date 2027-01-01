@@ -43,6 +43,7 @@ def render(pptx_path, out_dir, prefix, dpi):
                         "them, verify decks with pptx_read.py --outline "
                         "instead.",
         }
+    assert soffice is not None and splitter is not None  # find_tools reports both as missing when either is
 
     os.makedirs(out_dir, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
@@ -69,8 +70,9 @@ def render(pptx_path, out_dir, prefix, dpi):
 
 
 def main(argv=None):
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is not None:
+        reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(
         description="Render each slide of a .pptx to a PNG via "
                     "soffice + pdftoppm/pdftocairo.",

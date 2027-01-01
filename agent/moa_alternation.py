@@ -42,7 +42,7 @@ def merge_same_role_messages(messages: list[dict[str, Any]]) -> list[dict[str, A
         content: Any = _UNMERGEABLE
         if prev is not None and prev.get("role") == "user" and message.get("role") == "user":
             content = _merge_user_content(prev.get("content", ""), message.get("content", ""))
-        if content is _UNMERGEABLE:
+        if prev is None or content is _UNMERGEABLE:
             merged.append(message)
             continue
         merged[-1] = {**prev, "content": content}

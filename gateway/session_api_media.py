@@ -35,6 +35,7 @@ def commit_api_images(content):
         raise AuthorityRefusal('invalid_params')
     staged = []
     for mime, data in images:
+        assert mime is not None  # any unsupported image was refused above
         path = Path(get_image_cache_dir()).resolve() / ('api_' + hashlib.sha256(data).hexdigest()[:32] + MIME_EXT[mime])
         if not path.exists():
             temporary = path.with_name(f'{path.name}.{os.getpid()}.tmp')

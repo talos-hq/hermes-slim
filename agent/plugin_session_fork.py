@@ -231,7 +231,9 @@ def start_session_fork(
         logger.info("session_fork plugin=%s outcome=rejected:task_not_owned (%r)", plugin_id, task)
         return None
     run = _BackgroundReviewRun()
-    job = _ForkJob(plugin_id, capture, prompt, names, _bounded_int(max_iterations, 1, MAX_ITERATIONS) or DEFAULT_MAX_ITERATIONS,
+    # names is None only for a non-list ``tools``, which the unreached check above already rejected.
+    granted: Any = names
+    job = _ForkJob(plugin_id, capture, prompt, granted, _bounded_int(max_iterations, 1, MAX_ITERATIONS) or DEFAULT_MAX_ITERATIONS,
                    _bounded_int(input_budget, 1), task_cfg, _clamped_timeout(timeout), run, own_tools,
                    on_tool if callable(on_tool) else None)
     job.handle = PluginForkHandle(plugin_id, lambda: _cancel_job(job))
@@ -322,7 +324,7 @@ def _defer(job: _ForkJob, parent: Any) -> None:
             QUEUE.enqueue(parent, key, {"task_cfg": job.task_cfg}, dispatch=_dispatch)
     if refusal is not None:
         job.handle._settle(refusal)
-    if fenced is not None:
+    if fenced is not None and previous is not None:
         _after_fence(previous, *fenced, message="plugin fork superseded", tool_reason="plugin fork superseded")
 
 
@@ -407,7 +409,7 @@ def _after_fence(job: _ForkJob, fork: Any, never_launched: bool, *, message: str
     if fork is not None:
         _interrupt_background_review(fork, message=message, tool_reason=tool_reason)
     if never_launched:
-        if job.queue_key is not None:
+        if job.queue_key is not None and job.dispatch is not None:  # both are set together at the queue call
             QUEUE.discard(job.queue_key, job.dispatch)
         finish_background_review_run(job.capture.parent_ref(), job.run)
 

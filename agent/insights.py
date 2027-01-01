@@ -34,7 +34,8 @@ def _estimate_cost(session_or_model: dict[str, Any] | str, input_tokens: int = 0
     if isinstance(session_or_model, dict):
         s = session_or_model
         model = s.get("model") or ""
-        usage = CanonicalUsage(**{k: s.get(k) or 0 for k in _TOKEN_KEYS})
+        fields: dict[str, Any] = {k: s.get(k) or 0 for k in _TOKEN_KEYS}
+        usage = CanonicalUsage(**fields)
         provider, base_url = s.get("billing_provider"), s.get("billing_base_url")
     else:
         model = session_or_model or ""
@@ -254,8 +255,9 @@ class InsightsEngine:
         single recorded aggregate. Tool calls aren't tied to an API call, so
         they stay attributed to the session's recorded model."""
         count_keys = _TOKEN_KEYS + ("reasoning_tokens", "api_call_count")
-        model_data = defaultdict(lambda: {"sessions": set(), **dict.fromkeys(_TOKEN_KEYS, 0), "reasoning_tokens": 0, "total_tokens": 0,
-                                          "api_calls": 0, "tool_calls": 0, "cost": 0.0, "actual_cost": 0.0})
+        model_data: defaultdict[str, dict[str, Any]] = defaultdict(
+            lambda: {"sessions": set(), **dict.fromkeys(_TOKEN_KEYS, 0), "reasoning_tokens": 0, "total_tokens": 0,
+                     "api_calls": 0, "tool_calls": 0, "cost": 0.0, "actual_cost": 0.0})
 
         def _accumulate(model, provider, base_url, session_id, counts: dict[str, int], *,
                         stored_cost=None, actual_cost=None, cost_status=None):

@@ -16,6 +16,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures.thread import _worker
 from contextvars import copy_context
+from typing import Any
 
 __all__ = ["DaemonThreadPoolExecutor"]
 
@@ -41,7 +42,7 @@ class DaemonThreadPoolExecutor(ThreadPoolExecutor):
         if self._idle_semaphore.acquire(timeout=0):
             return
 
-        def weakref_cb(_, q=self._work_queue):
+        def weakref_cb(_, q: Any = self._work_queue):
             q.put(None)
         num_threads = len(self._threads)
         if num_threads < self._max_workers:
@@ -68,4 +69,5 @@ class DaemonThreadPoolExecutor(ThreadPoolExecutor):
                 args=worker_args,
             )
             t.start()
-            self._threads.add(t)
+            threads: Any = self._threads
+            threads.add(t)

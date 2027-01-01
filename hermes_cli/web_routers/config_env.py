@@ -887,7 +887,7 @@ def _write_custom_endpoint(cfg: dict[str, Any], body: CustomEndpointUpdate) -> t
     # chokepoint (``agent.reasoning_overrides`` → ``resolve_reasoning_config``).
     alias = details.get(model)
     canonical = (alias.canonical_model or "").strip() if alias is not None else ""
-    if canonical and canonical != model:
+    if alias is not None and canonical and canonical != model:
         from hermes_constants import parse_reasoning_effort
         effort = (alias.reasoning_effort or "").strip().lower()
         if parse_reasoning_effort(effort) is not None:

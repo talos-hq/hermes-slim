@@ -77,7 +77,7 @@ async def _discord_set_thread_title(adapter, chat_id, thread_id, title):
     return _err("action_failed", "discord thread rename failed")
 
 
-_VERBS = {
+_VERBS: dict[str, dict[str | None, Any]] = {
     "add_reaction": {"telegram": _telegram_add_reaction, "discord": _discord_add_reaction},
     "set_thread_title": {"telegram": _telegram_set_thread_title, "discord": _discord_set_thread_title},
 }
@@ -144,7 +144,7 @@ class PlatformActions:
                     f"no {platform_enum.value} adapter is registered "
                     "(active profile could not be resolved)",
                 )
-            adapter = resolve_fn(platform_enum, profile_name)
+            adapter: Any = resolve_fn(platform_enum, profile_name)
             # A shared-bot satellite's map is the primary's bots; the caller-chosen chat must be
             # routed to it (#147602).
             if adapter is not None and not runner._shared_bot_target_allowed(

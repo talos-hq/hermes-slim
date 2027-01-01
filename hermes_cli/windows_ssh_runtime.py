@@ -425,7 +425,8 @@ def spawn_backend(payload: dict[str, Any]) -> dict[str, Any]:
                        win32con.CREATE_NEW, win32con.FILE_ATTRIBUTE_NORMAL | _OPEN_REPARSE_POINT,
                        win32con.FILE_SHARE_READ | win32con.FILE_SHARE_WRITE)
     import msvcrt
-    log_fd = msvcrt.open_osfhandle(int(log_handle), os.O_WRONLY)
+    win_msvcrt: Any = msvcrt
+    log_fd = win_msvcrt.open_osfhandle(int(log_handle), os.O_WRONLY)
     with os.fdopen(log_fd, "wb", buffering=0) as log_stream:
         # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB
         process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log_stream, stderr=log_stream,

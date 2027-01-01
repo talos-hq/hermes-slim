@@ -51,7 +51,7 @@ def pairing_rate_limited_reply() -> str:
 
 
 def unauthorized_owner_hint(
-    platform_name: str, user_id: str, user_name: str = "", *, hermes_home: str,
+    platform_name: str, user_id: str | None, user_name: str = "", *, hermes_home: str,
 ) -> str:
     """One-line hint for the owner (log + home channel): who was dropped and how to let them in.
     No pairing request is minted for an ignored sender (a configured allowlist means the owner chose
@@ -83,7 +83,7 @@ class UnauthorizedOwnerNotifier:
         self._seen: OrderedDict[tuple[str, str], None] = OrderedDict()
         self._max_seen = max(1, int(max_seen))
 
-    def first_time(self, platform_name: str, user_id: str) -> bool:
+    def first_time(self, platform_name: str, user_id: str | None) -> bool:
         key = (platform_name, str(user_id))
         if key in self._seen:
             self._seen.move_to_end(key)

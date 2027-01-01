@@ -11,14 +11,15 @@ import contextlib
 import json
 import logging
 from pathlib import Path
-from typing import Optional
+from typing import Any, Callable, Optional
 
 logger = logging.getLogger(__name__)
 
 
 def _profile_scope(adapter, source) -> contextlib.AbstractAsyncContextManager:
     """The runner's secret-hydrating scope for ``source``; a no-op without a runner."""
-    resolve = getattr(getattr(adapter, "gateway_runner", None), "_async_profile_scope_for_source", None)
+    resolve: Callable[..., Any] | None = getattr(
+        getattr(adapter, "gateway_runner", None), "_async_profile_scope_for_source", None)
     if not callable(resolve) or source is None:
         return contextlib.nullcontext()
     return resolve(source)

@@ -206,7 +206,7 @@ def load_server_tools(server_name: str) -> tuple[tuple[PickerTool, ...], str | N
             str(res.get("error") or f"Could not read tools for '{server_name}'."),
             max_chars=120,
         )
-    tools_cfg = cfg.get("tools") if isinstance(cfg.get("tools"), dict) else {}
+    tools_cfg = tools_raw if isinstance(tools_raw := cfg.get("tools"), dict) else {}
     include_raw = tools_cfg.get("include")
     exclude_raw = tools_cfg.get("exclude")
     include_set = {str(p) for p in include_raw} if isinstance(include_raw, list) else None

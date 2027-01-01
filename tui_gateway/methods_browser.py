@@ -1,9 +1,15 @@
+# ruff: noqa: TC004 -- bind_module supplies the TYPE_CHECKING names at runtime
 """Browser connect/disconnect helpers for the browser.* RPCs (CDP probing, no network I/O on
 status). Bodies are rebound onto server.py's globals at install time (method_ctx.bind_module)."""
 
 from __future__ import annotations
 
 from .method_ctx import HandlerRegistry, bind_module
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # server.py globals these bodies are rebound onto (method_ctx.bind_module)
+    import contextlib
+    from .server import _emit, _err, _ok
 
 _registry = HandlerRegistry()
 

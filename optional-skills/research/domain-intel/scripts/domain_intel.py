@@ -96,12 +96,13 @@ def check_ssl(host, port=443, timeout=10):
             with ctx.wrap_socket(sock, server_hostname=host) as s:
                 cert, cipher, proto = s.getpeercert(), s.cipher(), s.version()
 
+    assert cert is not None  # getpeercert() is None only without a handshake; the next line would crash anyway
     not_after = parse_date(cert.get("notAfter", ""))
     now = datetime.now(UTC)
     days = (not_after - now).days if not_after else None
     is_expired = days is not None and days < 0
 
-    if is_expired:
+    if is_expired and days is not None:
         status = f"EXPIRED ({abs(days)} days ago)"
     elif days is not None and days <= 14:
         status = f"CRITICAL — {days} day(s) left"
@@ -110,12 +111,13 @@ def check_ssl(host, port=443, timeout=10):
     else:
         status = f"OK — {days} day(s) remaining" if days is not None else "unknown"
 
+    not_before = parse_date(cert.get("notBefore", ""))
     return {
         "host": host, "port": port,
         "subject": flat(cert.get("subject", [])),
         "issuer": flat(cert.get("issuer", [])),
         "subject_alt_names": [f"{t}:{v}" for t, v in cert.get("subjectAltName", [])],
-        "not_before": parse_date(cert.get("notBefore", "")).isoformat() if parse_date(cert.get("notBefore", "")) else "",
+        "not_before": not_before.isoformat() if not_before else "",
         "not_after": not_after.isoformat() if not_after else "",
         "days_remaining": days, "is_expired": is_expired, "expiry_status": status,
         "tls_version": proto,

@@ -318,6 +318,7 @@ class PreparedCompaction:
                     pending.cancel(code if code in _WAIT_CANCEL_REASONS else "superseded")
         if reason is not None or entry is None:
             if entry is not None or pending is not None:
+                assert reason is not None  # no entry means take() set a miss reason on every path
                 logger.info("prepared compaction: splice miss session=%s reason=%s", session_id, reason)
                 if reason.code != "discarded_while_waiting":  # the discard() that woke the wait counted it
                     _record("discarded", reason=reason.code, wait_seconds=waited)

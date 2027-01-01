@@ -3,7 +3,7 @@
 import subprocess
 import threading
 from contextlib import suppress
-from typing import Any
+from typing import TYPE_CHECKING, Any, Optional
 
 from gateway.systemd_scope import _is_supervised_gateway_process, _stop_systemd_unit
 from hermes_cli.process_identity import own_process_groups, release_process_groups, spawn_owned
@@ -15,6 +15,11 @@ class ProcessOwnershipMixin:
     sweeps only run while we are alive, and a killed CLI/TUI/worker left every job running on init.
     ``ProcessSession._owned_pgid`` is that group, cleared by the one release so a recycled pgid is
     never unregistered on someone else's behalf. The subclass supplies ``_terminate_host_pid``."""
+
+    if TYPE_CHECKING:
+        # Subclass method, with the real signature from ProcessTerminationMixin.
+        @classmethod
+        def _terminate_host_pid(cls, pid: int, expected_start: Optional[int] = None) -> None: ...
 
     # Set by recover_from_checkpoint: this host re-adopts the jobs a crashed predecessor left
     # running, so its own jobs must outlive its crash the same way (see _owns_job).
@@ -60,7 +65,8 @@ class ProcessOwnershipMixin:
         `process kill` / checkpoint recovery has nothing to stop, and a double-forked descendant
         survives inside that cgroup."""
         session.systemd_unit = getattr(proc, "_hermes_scope_unit", "") or ""
-        owned_pgid, proc._hermes_owned_pgid = getattr(proc, "_hermes_owned_pgid", None), None
+        marked: Any = proc
+        owned_pgid, marked._hermes_owned_pgid = getattr(proc, "_hermes_owned_pgid", None), None
         if owned_pgid is not None and self._owns_job(False):
             session._owned_pgid = owned_pgid
         elif owned_pgid is not None:
@@ -73,7 +79,8 @@ class ProcessOwnershipMixin:
             session._owned_pgid = None
         if owned_pgid is not None:
             own_process_groups([owned_pgid])  # re-covers a group the gateway path released
-            proc._hermes_owned_pgid = owned_pgid
+            marked: Any = proc
+            marked._hermes_owned_pgid = owned_pgid
 
     def _release_job_group(self, session: Any) -> None:
         """The job's own process exited or was killed: stop covering its group. What it left behind on

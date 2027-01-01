@@ -323,8 +323,9 @@ def _publish_child_session_row(holder: StoreHolder, conn, parent, *, parent_sess
                if continuation and key in _CONVERSATION_MODEL_CONFIG_KEYS}
     model_config = {**carried, **(model_config or {})}
     from persistence.protected_replay import project_session_prompt
-    system_prompt_hash = holder._store_system_prompt(conn, project_session_prompt(
-        holder, conn, child_session_id, system_prompt, model_config=model_config))
+    projected_prompt: Any = project_session_prompt(
+        holder, conn, child_session_id, system_prompt, model_config=model_config)
+    system_prompt_hash = holder._store_system_prompt(conn, projected_prompt)
     # Copy a real creating surface. Automatic compression passes the parent's live
     # label (``local`` after the peer refresh); reset, branch and the compress
     # mutation pass the policy label. ``local`` and ``unknown`` are not surfaces,

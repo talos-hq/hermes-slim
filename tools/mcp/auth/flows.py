@@ -198,7 +198,7 @@ _current_dashboard_flow: contextvars.ContextVar[DashboardOAuthFlow | None] = con
 )
 
 
-def dashboard_oauth_flow(flow: DashboardOAuthFlow):
+def dashboard_oauth_flow(flow: DashboardOAuthFlow | None):
     return contextvar_set(_current_dashboard_flow, flow)
 
 
@@ -209,6 +209,8 @@ def get_dashboard_oauth_flow() -> DashboardOAuthFlow | None:
 try:
     from pydantic import AnyUrl
 except ImportError:
+    if TYPE_CHECKING:  # the checker sees the import as available
+        raise
     AnyUrl = None
 
 
@@ -922,7 +924,7 @@ def _device_oauth_metadata_cls():
         from pydantic import AnyHttpUrl  # health: allow PLC0415 -- keep mcp SDK lazy on startup
 
         class DeviceOAuthMetadata(OAuthMetadata):
-            authorization_endpoint: AnyHttpUrl | None = None  # ty: ignore[incompatible-attribute-override]  # RFC 8628 device-grant servers may omit authorization_endpoint
+            authorization_endpoint: AnyHttpUrl | None = None  # RFC 8628 device-grant servers may omit authorization_endpoint
             device_authorization_endpoint: AnyHttpUrl
 
         _DEVICE_OAUTH_METADATA_CLS = DeviceOAuthMetadata

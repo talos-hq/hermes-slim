@@ -22,7 +22,7 @@ from contextlib import suppress
 import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, TypeGuard
 
 if TYPE_CHECKING:
     from gateway.session import SessionSource
@@ -342,7 +342,7 @@ def authenticated_subject(identity):
         separators=(',', ':'), ensure_ascii=True)
 
 
-def is_authenticated_identity(identity: object) -> bool:
+def is_authenticated_identity(identity: object) -> TypeGuard[dict[str, Any]]:
     """True for a server-minted, non-internal ``{user_id, provider}`` WS-upgrade identity."""
     from hermes_cli.dashboard_auth.ws_tickets import INTERNAL_PROVIDER, INTERNAL_USER_ID
     if not isinstance(identity, dict):

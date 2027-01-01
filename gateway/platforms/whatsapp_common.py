@@ -16,13 +16,16 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional
 
 from gateway.platforms._shared import (
     decode_json_list_literal as _decode_json_list_literal, extra_or_secret as _extra_or_wsecret,
     get_scoped_secret as _get_wsecret
 )
 from gateway.platforms.access_policy_mixin import OwnAccessPolicyMixin
+
+if TYPE_CHECKING:
+    from gateway.config import PlatformConfig
 
 
 logger = logging.getLogger(__name__)
@@ -53,6 +56,15 @@ def _header_to_bold(m: re.Match) -> str:
 class WhatsAppBehaviorMixin(OwnAccessPolicyMixin):
     """Shared behavior for all WhatsApp adapters (Baileys + Cloud API); owns no state
     of its own — see the module docstring for the host adapter's attribute contract."""
+
+    # Host-set attributes (declared only for the checker; no runtime attribute is created).
+    config: PlatformConfig
+    if TYPE_CHECKING:
+        @property
+        def name(self) -> str: ...
+    _allow_from: set[str]
+    _mention_patterns: list[re.Pattern[str]]
+    _reply_prefix: Optional[str]
 
     # Practical UX limit, not the ~65K protocol max (long messages are unreadable on mobile).
     MAX_MESSAGE_LENGTH: int = 4096

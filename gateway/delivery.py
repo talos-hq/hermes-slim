@@ -98,14 +98,14 @@ def looks_like_telegram_private_chat_id(chat_id: Optional[str]) -> bool:
     Single source of truth, reused by the handoff seed path in ``gateway/run.py`` so handoff-created DM
     topics key the same way as inbound DM-topic messages."""
     try:
-        return int(chat_id) > 0
+        return int(chat_id or "") > 0  # None and "" both fail the int() parse, which returns False as before
     except (TypeError, ValueError):
         return False
 
 
 def _looks_like_int(value: Optional[str]) -> bool:
     try:
-        return int(value) is not None
+        return int(value or "") is not None  # None and "" both fail the int() parse, which returns False as before
     except (TypeError, ValueError):
         return False
 

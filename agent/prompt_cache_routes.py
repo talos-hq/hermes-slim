@@ -197,7 +197,7 @@ def learned_lifetime(entry: dict[str, Any], tier_s: float) -> Optional[float]:
     """The shortest miss gap past the longest hit ever seen and under the tier, when >= 2 such misses
     from >= 2 sessions agree; else None."""
     longest_hit = max([float(entry.get("longest_hit") or 0.0), *(entry.get("hit_gaps") or ())])
-    gaps = list(entry.get("miss_gaps") or ())
+    gaps: list[float] = list(entry.get("miss_gaps") or ())
     keep = [longest_hit < g < tier_s for g in gaps]
     early = [g for g, k in zip(gaps, keep) if k]
     if len(early) < MIN_SAMPLES or _sessions(entry, "miss_gaps", keep) < MIN_SAMPLES:

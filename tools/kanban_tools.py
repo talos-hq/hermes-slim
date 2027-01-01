@@ -13,7 +13,7 @@ import logging
 import os
 import time
 from contextlib import ExitStack, contextmanager
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, Sequence
 
 from agent.delegation_context import owned_kanban_task
 from agent.redact import redact_sensitive_text
@@ -375,7 +375,7 @@ def _redact_metadata(metadata: dict) -> dict:
     return redact_structured(metadata)
 
 
-def _coerce_str_list(value: Any, name: str, what: str, *, strip: bool = False):
+def _coerce_str_list(value: Any, name: str, what: str, *, strip: bool = False) -> list[Any] | tuple[Any, ...] | None:
     """Accept a single string (convenience) or a list/tuple; with ``strip`` the
     items are stringified, stripped, and empties dropped."""
     if value is None:
@@ -394,7 +394,7 @@ def _require_dict_metadata(metadata: Any) -> None:
            f"metadata must be an object/dict, got {type(metadata).__name__}")
 
 
-def _merge_artifacts(metadata: Any, artifacts: list[str]) -> dict:
+def _merge_artifacts(metadata: Any, artifacts: Sequence[str]) -> dict:
     """Fold ``artifacts`` into ``metadata["artifacts"]`` (merged with, never overwriting, a
     list the worker passed manually). Artifacts ride inside metadata so the completed-event
     payload needs no DB schema change; the gateway notifier uploads each as an attachment."""
@@ -1144,7 +1144,8 @@ def _handle_create(args: dict, **kw) -> str:
         _parse_bool_arg(args, "goal_mode"))
     model_override, provider_override = args.get("model"), args.get("provider")
     _check(model_override or not provider_override, "'provider' requires 'model' to be set as well")
-    parents = _coerce_str_list(args.get("parents") or [], "parents", "task ids")
+    # The ``or []`` guarantees a non-None value, so the result is never None here.
+    parents = _coerce_str_list(args.get("parents") or [], "parents", "task ids") or []
     with _board(args.get("board")) as (kb, conn):
         from gateway.session_context import get_session_env
         from agent.subagents.background import _current_origin_session_id

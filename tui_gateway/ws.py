@@ -593,7 +593,9 @@ class _WSDispatchLanes:
 
     async def _dispatch_concurrent_read(self, req: Any) -> None:
         async with self.concurrent_read_slots:
-            self.started_reads.add(asyncio.current_task())
+            current = asyncio.current_task()
+            assert current is not None  # always set while a coroutine runs
+            self.started_reads.add(current)
             try:
                 await self.dispatch_one(req)
             except _SendFailed:
@@ -873,7 +875,7 @@ async def handle_ws(ws: Any, *, auth_identity: dict | None = None, subprotocol: 
         # resolve_skin() is sync I/O + CPU; pooled so the read loop can drain the frontend's initial RPC burst.
         # Published onto server by change_watcher's bind_module at import, which ty cannot see.
         skin_payload, transport.skin_etag = await asyncio.to_thread(
-            server.resolve_skin_with_etag)  # ty: ignore[missing-attribute]
+            server.resolve_skin_with_etag)  # pyright: ignore[reportAttributeAccessIssue]
         # change_events: this backend broadcasts pet/cron/sessions.changed, so clients can demote legacy
         # polls to backstops. replay_epoch lets reconnecting clients detect a backend restart and reset
         # their per-session seq watermarks (event_replay). resumed_handshake: this socket's authority

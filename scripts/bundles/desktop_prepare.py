@@ -13,6 +13,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -188,7 +189,8 @@ class BuildRequest:
 
     @classmethod
     def from_data(cls, data: dict) -> BuildRequest:
-        request = cls(**{**deepcopy(data), **{name: Path(data[name]) for name in ("source", "work", "cache")}})
+        fields: dict[str, Any] = {**deepcopy(data), **{name: Path(data[name]) for name in ("source", "work", "cache")}}
+        request = cls(**fields)
         request.validate_channel()
         return request
 

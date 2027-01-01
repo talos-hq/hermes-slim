@@ -6,7 +6,7 @@ import difflib
 import logging
 import shlex
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -237,6 +237,8 @@ def handle_blueprint_command(
     if guard_error:
         return BlueprintCommandResult(f"Can't set up '{blueprint.title}': {guard_error}")
 
+    if TYPE_CHECKING:  # the runtime import below is inside try: a failed import leaves the name unbound
+        from cron.scheduler import CronSchedulerRegistrationError
     try:
         from cron.scheduler import CronSchedulerRegistrationError, create_job_with_scheduler_registration
         job = create_job_with_scheduler_registration(**spec)

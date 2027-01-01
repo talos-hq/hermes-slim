@@ -23,7 +23,7 @@ def open_db(
     wal: bool = True,
     foreign_keys: bool = False,
     synchronous_full: bool = False,
-    row_factory=sqlite3.Row,
+    row_factory: type[sqlite3.Row] | None = sqlite3.Row,
     check_same_thread: bool = True,
     wal_lock_retries: int = 1,
     initialize: Callable[[sqlite3.Connection], None] | None = None,

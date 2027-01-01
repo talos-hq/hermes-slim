@@ -179,7 +179,7 @@ def list_sender_deliveries(
             state = delivery_state(status, admission, waiting_on)
             if state is None:
                 continue
-            row = {"delivery_id": path.stem, "target": name, "target_handle": _handle(name, names),
+            row: dict[str, Any] = {"delivery_id": path.stem, "target": name, "target_handle": _handle(name, names),
                    "state": state, "since": since, "preview": _preview(record.get("message"))}
             if state == "waiting_on_you":
                 row["waiting_on"] = waiting_on

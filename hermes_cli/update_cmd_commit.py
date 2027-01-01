@@ -287,7 +287,7 @@ def arm_commit_point(git_cmd, root: Path, expected_sha: str, **move) -> str | No
     return None
 
 
-def arm_tree_move(git_cmd, root: Path, *, pre: str | None, target: str, stash: str | None,
+def arm_tree_move(git_cmd, root: Path, *, pre: str | None, target: str | None, stash: str | None,
                   rollback: str | None = None) -> Path:
     """Write the interrupted-pull marker for one git tree move (pre -> target).
 
@@ -342,9 +342,10 @@ def publish_recovery_closure(git_cmd, root: Path, pre: str) -> Path:
     blobs = {RECOVERY_CLOSURE_INIT: b""}
     shown = read_target_files(git_cmd, root, pre, RECOVERY_CLOSURE)  # one spawn, not a cat-file per file
     for rel in RECOVERY_CLOSURE:
-        if rel not in ids or shown[rel] is None or blob_id(shown[rel], pre) != ids[rel]:
+        data = shown[rel] if rel in ids else None  # a name git did not list is refused before any read
+        if data is None or blob_id(data, pre) != ids[rel]:
             raise OSError(f"{rel} is not in {pre[:10]}")
-        blobs[rel] = shown[rel]
+        blobs[rel] = data
     manifest = "".join(f"{blob_id(data, pre)} {rel}\n" for rel, data in blobs.items()).encode("utf-8")
     staging = dest.with_name(f".{pre}.{os.getpid()}.staging")
     shutil.rmtree(staging, ignore_errors=True)

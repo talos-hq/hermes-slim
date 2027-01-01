@@ -18,6 +18,7 @@ import socketserver
 import sys
 import threading
 import time
+from typing import Any
 
 html_path, status_path = sys.argv[1], sys.argv[2]
 started_at = float(sys.argv[3]) if len(sys.argv) > 3 else time.time()
@@ -40,6 +41,7 @@ def exit_with_owner():
 
 
 def progress_body():
+    state: dict[str, Any]
     try:
         with open(status_path, "rb") as f:
             state = json.loads(f.read())

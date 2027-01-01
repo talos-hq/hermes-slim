@@ -51,7 +51,8 @@ async def recording_cron_delivery(send: Awaitable, record: Callable[..., Any]) -
         result = await send
     except Exception as exc:
         if getattr(exc, "result", None) is not None:
-            await asyncio.to_thread(record, exc.result)
+            landed: Any = exc
+            await asyncio.to_thread(record, landed.result)
         raise
     await asyncio.to_thread(record, result)
     return result

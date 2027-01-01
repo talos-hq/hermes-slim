@@ -253,11 +253,11 @@ async def refresh_resumed_policy(authority, ref, *, attached=False):
     try:
         await (commit_refresh(authority, ref, adopt_only=True) if attached else commit_refresh(authority, ref))
     except Exception as exc:  # health: allow BLE001 -- a refresh is best-effort; the resume itself must proceed
-        from persistence.core.errors import TransientStoreError
+        from persistence.core.errors import AuthorityRefusal, TransientStoreError
         from storage_user_copy import error_type_name
         reason = (None if isinstance(exc, TransientStoreError) else getattr(exc, 'reason', None)) or error_type_name(exc)
         busy = reason in {'session_busy', 'unknown_execution', 'revision_conflict'}
-        if getattr(exc, 'field', None):
+        if isinstance(exc, AuthorityRefusal) and exc.field:
             reason += f'[{exc.field}]' + (f': {exc.detail}' if exc.detail else '')
         logger.log(logging.INFO if busy else logging.WARNING, 'Session %s keeps its stored policy on resume: %s',
                    ref.session_id, reason)

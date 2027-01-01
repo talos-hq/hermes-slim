@@ -67,7 +67,7 @@ def parse_turn_author(raw: Any) -> Optional[dict[str, Any]]:
             raw = json.loads(raw)
         if not isinstance(raw, Mapping):
             return None
-        author = {
+        author: dict[str, Any] = {
             "id": _clean_text(raw.get("id")),
             "name": _clean_text(raw.get("name")),
             "is_bot": _bot_flag(raw.get("is_bot")),

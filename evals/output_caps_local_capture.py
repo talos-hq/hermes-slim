@@ -5,6 +5,7 @@ Run from a checkout with HERMES_HOME pointing to a disposable directory.
 import json
 import os
 from pathlib import Path
+from typing import Any
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -70,7 +71,8 @@ for label, runtime in [("gateway", _resolve_runtime_agent_kwargs()), ("api-serve
     kwargs = ChatCompletionsTransport().build_kwargs("fixture", messages, max_tokens=cap, max_tokens_param_fn=lambda value: {"max_tokens": value})
     client.chat.completions.create(**kwargs)
     results[label] = captures[-1]
-for label, params in [("compatible-claude", {"anthropic_max_output": 65536}), ("internal-budget", {"max_tokens": 43})]:
+cases: list[tuple[str, dict[str, Any]]] = [("compatible-claude", {"anthropic_max_output": 65536}), ("internal-budget", {"max_tokens": 43})]
+for label, params in cases:
     kwargs = ChatCompletionsTransport().build_kwargs("claude-fixture", messages, max_tokens_param_fn=lambda value: {"max_tokens": value}, **params)
     client.chat.completions.create(**kwargs)
     results[label] = captures[-1]

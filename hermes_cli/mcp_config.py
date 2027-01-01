@@ -8,7 +8,7 @@ import os
 import re
 import sys
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from hermes_cli.config import (
     cfg_get,
@@ -428,7 +428,7 @@ def _probe_single_server(
     require_home_runs_here()
     issues = validate_mcp_server_entry(name, config)
     if issues:
-        rejected = ValueError("; ".join(issues))
+        rejected: Any = ValueError("; ".join(issues))
         rejected.failure_class = "config_rejected"
         raise rejected
 
@@ -500,11 +500,13 @@ def _probe_single_server(
 
                 if _wanted("prompts"):
                     try:
+                        assert server.session is not None
                         details["prompts"] = len((await server.session.list_prompts()).prompts)
                     except Exception:
                         pass
                 if _wanted("resources"):
                     try:
+                        assert server.session is not None
                         details["resources"] = len((await server.session.list_resources()).resources)
                     except Exception:
                         pass
@@ -514,7 +516,7 @@ def _probe_single_server(
     try:
         _run_on_mcp_loop(_probe(), timeout=connect_timeout + 10)
     except BaseException as exc:
-        redacted = _redact_probe_exception(exc)
+        redacted: Any = _redact_probe_exception(exc)
         with contextlib.suppress(Exception):
             redacted.failure_class = probe_failure_class(exc)
         raise redacted from None
@@ -601,7 +603,7 @@ def server_configs_with_sources(
         manager = get_plugin_manager()
         portable = _filter_suspicious_mcp_servers(manager.get_portable_mcp_servers())
         owners_fn = getattr(manager, "get_portable_mcp_server_plugins", None)
-        owners = owners_fn() if callable(owners_fn) else {}
+        owners: Any = owners_fn() if callable(owners_fn) else {}
         user_cfg = load_config() if portable else {}
         for name, cfg in portable.items():
             if name not in servers:
@@ -726,7 +728,8 @@ def save_mcp_server_enabled(name: str, enabled: bool) -> bool:
             tools_map = plugins_cfg.get("mcp_tools")
             if not isinstance(tools_map, dict):
                 tools_map = {}
-            entry = dict(tools_map.get(name)) if isinstance(tools_map.get(name), dict) else {}
+            tool_entry = tools_map.get(name)
+            entry = dict(tool_entry) if isinstance(tool_entry, dict) else {}
             if desired:
                 entry.pop("enabled", None)
             else:
@@ -1477,6 +1480,7 @@ def cmd_mcp_configure(args):
     if len(chosen) == total and not exclude_mode:
         server_entry.pop("tools", None)
     elif exclude_mode:
+        assert exclude is not None  # exclude_mode is only True when exclude is a non-empty list
         new_exclude = _rebuild_exclude_list(name, exclude, tool_names, chosen, matches_name_filter)
         if not new_exclude:
             server_entry.pop("tools", None)
@@ -1612,12 +1616,13 @@ def mcp_command(args):
     action = getattr(args, "mcp_action", None)
     if action == "login" and getattr(args, "all", False):
         return cmd_mcp_reauth(args)
-    handler = {
+    handlers: dict[str | None, Callable[..., Any]] = {
         "add": cmd_mcp_add, "remove": cmd_mcp_remove, "rm": cmd_mcp_remove, "list": cmd_mcp_list,
         "ls": cmd_mcp_list, "get": cmd_mcp_get, "test": cmd_mcp_test, "configure": cmd_mcp_configure,
         "config": cmd_mcp_configure, "login": cmd_mcp_login, "reauth": cmd_mcp_reauth,
         "logout": cmd_mcp_logout, "enable": cmd_mcp_enable, "disable": cmd_mcp_disable,
-    }.get(action)
+    }
+    handler = handlers.get(action)
     if handler:
         return handler(args)
     if sys.stdin.isatty() and sys.stdout.isatty():

@@ -8,6 +8,7 @@ import asyncio
 from functools import partial
 from pathlib import Path
 import sys
+from typing import Any, Callable, Optional
 
 from gateway.session_busy_controls import authorize
 from gateway.session_contract import SUBSCRIPTION_REQUIRED
@@ -161,7 +162,9 @@ async def attach_file(connection, ref, params):
     if policy is None:
         raise AuthorityRefusal('permission_denied')
     # The staging helpers are bound onto the sidecar module's globals (method_ctx.bind_module).
-    from tui_gateway import server
+    from tui_gateway import server as tui_server
+    # Any: these helpers exist only as globals bound onto that module at runtime, which pyright cannot see.
+    server: Any = tui_server
     session = {'cwd': policy.cwd, 'profile_home': authority.profile_id}
 
     def stage():
@@ -627,7 +630,8 @@ def _compression_lineage(db, session_id):
             ids.add(current)
             row = db.sessions.get(current)
         return frozenset(ids)
-    is_child, get = getattr(db, '_is_compression_child_row', None), getattr(db, 'get_session', None)
+    is_child = getattr(db, '_is_compression_child_row', None)
+    get: Callable[[str], Optional[dict[str, Any]]] | None = getattr(db, 'get_session', None)
     if callable(is_child) and callable(get):
         row = get(current)
         while row and is_child(row) and row['parent_session_id'] not in ids and len(ids) < 200:

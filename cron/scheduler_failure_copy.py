@@ -37,7 +37,7 @@ def classify_cron_failure_reason(text: str) -> str:
     exc_cls = type(type_name.group(1), (Exception,), {}) if type_name else Exception
     exc = exc_cls(text)
     if status:
-        exc.status_code = int(status.group(1))
+        vars(exc)["status_code"] = int(status.group(1))  # same __dict__ slot as attribute assignment
     return classify_api_error(exc).reason.value
 
 
@@ -113,7 +113,8 @@ def _inherited_discontinued_login() -> tuple[str, str]:
     from hermes_constants import profile_cli_selector
 
     cfg = load_config_readonly() or {}
-    model = cfg.get("model") if isinstance(cfg.get("model"), dict) else {}
+    raw_model = cfg.get("model")
+    model = raw_model if isinstance(raw_model, dict) else {}
     cron_slug = cron_default_provider(cfg)
     slug = cron_slug or str(model.get("provider") or "").strip()
     if not discontinued_login_remedy(slug):

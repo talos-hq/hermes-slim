@@ -268,6 +268,7 @@ class SQLiteBackend:
         _registry.release_or_close(fresh)
         if closed:
             raise RuntimeError("SQLite backend used after close")
+        assert current is not None  # an open backend with no current holder returned fresh above
         return current
 
     def _release_holders(self) -> None:

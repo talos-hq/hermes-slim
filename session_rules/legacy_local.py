@@ -146,7 +146,10 @@ def legacy_history_row(row, rule: Optional[OwnerRule]) -> bool:
 
 def legacy_creation_source(row, rule: Optional[OwnerRule]) -> str:
     """The creation source an adopted legacy row resumes on."""
-    return 'gui' if client_history_row(row, rule) else LEGACY_CREATION_SOURCES.get(row['source'], row['source'])
+    if client_history_row(row, rule):
+        return 'gui'
+    source: str = row['source']
+    return LEGACY_CREATION_SOURCES.get(source, source)
 
 
 def legacy_account_label(row, rule: Optional[OwnerRule] = None) -> bool:

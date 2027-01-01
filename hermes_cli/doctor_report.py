@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from typing import Callable
 
 from hermes_cli.colors import Colors, color
 
@@ -65,13 +66,15 @@ class Finding:
         self.fixed += other.fixed
 
 
-def doctor_check(on_error: str | None = None, detail: str = ""):
+def doctor_check(
+    on_error: str | None = None, detail: str = "",
+) -> Callable[[Callable[[bool, Finding], None]], Callable[[bool], Finding]]:
     """Turn ``fn(should_fix, f: Finding)`` into a ``(should_fix) -> Finding`` doctor check.
 
     *on_error* None: exceptions propagate (as they always did for that check). Otherwise the check is
     best-effort via :func:`warn_on_error` (``""`` = silent) and the partial Finding is still returned,
     so issues recorded before the crash survive."""
-    def deco(fn):
+    def deco(fn: Callable[[bool, Finding], None]) -> Callable[[bool], Finding]:
         @functools.wraps(fn)
         def check(should_fix: bool) -> Finding:
             f = Finding()

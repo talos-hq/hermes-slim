@@ -137,6 +137,7 @@ class DeepInfraImageGenProvider(StaticImageGenProvider):
         first = data[0]
         # Prefix drops ``vendor/`` and colons (single path component on every OS); delivery URLs
         # are short-lived, so materialise locally best-effort.
+        image_ref: Any
         image_ref, err = materialize_image(
             getattr(first, "b64_json", None), getattr(first, "url", None),
             prefix=f"deepinfra_{model_id.split('/', 1)[-1].replace(':', '_')}", label="DeepInfra",

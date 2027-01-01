@@ -14,7 +14,7 @@ import time
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Callable, Protocol
+from typing import IO, Any, Callable, Protocol
 
 from agent.redaction.exact_stream import ExactValueStreamScrubber
 from hermes_constants import get_hermes_home
@@ -66,7 +66,7 @@ class _BoundedOutputCollector:
         self._trail = ""
         self._watch = watch if scrubber else None
         self._watch_cues = tuple(case(cue) for cue in watch.cues
-                                 for case in (str.lower, str.upper, str.capitalize)) if self._watch else ()
+                                 for case in (str.lower, str.upper, str.capitalize)) if watch and scrubber else ()
         # The raw line still open at the end of the last chunk; None while skipping a line too long to search.
         self._watch_line: str | None = ""
         # match -> [first, last] start offset in the stored (masked) text, so ``seen`` counts only the
@@ -205,6 +205,7 @@ class _BoundedOutputCollector:
         if not any(cue in lines for cue in self._watch_cues):
             return
         # Raw text up to what the scrubber still holds is stored; masks only change lengths behind it.
+        assert self._scrubber is not None and self._watch is not None
         stored = start + self._total_chars - (self._fed_chars - len(self._scrubber.held_back()))
         for match in self._watch.pattern.finditer(lines):
             at = stored + match.start()
@@ -248,6 +249,7 @@ class _BoundedOutputCollector:
         for opener in self._openers:
             segments = self._cut_control_line(segments, opener)
         for at, segment in enumerate(segments):
+            assert self._scrubber is not None
             self._store_locked(self._scrubber.feed(segment) + (self._scrubber.flush() if at < len(segments) - 1 else ""))
 
     def _cut_control_line(self, segments: list[str], opener: str) -> list[str]:
@@ -384,7 +386,7 @@ def _new_output_collector(proc, bounded_capture: bool, control_marker: str = "",
 
 def _finalize_wait_result(collector: _BoundedOutputCollector, rendered: str, returncode: int | None) -> dict:
     """Assemble a wait result, attaching spill metadata when overflow occurred."""
-    result = {"output": rendered, "returncode": returncode}
+    result: dict[str, object] = {"output": rendered, "returncode": returncode}
     if collector.seen:
         result["raw_signals"] = sorted(collector.seen)
     if collector.control_lines:
@@ -407,7 +409,8 @@ def _pipe_stdin(proc: subprocess.Popen, data: str) -> None:
     stdin is still closed in ``finally`` so the child sees EOF instead of hanging.
     """
     errors: list[BaseException] = []
-    proc._hermes_stdin_errors = errors
+    marked: Any = proc
+    marked._hermes_stdin_errors = errors
 
     def _write():
         if proc.stdin is None:
@@ -434,7 +437,7 @@ def _pipe_stdin(proc: subprocess.Popen, data: str) -> None:
                 pass
 
     thread = threading.Thread(target=_write, daemon=True)
-    proc._hermes_stdin_thread = thread
+    marked._hermes_stdin_thread = thread
     thread.start()
 
 
@@ -462,7 +465,7 @@ class ProcessHandle(Protocol):
 
     def poll(self) -> int | None: ...
     def kill(self) -> None: ...
-    def wait(self, timeout: float | None = None) -> int: ...
+    def wait(self, timeout: float | None = None) -> int | None: ...
 
     @property
     def stdout(self) -> IO[str] | None: ...
@@ -630,15 +633,17 @@ def _drain_fd_windows(proc, fd: int, output: _BoundedOutputCollector, decoder, s
     import ctypes
     import msvcrt
 
+    win_msvcrt: Any = msvcrt  # Windows-only module: the checker on other hosts cannot see its members
     try:
-        raw_handle = msvcrt.get_osfhandle(fd)
+        raw_handle = win_msvcrt.get_osfhandle(fd)
     except OSError:
         return
     if raw_handle in (-1, 0):
         return
 
     handle = ctypes.c_void_p(raw_handle)
-    kernel32 = ctypes.windll.kernel32
+    win_ctypes: Any = ctypes
+    kernel32 = win_ctypes.windll.kernel32
     available = ctypes.c_ulong(0)
     idle_after_exit = 0
     while True:

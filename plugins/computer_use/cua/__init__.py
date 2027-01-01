@@ -8,8 +8,13 @@ from tools.computer_use.backend import ComputerUseBackend, ComputerUseProvider
 
 
 class CuaDriverProvider(ComputerUseProvider):
-    name = "cua"
-    display_name = "cua-driver (background)"
+    @property
+    def name(self) -> str:
+        return "cua"
+
+    @property
+    def display_name(self) -> str:
+        return "cua-driver (background)"
 
     def create_backend(self, *, permission_mode: str) -> ComputerUseBackend:
         from tools.computer_use.cua_backend import CuaDriverBackend

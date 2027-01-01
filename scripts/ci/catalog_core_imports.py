@@ -266,7 +266,7 @@ def _binds_names_at_runtime(tree: ast.Module) -> bool:
     return False
 
 
-def _hook_strings(tree: ast.Module, hook: ast.FunctionDef) -> set[str]:
+def _hook_strings(tree: ast.Module, hook: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> set[str]:
     """The names a PEP 562 ``__getattr__`` can answer, approximated by the strings in import-time code (its
     lookup tables, ``__all__``), in the hook and in the module functions it reaches by calling them by name;
     other functions' strings (``getattr(args, "x")``) are not names it serves."""

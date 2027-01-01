@@ -30,6 +30,7 @@ import tempfile
 import threading
 import urllib.error
 import urllib.request
+from typing import Any
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
@@ -54,7 +55,7 @@ class FakeOpenRouter(ThreadingHTTPServer):
 
 
 class _Handler(BaseHTTPRequestHandler):
-    def log_message(self, *a):
+    def log_message(self, format, *a):
         return
 
     def do_POST(self):
@@ -98,15 +99,16 @@ def scripted_browser(fake: FakeOpenRouter, *, tamper_path=False, pre_consume=Fal
         def _redirect():
             try:
                 with urllib.request.urlopen(f"{callback}?code={code}", timeout=5) as r:
-                    _open.last_status = r.status
+                    probe.last_status = r.status
             except urllib.error.HTTPError as e:
-                _open.last_status = e.code
+                probe.last_status = e.code
             except Exception as e:  # listener already closed
-                _open.last_status = repr(e)
+                probe.last_status = repr(e)
         threading.Thread(target=_redirect, daemon=True).start()
         return True
-    _open.last_status = None
-    return _open
+    probe: Any = _open  # the probe records the redirect status on itself
+    probe.last_status = None
+    return probe
 
 
 def run(scenario: str, fake: FakeOpenRouter, home: str) -> dict:
@@ -116,8 +118,8 @@ def run(scenario: str, fake: FakeOpenRouter, home: str) -> dict:
     for m in [m for m in sys.modules if m.startswith(("hermes_cli", "agent", "hermes_constants"))]:
         del sys.modules[m]
     fake.mode = "malformed" if scenario == "malformed" else "ok"
-    browser = scripted_browser(fake, tamper_path=(scenario == "wrong_state"), pre_consume=(scenario == "replayed_code"))
-    outcome = {"scenario": scenario, "exchanges_before": len(fake.exchanges)}
+    browser: Any = scripted_browser(fake, tamper_path=(scenario == "wrong_state"), pre_consume=(scenario == "replayed_code"))
+    outcome: dict[str, Any] = {"scenario": scenario, "exchanges_before": len(fake.exchanges)}
     try:
         from hermes_cli.auth_commands import auth_add_command
     except Exception as e:  # e.g. the original PR branch's auth.py fails at import time
@@ -129,7 +131,8 @@ def run(scenario: str, fake: FakeOpenRouter, home: str) -> dict:
         import hermes_cli.auth_openrouter as orm
         import hermes_cli.auth_device_flow as dfl
         orm.OPENROUTER_AUTH_KEYS_URL = fake.url
-        dfl._can_open_graphical_browser = lambda: True
+        dfl_mod: Any = dfl
+        dfl_mod._can_open_graphical_browser = lambda: True
         orm.webbrowser.open = browser
     except ImportError:
         pass

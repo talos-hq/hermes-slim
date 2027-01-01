@@ -151,6 +151,7 @@ def installed_package(name: str, *, allow_outdated: bool = False) -> InstalledPa
         return None
     facts, store = location
     fact = facts.get(name)
+    assert fact is not None  # _installed_location() only returns a store whose facts record this package
     entry = store.entry(fact["entry"])
     binary = package.binary(entry, target)
     # Callers execute and compare these paths outside PM: the ordinary spelling, not the store's.
@@ -170,7 +171,9 @@ def uv_launcher(name: str) -> Path | None:
     if location is None:
         return None
     facts, store = location
-    binary = package.binary(store.entry(facts.get("uv")["entry"]), target)
+    uv_fact = facts.get("uv")
+    assert uv_fact is not None  # _installed_location() only returns a store whose facts record this package
+    binary = package.binary(store.entry(uv_fact["entry"]), target)
     launcher = binary.with_name(name + binary.suffix) if binary is not None else None
     return Path(native(launcher)) if launcher is not None and launcher.is_file() else None
 
@@ -524,7 +527,7 @@ def _install(
         if facts is not None:
             previous = next((row for row in facts.variants(package.name)
                              if row["entry"] == entry_name), previous)
-        selected_facts = facts.selected(package.name, previous) if previous is not None else facts
+        selected_facts = facts.selected(package.name, previous) if facts is not None and previous is not None else facts
         previous_entry = store.entry(f".previous-{'stage-' if facts is None else ''}{entry_name}")
         _settle_previous_entry_naming_lockout(package, store, entry, previous_entry, previous, target)
         _reclaim_set_aside(store)
@@ -803,6 +806,7 @@ def venv_is_current(*, extras: list[str] | None = None, plugins: Members | Candi
             or any(not isinstance(extra, str) for extra in fact["extras"])):
         raise ValueError("invalid recorded dependency state")
     enabled = sorted(set(_carried(package, fact["extras"])) | set(extras or []))
+    assert isinstance(package, Venv)  # the registry's "venv" entry is a Venv
     stamp = package.expected_stamp(enabled, **_member_inputs(plugins))
     return _runtime_state_matches(fact, stamp, project_root=root)
 
@@ -1118,6 +1122,8 @@ def sync_venv(extras: Optional[list[str]] = None, *, explicit: bool = False,
             return
         shipped, frozen = _feature_policy(extras, repair=repair)
         package = get_package("venv")
+        from pm.packages import Venv
+        assert isinstance(package, Venv)  # the registry's "venv" entry is a Venv
         from functools import partial
         sync = partial(_sync_locked, package=package, plugins=plugins, repair=repair, explicit=explicit,
                        shipped=shipped, frozen=frozen, evict_incompatible_plugins=evict_incompatible_plugins)
@@ -1245,7 +1251,7 @@ def _store_path_dirs() -> list[str]:
     primary = paths.store_root()
     roots = tuple(dict.fromkeys((primary, paths.writable_store_root())))
     root_facts = {root: _facts() if root == primary else Facts(root / "facts.json") for root in roots}
-    locations: dict[str, object] = {}
+    locations: dict[str, Optional[tuple[Facts, Store]]] = {}
 
     def located(package):
         if package.name not in locations:

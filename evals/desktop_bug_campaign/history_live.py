@@ -23,16 +23,17 @@ os.environ['HOME'] = str(home)
 os.environ['HERMES_HOME'] = str(home)
 from persistence.conversation.messages import NewMessage
 from persistence.conversation.sessions import NewSession
+from persistence.core.identity import JsonValue, SessionId
 from persistence_assembly import open_persistence, profile_scope
 from websockets.sync.client import connect
 
-items = [{'type': 'message', 'role': 'assistant', 'phase': 'final_answer', 'content': [{'type': 'output_text', 'text': 'HISTORY_SIDECAR_REPLY'}]}]
+items: JsonValue = [{'type': 'message', 'role': 'assistant', 'phase': 'final_answer', 'content': [{'type': 'output_text', 'text': 'HISTORY_SIDECAR_REPLY'}]}]
 with open_persistence(profile_scope(home=home), eager=True) as store:
-    store.sessions.create(NewSession(session_id='history-witness', source='desktop'))
+    store.sessions.create(NewSession(session_id=SessionId('history-witness'), source='desktop'))
     store.messages.append('history-witness', NewMessage(role='user', content='HISTORY_USER_PROMPT'))
     store.messages.append('history-witness', NewMessage(role='assistant', content='', codex_message_items=items, reasoning='THINKING_BEFORE_TOOL', tool_calls=({'id':'call-1','type':'function','function':{'name':'terminal','arguments':'{}'}},)))
     store.messages.append('history-witness', NewMessage(role='tool', content='TOOL_OUTPUT', tool_call_id='call-1'))
-    store.sessions.create(NewSession(session_id='history-control', source='desktop'))
+    store.sessions.create(NewSession(session_id=SessionId('history-control'), source='desktop'))
     store.messages.append('history-control', NewMessage(role='user', content='CONTROL_USER'))
     store.messages.append('history-control', NewMessage(role='assistant', content='CONTROL_REPLY'))
 env = {k: v for k, v in os.environ.items() if k in ['PATH', 'HOME', 'LANG', 'USER', 'VIRTUAL_ENV']}

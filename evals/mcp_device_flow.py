@@ -15,6 +15,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 from urllib.parse import parse_qs
 sys.path.append(str(Path(__file__).resolve().parents[1]))  # this checkout's tests.fixtures
 from tests.fixtures.child_env import hermes_child_env
@@ -27,7 +28,7 @@ def oauth_fixture(mode="success"):
     wire = []
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, format, *args):
             pass
 
         def reply(self, status, data, headers=None):
@@ -66,7 +67,7 @@ def oauth_fixture(mode="success"):
 
         def do_POST(self):
             raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-            data = json.loads(raw) if "json" in self.headers.get("Content-Type", "") else {
+            data: Any = json.loads(raw) if "json" in self.headers.get("Content-Type", "") else {
                 key: value[0] for key, value in parse_qs(raw.decode()).items()}
             wire.append({"path": self.path, "method": "POST", "data": data, "at": time.monotonic()})
             if self.path == "/register":

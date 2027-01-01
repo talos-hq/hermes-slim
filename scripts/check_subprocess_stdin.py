@@ -61,7 +61,7 @@ TUI_CONTEXT_DIRS = [
 # an explicit stdin= argument, keyed by the module name the call is made on.
 # Calls are found as ast.Call nodes, so arguments that start on the next line
 # are checked too.
-_INHERITING_CALLS = {
+_INHERITING_CALLS: dict[str | None, set[str]] = {
     "subprocess": {"run", "Popen", "call", "check_output", "check_call"},
     "os": {"system"},
     "asyncio": {"create_subprocess_exec", "create_subprocess_shell"},
