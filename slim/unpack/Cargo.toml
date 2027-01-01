@@ -9,6 +9,11 @@ license = "MIT"
 # Standalone: not a member of any other workspace in this repository.
 [workspace]
 
+# macOS and Windows build only nightly and at release; `soldr lint` still
+# type-checks their `cfg` code on every pull request.
+[workspace.metadata.soldr]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
 [workspace.metadata.soldr.lint]
 steps = ["fmt", "clippy"]
 extra = [["python3", "../lint.py", "--pyrighter-only"]]

@@ -689,11 +689,12 @@ jobs:
         shell: sh
         run: apk add --no-cache bash python3 git github-cli tar zstd build-base curl
       - uses: actions/checkout@v4
-        with:
-          # build_bundle.py stamps the version from `git describe`: it needs every commit and
-          # tag, not every blob (a full clone of this fork stalled the alpine job for 15+ min).
-          fetch-depth: 0
-          filter: blob:none
+      # `git describe` needs every commit and v* tag, not blobs, trees or the fork's
+      # thousands of branches (fetch-depth: 0 transfers them all).
+      - name: Fetch commit history and release tags
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA" '+refs/tags/v*:refs/tags/v*'
       - name: Host python
         id: py
         run: |
@@ -762,6 +763,8 @@ jobs:
       - name: Set up soldr
         if: matrix.build_unpack
         uses: forge-ci/setup-soldr@77d2e8cf4712f3191eec44130e6d1e484980ea07 # v0
+        with:
+          toolchain-file: slim/unpack/rust-toolchain.toml
         env:
           SOLDR_GITHUB_TOKEN: ${{ github.token }}
       - name: Build hermes-slim-unpack
@@ -1058,9 +1061,12 @@ jobs:
     runs-on: ${{ fromJSON(needs.legs.outputs.runner_pool_trusted || '"ubuntu-latest"') }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          filter: blob:none
+      # `git describe` needs every commit and v* tag, not blobs, trees or the fork's
+      # thousands of branches (fetch-depth: 0 transfers them all).
+      - name: Fetch commit history and release tags
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA" '+refs/tags/v*:refs/tags/v*'
       - name: Fetch hermes-slim/wheels
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1109,9 +1115,12 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          filter: blob:none
+      # `git describe` needs every commit and v* tag, not blobs, trees or the fork's
+      # thousands of branches (fetch-depth: 0 transfers them all).
+      - name: Fetch commit history and release tags
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --no-tags --unshallow --filter=tree:0 origin "$GITHUB_SHA" '+refs/tags/v*:refs/tags/v*'
       - uses: actions/download-artifact@v4
         with:
           name: zstd-helpers
