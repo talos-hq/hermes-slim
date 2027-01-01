@@ -1,8 +1,10 @@
 name: slim-bundle
 
-# Build the hermes-slim bundle natively on every target, then install and
-# smoke-test it the way a client would (slim/smoke_test.py). Tags v* publish
-# the bundles as a GitHub release.
+# Build the hermes-slim bundle, then install and smoke-test it the way a client
+# would (slim/smoke_test.py). Pull requests and pushes to main build linux-x64
+# only; every target builds natively in the nightly run (dispatched with
+# `nightly` by slim-macos-installer.yml's schedule) and on v* tags, which
+# publish the bundles as a GitHub release.
 
 on:
   push:
@@ -12,6 +14,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      nightly:
+        description: "Nightly all-platform run: report failures on the tracking issue"
+        type: boolean
+        default: false
       win7_python_only:
         description: "Build the unsigned Windows 7 CPython candidate for inspection"
         type: boolean
@@ -51,7 +57,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: slim-bundle-${{ (inputs.win7_runtime_run || inputs.win7_candidate_sign) && 'win7-candidate-' || inputs.win7_python_only && 'win7-python-' || '' }}${{ github.ref }}
+  group: slim-bundle-${{ (inputs.win7_runtime_run || inputs.win7_candidate_sign) && 'win7-candidate-' || inputs.win7_python_only && 'win7-python-' || inputs.nightly && 'nightly-' || '' }}${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -64,9 +70,10 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      actions: read
     outputs:
-      plan: ${{ steps.gen.outputs.plan }}
-      include: ${{ steps.gen.outputs.include }}
+      plan: ${{ steps.select.outputs.plan }}
+      include: ${{ steps.select.outputs.include }}
       runner_quick: ${{ steps.gen.outputs.runner_quick }}
       runner_pool: ${{ steps.gen.outputs.runner_pool }}
       runner_pool_trusted: ${{ steps.gen.outputs.runner_pool_trusted }}
@@ -76,7 +83,22 @@ jobs:
           sparse-checkout: |
             slim/ci_legs.py
             slim/_env.py
+            slim/ci/
+            slim/macos/
+            slim/install.sh
+            slim/install.ps1
+            slim/build_zstd.sh
+            .github/workflows/
           sparse-checkout-cone-mode: false
+      # Seconds on Linux, and never skipped by an attestation: the CI scripts'
+      # tests and a parse of the installer scripts that only run nightly.
+      - name: CI script tests and installer script syntax
+        run: |
+          bash slim/ci/test_ci_scripts.sh
+          for f in slim/macos/*.sh slim/macos/postinstall; do bash -n "$f"; done
+          sh -n slim/install.sh
+          sh -n slim/build_zstd.sh
+          pwsh -NoProfile -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile("$PWD/slim/install.ps1", [ref]$null, [ref]$e); if ($e) { $e; exit 1 }'
       - id: gen
         env:
           EVENT: ${{ github.event_name }}
@@ -100,6 +122,23 @@ jobs:
           SIGN_WINDOWS_LINUX: ${{ inputs.sign_windows_linux }}
           SLIM_SIGN_WINDOWS_LINUX: ${{ vars.SLIM_SIGN_WINDOWS_LINUX }}
         run: python3 slim/ci_legs.py plan
+      - name: Linux x64 only on pull requests and pushes
+        id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          INCLUDE: ${{ steps.gen.outputs.include }}
+          PLAN: ${{ steps.gen.outputs.plan }}
+        run: bash slim/ci/pr_legs.sh | tee -a "$GITHUB_OUTPUT"
+      # Every other job needs this one, so nothing is built, signed or published
+      # from a tag whose commit lacks a passing macOS installer and install audit.
+      - name: Require the nightly macOS/Windows evidence for this release commit
+        if: fromJSON(steps.gen.outputs.plan).run_release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: bash slim/ci/release_evidence.sh
 
   win7-python:
     needs: legs
@@ -1185,3 +1224,23 @@ jobs:
             exit 1
           fi
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag --generate-notes dist/*
+
+  nightly-alert:
+    if: ${{ always() && inputs.nightly }}
+    needs: [legs, attest, unit, zstd-helpers, bundle, parity-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: slim/ci
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash slim/ci/nightly_alert.sh run slim-bundle
